@@ -29,7 +29,9 @@ For pour-over, tare before pouring. The timer starts on a weight gain above
 1 g after the three-second delay and stops when you remove the cup (a drop of
 at least 50 g from a stable reading). For espresso, enter extraction with an
 empty scale. Placing a stable cup over 30 g starts the timer once the cup tare
-completes. Auto-stop requires a first drop and settled weight at least seven
+completes by default. The DRS **Start** setting can instead start the timer at
+the first detected drop. Both show the delay from cup tare to first drop.
+Auto-stop requires a first drop and settled weight at least seven
 seconds after that drop. The OLED shows weight, timer, first-drop time (in
 espresso), flow, dose, and brew ratio. Flow is estimated over a short window
 of fresh weight samples. If drift compensation masks a slow pour, adjust it
@@ -80,6 +82,9 @@ and `1` for espresso; timer values are in seconds.
   Configure DRS once after updating from those builds.
 
 ## Validation status
+
+On the main firmware base, PlatformIO reports 20,932 additional bytes of
+program flash and 504 additional bytes of static RAM for the DRS build.
 
 Run `node plugins/hds-drs/test_web.cjs` for dashboard status and control checks
 with mocked WebSocket frames. The firmware patch includes host checks for

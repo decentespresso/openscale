@@ -394,10 +394,10 @@
       },
       "patches": {
         "main": {
-          "sha256": "f7dbf74fd4c6ed4d68aee58709452117a9d4bbd3dfd1f34f1f98f56fa6fcb65d"
+          "sha256": "a9de4520b78e7dfcc379a9685b7fb599ce9226b0ae84d479fe2fdd3191ddcded"
         },
         "v3.1.17": {
-          "sha256": "f7dbf74fd4c6ed4d68aee58709452117a9d4bbd3dfd1f34f1f98f56fa6fcb65d"
+          "sha256": "a9de4520b78e7dfcc379a9685b7fb599ce9226b0ae84d479fe2fdd3191ddcded"
         }
       },
       "assets": [
