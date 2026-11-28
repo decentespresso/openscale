@@ -40,6 +40,11 @@ is lifted. It shows the final net weight, time, ratio, and average and peak
 flow. Reset, start another brew, or leave extraction to clear the result.
 It is not saved across restarts.
 
+Use the DRS target rows in Settings to set an optional espresso ratio from
+1:1.0 to 1:4.0. The target is off by default. For an 18 g dose and a 1:2.0
+target, the OLED warns at 34 g and marks the target reached at 36 g. This is
+only a visual cue; it does not stop the timer or the machine.
+
 Use **Set Container** to capture the empty container. Tare the clear scale,
 place the container, and wait for a stable reading of at least 1 g. Toggle
 **Cont** to subtract the container during weighing when gross weight is
