@@ -31,8 +31,14 @@ at least 50 g from a stable reading). For espresso, enter extraction with an
 empty scale. Placing a stable cup over 30 g starts the timer once the cup tare
 completes. Auto-stop requires a first drop and settled weight at least seven
 seconds after that drop. The OLED shows weight, timer, first-drop time (in
-espresso), flow, dose, and brew ratio. If drift compensation masks a slow
-pour, adjust it in the Scale menu.
+espresso), flow, dose, and brew ratio. Flow is estimated over a short window
+of fresh weight samples. If drift compensation masks a slow pour, adjust it
+in the Scale menu.
+
+The OLED holds the last result after a completed brew, even after the cup
+is lifted. It shows the final net weight, time, ratio, and average and peak
+flow. Reset, start another brew, or leave extraction to clear the result.
+It is not saved across restarts.
 
 Use **Set Container** to capture the empty container. Tare the clear scale,
 place the container, and wait for a stable reading of at least 1 g. Toggle
