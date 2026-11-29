@@ -43,10 +43,10 @@ index 91a43cd8bc0b23285f246fb2f77acceeaa5702d2..a5b2bc53294ec2c3cfec873d49f203f1
      t_tareByButton = millis();
 diff --git a/include/hds_drs.h b/include/hds_drs.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..f7dd5bf95a0976b3ed0bd3ab46c361b4df60d782
+index 0000000000000000000000000000000000000000..03d6c5810655576a930631ab2a742f350300e7c1
 --- /dev/null
 +++ b/include/hds_drs.h
-@@ -0,0 +1,575 @@
+@@ -0,0 +1,620 @@
 +#ifndef HDS_DRS_H
 +#define HDS_DRS_H
 +
@@ -82,6 +82,7 @@ index 0000000000000000000000000000000000000000..f7dd5bf95a0976b3ed0bd3ab46c361b4
 +constexpr unsigned long HDS_DRS_BREW_FALL_SETTLE_MS = 350;
 +constexpr float HDS_DRS_ESPRESSO_LIFT_FALL_G = 15.0f;
 +constexpr float HDS_DRS_ESPRESSO_LIFT_NEGATIVE_G = -5.0f;
++constexpr float HDS_DRS_ESPRESSO_EMPTY_TOLERANCE_G = 2.0f;
 +constexpr float HDS_DRS_TARGET_WARNING_G = 2.0f;
 +
 +inline void hdsDrsResetPourDetection() {
@@ -254,6 +255,8 @@ index 0000000000000000000000000000000000000000..f7dd5bf95a0976b3ed0bd3ab46c361b4
 +  stopWatch.stop();
 +  b_ready_to_brew = false;
 +  drsEspressoAwaitingDrop = false;
++  drsEspressoRearm.waiting = false;
++  drsEspressoRearm.settling = false;
 +  hdsDrsResetPourDetection();
 +  hdsDrsResetFlow();
 +  recordEnergyActivity();
@@ -279,6 +282,14 @@ index 0000000000000000000000000000000000000000..f7dd5bf95a0976b3ed0bd3ab46c361b4
 +  drsBrewCapture = {};
 +  drsBrewResult = {};
 +  drsShotTiming = {};
++}
++
++inline void hdsDrsResetForNextShot() {
++  const bool wasReady = b_ready_to_brew;
++  hdsDrsTimerReset();
++  if (!drsBrewMode) return;
++  b_ready_to_brew = wasReady;
++  drsEspressoRearm.waiting = drsEspressoRearm.cupWeight > 0.0f;
 +}
 +
 +inline void hdsDrsPrepareBrew() {
@@ -308,6 +319,7 @@ index 0000000000000000000000000000000000000000..f7dd5bf95a0976b3ed0bd3ab46c361b4
 +inline void hdsDrsPrepareManualTare() {
 +  if (!b_extraction) return;
 +  drsEspressoPrimeTarePending = false;
++  drsEspressoRearm = {};
 +  hdsDrsTimerReset();
 +}
 +
@@ -337,6 +349,7 @@ index 0000000000000000000000000000000000000000..f7dd5bf95a0976b3ed0bd3ab46c361b4
 +  drsExtractionWeight = 0.0f;
 +  drsUseDefaultDose = true;
 +  drsEspressoPrimeTarePending = false;
++  drsEspressoRearm = {};
 +  f_weight_dose = hdsDrsDefaultDose();
 +  hdsDrsTimerReset();
 +  hdsDrsRefreshSnapshots();
@@ -413,6 +426,7 @@ index 0000000000000000000000000000000000000000..f7dd5bf95a0976b3ed0bd3ab46c361b4
 +  drsBrewMode = mode;
 +  if (!b_extraction || drsUseDefaultDose) f_weight_dose = hdsDrsDefaultDose();
 +  if (b_extraction) {
++    drsEspressoRearm = {};
 +    drsEspressoPrimeTarePending = drsBrewMode != 0;
 +    if (drsEspressoPrimeTarePending) drsExtractionWeight = 0.0f;
 +    hdsDrsTimerReset();
@@ -427,6 +441,11 @@ index 0000000000000000000000000000000000000000..f7dd5bf95a0976b3ed0bd3ab46c361b4
 +
 +inline void hdsDrsOnTareComplete(bool espressoCupTared) {
 +  if (!b_extraction) return;
++  drsEspressoRearm = {};
++  if (espressoCupTared && drsExtractionWeight > HDS_DRS_ESPRESSO_CUP_MIN_G &&
++      drsExtractionWeight <= OVER_WEIGHT) {
++    drsEspressoRearm.cupWeight = drsExtractionWeight;
++  }
 +  drsExtractionWeight = 0.0f;
 +  aWeight = 0.0f;
 +  if (espressoCupTared) {
@@ -579,21 +598,47 @@ index 0000000000000000000000000000000000000000..f7dd5bf95a0976b3ed0bd3ab46c361b4
 +  return false;
 +}
 +
++inline void hdsDrsCheckEspressoRearm(unsigned long now) {
++  auto &rearm = drsEspressoRearm;
++  if (fabsf(drsExtractionWeight + rearm.cupWeight) > HDS_DRS_ESPRESSO_EMPTY_TOLERANCE_G) {
++    rearm.settling = false;
++    return;
++  }
++  if (!rearm.settling || now - rearm.lastSampleAt > HDS_DRS_FLOW_GAP_MS) {
++    rearm.settling = true;
++    rearm.settledSince = now;
++  }
++  rearm.lastSampleAt = now;
++  if (now - rearm.settledSince < (unsigned long)scaleStableInterval) return;
++  const auto info = scale.getDebugInfo();
++  if (info.signalTimeout || now - info.lastConversionTimestamp > HDS_DRS_FLOW_GAP_MS ||
++      info.validSamples == 0 || info.validSamples < info.samplesInUse) return;
++  rearm.settling = false;
++  scale.tareNoDelay();
++}
++
 +inline bool hdsDrsSample(float driftCorrectedWeight) {
 +  drsShotTiming.sampleValid = false;
 +  if (drsEspressoPrimeTarePending || b_weight_quick_zero || b_bootTare) {
 +    drsExtractionWeight = 0.0f;
++    drsEspressoRearm.settling = false;
 +    hdsDrsResetFlow();
 +    return false;
 +  }
 +  if (b_adc_recovery_active || !isfinite(driftCorrectedWeight)) {
++    drsEspressoRearm.settling = false;
 +    hdsDrsResetFlow();
 +    return false;
 +  }
 +  drsExtractionWeight = fabsf(driftCorrectedWeight) < 0.1f ? 0.0f : driftCorrectedWeight;
 +  const unsigned long now = millis();
 +  if (fabsf(drsExtractionWeight) > OVER_WEIGHT) {
++    drsEspressoRearm.settling = false;
 +    hdsDrsResetFlow();
++    return false;
++  }
++  if (drsEspressoRearm.waiting) {
++    hdsDrsCheckEspressoRearm(now);
 +    return false;
 +  }
 +  if (!drsBrewMode) hdsDrsUpdatePour(now);
@@ -1027,10 +1072,10 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..9a2a1db80024a230e023eaf3a2adc127
        currentMenu = displayMenu;
        currentMenuSize = getMenuSize(displayMenu);
 diff --git a/include/parameter.h b/include/parameter.h
-index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..7b1ac860c558939a3ff050a59d31b7f099518af2 100644
+index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..b4b58aa4f01181307c83ec4843cdc88f5b4da271 100644
 --- a/include/parameter.h
 +++ b/include/parameter.h
-@@ -184,6 +184,101 @@ inline bool websocketHasClients() {
+@@ -184,6 +184,108 @@ inline bool websocketHasClients() {
  volatile bool g_timerRunning = false;
  volatile unsigned long g_timerElapsed = 0;
  
@@ -1109,6 +1154,13 @@ index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..7b1ac860c558939a3ff050a59d31b7f0
 +DrsBrewCapture drsBrewCapture{};
 +DrsBrewResult drsBrewResult{};
 +DrsShotTiming drsShotTiming{};
++struct {
++  float cupWeight;
++  unsigned long settledSince;
++  unsigned long lastSampleAt;
++  bool waiting;
++  bool settling;
++} drsEspressoRearm{};
 +uint32_t drsShotSequence = 0;
 +bool drsUseDefaultDose = true;
 +bool drsEspressoPrimeTarePending = false;
@@ -1132,7 +1184,7 @@ index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..7b1ac860c558939a3ff050a59d31b7f0
  // Websocket pending-command mask. Set on the AsyncTCP task by the WS event
  // callback; drained on the main loop. Defers hardware-touching ops (u8g2,
  // stopWatch, power-rail GPIOs) so they never race the main loop.
-@@ -203,6 +298,20 @@ const uint32_t WSP_RESET       = 1u << 12;
+@@ -203,6 +305,20 @@ const uint32_t WSP_RESET       = 1u << 12;
  const uint32_t WSP_BLE_GYRO    = 1u << 13;
  const uint32_t WSP_OTA_RESET   = 1u << 14;
  const uint32_t WSP_DISPLAY_RESTORE = 1u << 15;
@@ -1212,7 +1264,7 @@ index 7f737899aa59885651cdd4df36fd9dcfc6c05afe..10c56a04d841e0e14dd5d86617738217
  #if HDS_ENABLE_ENERGY_MENU
      recordEnergyActivity();
 diff --git a/include/websocket.h b/include/websocket.h
-index 78e3c234a16cb8792929842efb256016f3f92929..701d674d1961185f6d6ea364a51d73974fe502a2 100644
+index 78e3c234a16cb8792929842efb256016f3f92929..e43a86559bf9a4d338ba30a663f08ec79b2526b9 100644
 --- a/include/websocket.h
 +++ b/include/websocket.h
 @@ -5,6 +5,9 @@
@@ -1257,7 +1309,7 @@ index 78e3c234a16cb8792929842efb256016f3f92929..701d674d1961185f6d6ea364a51d7397
 +    if (b_extraction) {
 +      if (mask & WSP_DRS_TIMER_START) hdsDrsTimerStart();
 +      if (mask & WSP_DRS_TIMER_STOP)  hdsDrsTimerStop();
-+      if (mask & WSP_DRS_TIMER_ZERO)  hdsDrsTimerReset();
++      if (mask & WSP_DRS_TIMER_ZERO)  hdsDrsResetForNextShot();
 +    }
 +    if ((mask & WSP_DRS_TARE) && !b_bootTare && !b_adc_recovery_active) {
 +      drsWebTarePending = true;
@@ -1466,7 +1518,7 @@ index a36a6949225104a19b84f851e4e6d6811c83e881..c0334d141ed7b8def8f6d436b8b339d6
  extends = env:esp32s3
  custom_sdkconfig = file://sdkconfig.energy-menu.defaults
 diff --git a/src/hds.ino b/src/hds.ino
-index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b75892393202 100644
+index 44bde3277fb399c2e45b02247db12593841fa7ef..8c1959b99aec0852a43cac479edeaf3655b0a1ff 100644
 --- a/src/hds.ino
 +++ b/src/hds.ino
 @@ -4,6 +4,9 @@
@@ -1479,7 +1531,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
  #if HDS_ENABLE_ENERGY_MENU
  #include "energy_idle_wake.h"
  void applyEnergyDisplayCommand(bool enabled);
-@@ -623,6 +626,16 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
+@@ -623,6 +626,17 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
  }
  
  void scaleTimer() {
@@ -1488,7 +1540,8 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
 +    if (drsContainerCapture) return;
 +    if (!b_extraction) hdsDrsEnterExtraction();
 +    else if (stopWatch.isRunning()) hdsDrsTimerStop();
-+    else if (drsBrewResult.valid || stopWatch.elapsed() != 0) hdsDrsTimerReset();
++    else if (drsBrewResult.valid || stopWatch.elapsed() != 0 ||
++             (drsBrewMode && drsShotTiming.id && !drsEspressoAwaitingDrop)) hdsDrsResetForNextShot();
 +    else hdsDrsTimerStart();
 +    return;
 +  }
@@ -1496,7 +1549,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
    if (stopWatch.isRunning() == false) {
      if (stopWatch.elapsed() == 0) {
        stopWatch.start();
-@@ -856,6 +869,12 @@ void buttonCircle_LongPressed() {
+@@ -856,6 +870,12 @@ void buttonCircle_LongPressed() {
      if (GPIO_power_on_with == BATTERY_CHARGING) {
        wakeFromChargingUi(BUTTON_CIRCLE);
      }
@@ -1509,7 +1562,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
    }
  }
  
-@@ -868,6 +887,13 @@ void buttonSquare_LongPressed() {
+@@ -868,6 +888,13 @@ void buttonSquare_LongPressed() {
      if (GPIO_power_on_with == BATTERY_CHARGING) {
        wakeFromChargingUi(BUTTON_SQUARE);
      }
@@ -1523,7 +1576,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
    }
  }
  
-@@ -1053,6 +1079,10 @@ void setup() {
+@@ -1053,6 +1080,10 @@ void setup() {
      Serial.println("Integration settings init failed!");
      while (true) delay(1000);
    }
@@ -1534,7 +1587,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
  #endif
  
    b_quickBoot = storageGetBool(KEY_QUICK_BOOT, false);
-@@ -1312,6 +1342,10 @@ void setup() {
+@@ -1312,6 +1343,10 @@ void setup() {
    b_autoSleep = storageGetBool(KEY_AUTO_SLEEP, true);
    b_tapTareEnabled = storageGetBool(KEY_TAP_TARE, false);
    b_tapTimerEnabled = storageGetBool(KEY_TAP_TIMER, false);
@@ -1545,7 +1598,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
    if (b_mode > 1) {
      b_mode = 0;
      storagePutInt(KEY_MODE, b_mode);
-@@ -1699,6 +1733,9 @@ void pureScale() {
+@@ -1699,6 +1734,9 @@ void pureScale() {
  #endif
    static unsigned long t_zeroDisplayMismatch = 0;
  
@@ -1555,7 +1608,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
    if (t_lastScaleData == 0) {
      t_lastScaleData = millis();
    }
-@@ -1732,6 +1769,9 @@ void pureScale() {
+@@ -1732,6 +1770,9 @@ void pureScale() {
      t_lastScaleData = millis();
    }
  
@@ -1565,7 +1618,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
    if (b_newDataReady) {
      float raw_weight = scale.getData();
      updatePressSampling();
-@@ -1809,9 +1849,27 @@ void pureScale() {
+@@ -1809,9 +1850,27 @@ void pureScale() {
        }
      }
  
@@ -1593,7 +1646,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
    if (!b_bootFreshTarePending && scale.getTareStatus()) {
      t_tareStatus = millis();
      b_weight_quick_zero = false;
-@@ -1819,6 +1877,9 @@ void pureScale() {
+@@ -1819,6 +1878,9 @@ void pureScale() {
      resetStableOutput();
      resetDriftCompensation();
      f_displayedValue = 0.0;
@@ -1603,7 +1656,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
  #if HDS_ENABLE_GRINDER
      f_grinder_fast_weight = 0.0f;
      grinderRuntimeNotifyTareComplete();
-@@ -1843,6 +1904,9 @@ void pureScale() {
+@@ -1843,6 +1905,9 @@ void pureScale() {
      f_displayedValue = 0.0;
      resetDriftCompensation();
    }
@@ -1613,11 +1666,12 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
  }
  
  float getTemperatureDriftCompensation() {
-@@ -1929,6 +1993,11 @@ void resetScaleOutputAfterAdcDiscontinuity() {
+@@ -1929,6 +1994,12 @@ void resetScaleOutputAfterAdcDiscontinuity() {
    resetStableOutput();
    resetDriftCompensation();
    f_displayedValue = 0.0;
 +#if HDS_ENABLE_HDS_DRS
++  drsEspressoRearm = {};
 +  if (hdsDrsIsActive() && b_extraction && (stopWatch.isRunning() || drsEspressoAwaitingDrop)) {
 +    hdsDrsTimerReset();
 +  }
@@ -1625,7 +1679,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
  #if HDS_ENABLE_GRINDER
    f_grinder_fast_weight = 0.0f;
  #endif
-@@ -2648,6 +2717,9 @@ void loop() {
+@@ -2648,6 +2719,9 @@ void loop() {
            }
          } else if (hasRemoteTareRequest()) {
            uint8_t remoteTareRequests = consumeRemoteTareRequests();
@@ -1635,7 +1689,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
            bool tareDone = tareScaleWhenAdcReady("remote tare", true);
            if (tareDone) {
              Serial.print("Tare by remote command");
-@@ -2689,10 +2761,90 @@ void chargingOLED(int perc, float voltage) {
+@@ -2689,10 +2763,90 @@ void chargingOLED(int perc, float voltage) {
  }
  
  
@@ -1727,7 +1781,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
    const bool promptChanged = showPrompt != appPromptScrollState.visible ||
      (showPrompt && promptFrame.displayGeneration != appPromptScrollState.generation);
    if (promptChanged) {
-@@ -2722,6 +2874,10 @@ void updateOled() {
+@@ -2722,6 +2876,10 @@ void updateOled() {
          signature = mixEnergyDisplayText(signature, promptFrame.text);
          signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(promptX));
        }
@@ -1738,7 +1792,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
        if (!energyRuntime.oledFrames.shouldRender(
              true, signature, frameNow, 1000)) {
          return;
-@@ -2737,30 +2893,35 @@ void updateOled() {
+@@ -2737,30 +2895,35 @@ void updateOled() {
          u8g2.setDisplayRotation(U8G2_R2);
        u8g2.setFontMode(1);
        u8g2.setDrawColor(1);
@@ -1788,7 +1842,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
        drawShutdownFail();
        drawAbout();
        drawDebug();
-@@ -2769,6 +2930,180 @@ void updateOled() {
+@@ -2769,6 +2932,180 @@ void updateOled() {
    }
  }
  
@@ -1971,10 +2025,10 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
      u8g2.setFont(FONT_S);
 diff --git a/tools/test_hds_drs_extraction.py b/tools/test_hds_drs_extraction.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..5808526db0a35c7c312ebf9df61ad035b8cebd4a
+index 0000000000000000000000000000000000000000..7d91c3ac9bf254ecfd9c726fe64693b7dbd7803e
 --- /dev/null
 +++ b/tools/test_hds_drs_extraction.py
-@@ -0,0 +1,350 @@
+@@ -0,0 +1,439 @@
 +import os
 +import re
 +import shutil
@@ -1986,11 +2040,11 @@ index 0000000000000000000000000000000000000000..5808526db0a35c7c312ebf9df61ad035
 +FUNCTIONS = (
 +    "ResetPourDetection", "ResetExtractionStamps", "ContainerApplies", "PureWeight",
 +    "BrewRatio", "DefaultDose", "TargetState", "ShotPhase", "RefreshSnapshots", "ReadSnapshot",
-+    "ResetFlow", "StopTimer", "TimerStop", "TimerReset",
++    "ResetFlow", "StopTimer", "TimerStop", "TimerReset", "ResetForNextShot",
 +    "PrepareBrew", "TimerStart",
 +    "PrepareManualTare", "ApplyEspressoPrimeTare", "EnterExtraction", "ExitExtraction",
 +    "SetMode", "OnTareComplete", "UpdateFlow", "RecordBrewSample", "BrewWeightSettled", "UpdatePour", "TrackEspressoFlow",
-+    "UpdateEspresso", "Sample",
++    "UpdateEspresso", "CheckEspressoRearm", "Sample",
 +)
 +
 +GLOBALS = r"""
@@ -2042,6 +2096,17 @@ index 0000000000000000000000000000000000000000..5808526db0a35c7c312ebf9df61ad035
 +uint8_t drsEspressoTargetRatio;
 +bool tareAccepted;
 +int tareRequests;
++int emptyTareRequests;
++struct {
++  struct {
++    bool signalTimeout = false;
++    unsigned long lastConversionTimestamp = 0;
++    unsigned int validSamples = 1;
++    unsigned int samplesInUse = 1;
++  } info;
++  auto getDebugInfo() const { return info; }
++  void tareNoDelay() { ++emptyTareRequests; }
++} scale;
 +
 +bool hdsDrsIsActive() { return true; }
 +bool chargingUiActive() { return false; }
@@ -2060,12 +2125,73 @@ index 0000000000000000000000000000000000000000..5808526db0a35c7c312ebf9df61ad035
 +SCENARIOS = r"""
 +bool sample(unsigned long now, float weight) {
 +  clockMs = now;
++  scale.info.lastConversionTimestamp = now;
 +  return hdsDrsSample(weight);
 +}
 +
 +DrsStatusSnapshot snapshot() {
 +  hdsDrsRefreshSnapshots();
 +  return hdsDrsReadSnapshot();
++}
++
++void testEspressoRearm(bool firstDrop, bool liftBeforeReset) {
++  hdsDrsExitExtraction();
++  drsBrewMode = 1;
++  drsEspressoStartOnDrop = firstDrop;
++  clockMs += 1000;
++  const auto start = clockMs;
++  hdsDrsEnterExtraction();
++  hdsDrsApplyEspressoPrimeTare();
++  hdsDrsOnTareComplete(false);
++  hdsDrsResetForNextShot();
++  assert(b_ready_to_brew);
++  sample(start + 500, 60.0f);
++  assert(sample(start + 1000, 60.0f));
++  hdsDrsOnTareComplete(true);
++  sample(start + 1500, 1.0f);
++  sample(start + 2000, 38.0f);
++  hdsDrsTimerStop();
++  assert(drsBrewResult.valid && drsBrewResult.weight == 38.0f);
++  const int emptyTares = emptyTareRequests;
++  if (liftBeforeReset) {
++    sample(start + 2200, -60.0f);
++    sample(start + 2500, -60.0f);
++    sample(start + 2800, -60.0f);
++    assert(drsBrewResult.valid && emptyTareRequests == emptyTares);
++  }
++  hdsDrsResetForNextShot();
++  assert(!drsBrewResult.valid && !b_ready_to_brew && drsEspressoRearm.waiting);
++  const int cupTares = tareRequests;
++  if (liftBeforeReset) {
++    sample(start + 2900, -60.0f);
++    sample(start + 3150, -60.0f);
++    assert(emptyTareRequests == emptyTares);
++    sample(start + 3400, -60.0f);
++  } else {
++    sample(start + 2900, 38.0f);
++    sample(start + 3150, 38.0f);
++    sample(start + 3400, 38.0f);
++    sample(start + 3500, -57.0f);
++    sample(start + 3750, -57.0f);
++    sample(start + 4000, -57.0f);
++    assert(emptyTareRequests == emptyTares && tareRequests == cupTares);
++    sample(start + 4100, -60.0f);
++    sample(start + 4650, -60.0f);
++    sample(start + 4900, -60.0f);
++    assert(emptyTareRequests == emptyTares);
++    scale.info.validSamples = 0;
++    sample(start + 5150, -60.0f);
++    assert(emptyTareRequests == emptyTares && !b_ready_to_brew);
++    scale.info.validSamples = 1;
++    sample(start + 5250, -59.0f);
++  }
++  assert(emptyTareRequests == emptyTares + 1 && !b_ready_to_brew);
++  hdsDrsOnTareComplete(false);
++  assert(b_ready_to_brew && !drsEspressoRearm.waiting && !stopWatch.isRunning());
++  sample(clockMs + 500, 70.0f);
++  assert(sample(clockMs + 500, 70.0f) && tareRequests == cupTares + 1);
++  hdsDrsOnTareComplete(true);
++  assert(stopWatch.isRunning() != firstDrop && drsEspressoAwaitingDrop == firstDrop);
 +}
 +
 +int main() {
@@ -2287,6 +2413,23 @@ index 0000000000000000000000000000000000000000..5808526db0a35c7c312ebf9df61ad035
 +  assert(snapshot().shotTiming.id == 1 && snapshot().shotTiming.sampleValid);
 +  sendWebsocketWeightAll(0.0f, 0);
 +  assert(websocket.frame.find("\"sample_ms\":0") != std::string::npos);
++
++  testEspressoRearm(false, false);
++  testEspressoRearm(false, true);
++  testEspressoRearm(true, false);
++  testEspressoRearm(true, true);
++  hdsDrsResetForNextShot();
++  hdsDrsTimerStart();
++  assert(stopWatch.isRunning() && !drsEspressoRearm.waiting);
++  hdsDrsPrepareManualTare();
++  hdsDrsOnTareComplete(false);
++  hdsDrsTimerStart();
++  hdsDrsResetForNextShot();
++  assert(!stopWatch.isRunning() && !b_ready_to_brew && !drsEspressoRearm.waiting);
++  assert(hdsDrsSetMode(0, false));
++  hdsDrsOnTareComplete(false);
++  hdsDrsResetForNextShot();
++  assert(!b_ready_to_brew && !drsEspressoRearm.waiting);
 +}
 +"""
 +
@@ -2327,10 +2470,10 @@ index 0000000000000000000000000000000000000000..5808526db0a35c7c312ebf9df61ad035
 +    main()
 diff --git a/tools/test_hds_drs_handoff.py b/tools/test_hds_drs_handoff.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..02d1aadab54453eadd11220d9fff02c7530f7aa2
+index 0000000000000000000000000000000000000000..61f1228361e91cafb00cb9c8ecb30cda8f950d04
 --- /dev/null
 +++ b/tools/test_hds_drs_handoff.py
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,126 @@
 +import os
 +from pathlib import Path
 +import shutil
@@ -2357,6 +2500,7 @@ index 0000000000000000000000000000000000000000..02d1aadab54453eadd11220d9fff02c7
 +#if HDS_ENABLE_HDS_DRS
 +bool b_extraction = false, timerRunning = false, drsContainerCapture = false;
 +bool drsUseDefaultDose = false, drsEspressoPrimeTarePending = false;
++struct { float cupWeight; bool waiting; } drsEspressoRearm{};
 +bool drsWebTarePending = false;
 +bool b_tareByButton = false, b_weight_quick_zero = false;
 +float drsExtractionWeight = 0.0f, f_weight_dose = 0.0f, drsContainerCaptureLast = 0.0f;
