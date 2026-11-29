@@ -43,10 +43,10 @@ index 91a43cd8bc0b23285f246fb2f77acceeaa5702d2..a5b2bc53294ec2c3cfec873d49f203f1
      t_tareByButton = millis();
 diff --git a/include/hds_drs.h b/include/hds_drs.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..be563e148d0691d8ff833e259bcb3f458b8806ca
+index 0000000000000000000000000000000000000000..f7dd5bf95a0976b3ed0bd3ab46c361b4df60d782
 --- /dev/null
 +++ b/include/hds_drs.h
-@@ -0,0 +1,572 @@
+@@ -0,0 +1,575 @@
 +#ifndef HDS_DRS_H
 +#define HDS_DRS_H
 +
@@ -185,6 +185,7 @@ index 0000000000000000000000000000000000000000..be563e148d0691d8ff833e259bcb3f45
 +    firstDropSeen ? static_cast<uint32_t>(t_extraction_first_drop) - shot.originMs : 0,
 +    firstDropSeen,
 +    hasShot && isfinite(drsBrewCapture.dose) ? drsBrewCapture.dose : 0.0f,
++    hasShot && isfinite(drsBrewCapture.targetWeight) ? drsBrewCapture.targetWeight : 0.0f,
 +    static_cast<uint8_t>(i_decimal_precision == 2 ? 2 : 1),
 +    hasShot ? drsBrewResult : DrsBrewResult{}
 +  };
@@ -208,6 +209,7 @@ index 0000000000000000000000000000000000000000..be563e148d0691d8ff833e259bcb3f45
 +  drsStatusSnapshot.firstDropMs = snapshot.firstDropMs;
 +  drsStatusSnapshot.firstDropSeen = snapshot.firstDropSeen;
 +  drsStatusSnapshot.shotDose = snapshot.shotDose;
++  drsStatusSnapshot.shotTarget = snapshot.shotTarget;
 +  drsStatusSnapshot.precision = snapshot.precision;
 +  drsStatusSnapshot.result.weight = snapshot.result.weight;
 +  drsStatusSnapshot.result.ratio = snapshot.result.ratio;
@@ -232,6 +234,7 @@ index 0000000000000000000000000000000000000000..be563e148d0691d8ff833e259bcb3f45
 +    drsStatusSnapshot.firstDropMs,
 +    drsStatusSnapshot.firstDropSeen,
 +    drsStatusSnapshot.shotDose,
++    drsStatusSnapshot.shotTarget,
 +    drsStatusSnapshot.precision,
 +    {drsStatusSnapshot.result.weight, drsStatusSnapshot.result.ratio,
 +     drsStatusSnapshot.result.averageFlow, drsStatusSnapshot.result.peakFlow,
@@ -775,7 +778,7 @@ index 4a40df7df16b7a06cd52c5d0878f063e6f91ae36..5e36cd31ade2e0b128ae1838c08bb50a
  
  inline bool integrationRestartSafe(bool shutdownUnconfirmed, bool relayOn,
 diff --git a/include/menu.h b/include/menu.h
-index 590311fd020b863b1fa2a35e5707173fae0d0697..ab9f9cb4be746e6ac5c183848c0e3f9c03004d9d 100644
+index 590311fd020b863b1fa2a35e5707173fae0d0697..9a2a1db80024a230e023eaf3a2adc1272b20b6f3 100644
 --- a/include/menu.h
 +++ b/include/menu.h
 @@ -5,6 +5,9 @@
@@ -810,8 +813,8 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..ab9f9cb4be746e6ac5c183848c0e3f9c
 +char menuDrsPourDownLabel[20] = "Pour 16.0 -";
 +char menuDrsEspUpLabel[20] = "Esp 18.0 +";
 +char menuDrsEspDownLabel[20] = "Esp 18.0 -";
-+char menuDrsTargetUpLabel[17] = "Target off +";
-+char menuDrsTargetDownLabel[17] = "Target off -";
++char menuDrsTargetUpLabel[17] = "Set target";
++char menuDrsTargetDownLabel[17] = "No target set";
 +char menuDrsEspressoStartLabel[] = "Start Cup tare";
 +char menuDrsContainerLabel[24] = "Cont off 0.0g";
 +const Menu menuDrs = { "SofronioDRS", NULL, &menuDrsBack, NULL };
@@ -883,7 +886,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..ab9f9cb4be746e6ac5c183848c0e3f9c
  #endif
    refreshMenuRows();
    showStoredAction("Integration", next != IntegrationMode::None, true);
-@@ -1718,7 +1779,119 @@ void calibrateVoltage() {
+@@ -1718,7 +1779,127 @@ void calibrateVoltage() {
    Serial.println(f_batteryCalibrationFactor);
  }
  
@@ -945,8 +948,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..ab9f9cb4be746e6ac5c183848c0e3f9c
 +
 +void formatDrsTargetRatio(char *text, size_t size) {
 +  const unsigned int ratio = drsEspressoTargetRatio;
-+  if (ratio == 0) snprintf(text, size, "off");
-+  else snprintf(text, size, "1:%u.%u", ratio / 10, ratio % 10);
++  snprintf(text, size, "1:%u.%u", ratio / 10, ratio % 10);
 +}
 +
 +void adjustDrsTargetRatio(int delta) {
@@ -957,7 +959,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..ab9f9cb4be746e6ac5c183848c0e3f9c
 +  char target[8];
 +  formatDrsTargetRatio(target, sizeof(target));
 +  actionMessage = "Target ratio";
-+  actionMessage2 = target;
++  actionMessage2 = drsEspressoTargetRatio ? target : "No target set";
 +  t_actionMessageDelay = 1000;
 +  menuActionMessageChanged();
 +}
@@ -991,10 +993,19 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..ab9f9cb4be746e6ac5c183848c0e3f9c
 +  snprintf(menuDrsPourDownLabel, sizeof(menuDrsPourDownLabel), "Pour %.1f -", drsPourDose);
 +  snprintf(menuDrsEspUpLabel, sizeof(menuDrsEspUpLabel), "Esp %.1f +", drsEspressoDose);
 +  snprintf(menuDrsEspDownLabel, sizeof(menuDrsEspDownLabel), "Esp %.1f -", drsEspressoDose);
-+  char target[8];
-+  formatDrsTargetRatio(target, sizeof(target));
-+  snprintf(menuDrsTargetUpLabel, sizeof(menuDrsTargetUpLabel), "Target %s +", target);
-+  snprintf(menuDrsTargetDownLabel, sizeof(menuDrsTargetDownLabel), "Target %s -", target);
++  if (!drsEspressoTargetRatio) {
++    snprintf(menuDrsTargetUpLabel, sizeof(menuDrsTargetUpLabel), "Set target");
++    snprintf(menuDrsTargetDownLabel, sizeof(menuDrsTargetDownLabel), "No target set");
++  } else {
++    char target[8];
++    formatDrsTargetRatio(target, sizeof(target));
++    snprintf(menuDrsTargetUpLabel, sizeof(menuDrsTargetUpLabel), "Target %s +", target);
++    if (drsEspressoTargetRatio == drsTargetRatioMin) {
++      snprintf(menuDrsTargetDownLabel, sizeof(menuDrsTargetDownLabel), "Disable target");
++    } else {
++      snprintf(menuDrsTargetDownLabel, sizeof(menuDrsTargetDownLabel), "Target %s -", target);
++    }
++  }
 +  snprintf(menuDrsEspressoStartLabel, sizeof(menuDrsEspressoStartLabel), "Start %s",
 +           drsEspressoStartOnDrop ? "1st drop" : "Cup tare");
 +  snprintf(menuDrsContainerLabel, sizeof(menuDrsContainerLabel), "Cont %s %.1fg",
@@ -1003,7 +1014,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..ab9f9cb4be746e6ac5c183848c0e3f9c
    updateToggleLabel(menuAppTextLabel, appTextIsEnabled());
    updateToggleLabel(menuHeartbeatLabel, b_requireHeartBeat);
    updateToggleLabel(menuBleButtonsLabel, b_btnFuncWhileConnected);
-@@ -1812,6 +1985,11 @@ void selectMenu() {
+@@ -1812,6 +1993,11 @@ void selectMenu() {
      } else if (currentSelection == &menuConnections) {
        currentMenu = connectionsMenu;
        currentMenuSize = connectionsMenuSize();
@@ -1016,10 +1027,10 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..ab9f9cb4be746e6ac5c183848c0e3f9c
        currentMenu = displayMenu;
        currentMenuSize = getMenuSize(displayMenu);
 diff --git a/include/parameter.h b/include/parameter.h
-index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..a568c45fdac12684e1d573e209beab8b8184464e 100644
+index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..7b1ac860c558939a3ff050a59d31b7f099518af2 100644
 --- a/include/parameter.h
 +++ b/include/parameter.h
-@@ -184,6 +184,100 @@ inline bool websocketHasClients() {
+@@ -184,6 +184,101 @@ inline bool websocketHasClients() {
  volatile bool g_timerRunning = false;
  volatile unsigned long g_timerElapsed = 0;
  
@@ -1056,6 +1067,7 @@ index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..a568c45fdac12684e1d573e209beab8b
 +  uint32_t firstDropMs;
 +  bool firstDropSeen;
 +  float shotDose;
++  float shotTarget;
 +  uint8_t precision;
 +  DrsBrewResult result;
 +};
@@ -1120,7 +1132,7 @@ index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..a568c45fdac12684e1d573e209beab8b
  // Websocket pending-command mask. Set on the AsyncTCP task by the WS event
  // callback; drained on the main loop. Defers hardware-touching ops (u8g2,
  // stopWatch, power-rail GPIOs) so they never race the main loop.
-@@ -203,6 +297,20 @@ const uint32_t WSP_RESET       = 1u << 12;
+@@ -203,6 +298,20 @@ const uint32_t WSP_RESET       = 1u << 12;
  const uint32_t WSP_BLE_GYRO    = 1u << 13;
  const uint32_t WSP_OTA_RESET   = 1u << 14;
  const uint32_t WSP_DISPLAY_RESTORE = 1u << 15;
@@ -1200,7 +1212,7 @@ index 7f737899aa59885651cdd4df36fd9dcfc6c05afe..10c56a04d841e0e14dd5d86617738217
  #if HDS_ENABLE_ENERGY_MENU
      recordEnergyActivity();
 diff --git a/include/websocket.h b/include/websocket.h
-index 78e3c234a16cb8792929842efb256016f3f92929..ada4bc808e5cbbae96c92c021005a028abb1fea6 100644
+index 78e3c234a16cb8792929842efb256016f3f92929..701d674d1961185f6d6ea364a51d73974fe502a2 100644
 --- a/include/websocket.h
 +++ b/include/websocket.h
 @@ -5,6 +5,9 @@
@@ -1289,7 +1301,7 @@ index 78e3c234a16cb8792929842efb256016f3f92929..ada4bc808e5cbbae96c92c021005a028
    }
    if (mask & WSP_SET_SAMPLES) {
      if (setScaleSamplesInUseWhenReady(samplesInUse, "remote samples")) {
-@@ -527,9 +562,42 @@ const char *websocketWifiModeName() {
+@@ -527,9 +562,52 @@ const char *websocketWifiModeName() {
    return "off";
  }
  
@@ -1310,13 +1322,23 @@ index 78e3c234a16cb8792929842efb256016f3f92929..ada4bc808e5cbbae96c92c021005a028
 +  return length > 0 && static_cast<size_t>(length) < sizeof(buffer) ? buffer : "null";
 +}
 +
++inline const char *websocketDrsTarget(char (&buffer)[72], const DrsStatusSnapshot &drs) {
++  constexpr const char *noTarget = ",\"target_g\":null,\"target_min_g\":null";
++  if (drs.shotTarget <= 0.0f) return noTarget;
++  const float minimum = fmaxf(0.0f, drs.shotTarget - HDS_DRS_TARGET_WARNING_G);
++  const int length = snprintf(buffer, sizeof(buffer), ",\"target_g\":%.*f,\"target_min_g\":%.*f",
++                              drs.precision, drs.shotTarget, drs.precision, minimum);
++  return length > 0 && static_cast<size_t>(length) < sizeof(buffer) ? buffer : noTarget;
++}
++
 +#define HDS_DRS_WS_STATUS_JSON ",\"drs_enabled\":%s,\"drs_mode\":%d,\"drs_extraction\":%s,\"drs_weight\":%.2f,\"drs_flow\":%.2f,\"drs_ratio\":%.2f,\"drs_dose\":%.1f" \
-+  ",\"drs_shot\":{\"id\":%lu,\"phase\":%d,\"mode\":%d,\"dose_g\":%.9g,\"precision\":%d,\"origin_ms\":%lu,\"timer_start_ms\":%s,\"first_drop_ms\":%s,\"result\":%s}"
++  ",\"drs_shot\":{\"id\":%lu,\"phase\":%d,\"mode\":%d,\"dose_g\":%.9g,\"precision\":%d,\"origin_ms\":%lu,\"timer_start_ms\":%s,\"first_drop_ms\":%s,\"result\":%s%s}"
 +#define HDS_DRS_WS_STATUS_ARGS , (drs.enabled ? "true" : "false"), drs.mode, (drs.extraction ? "true" : "false"), drs.weight, drs.flow, drs.ratio, drs.dose, \
 +  static_cast<unsigned long>(drs.shotTiming.id), static_cast<int>(drs.shotPhase), drs.mode, drs.shotDose, drs.precision, \
 +  static_cast<unsigned long>(drs.shotTiming.originMs), \
 +  websocketDrsMillis(timerStart, drs.shotTiming.timerStarted, drs.shotTiming.timerStartMs), \
-+  websocketDrsMillis(firstDrop, drs.firstDropSeen, drs.firstDropMs), websocketDrsResult(result, drs.result, drs.precision)
++  websocketDrsMillis(firstDrop, drs.firstDropSeen, drs.firstDropMs), \
++  websocketDrsResult(result, drs.result, drs.precision), websocketDrsTarget(target, drs)
 +#else
 +#define HDS_DRS_WS_STATUS_JSON ""
 +#define HDS_DRS_WS_STATUS_ARGS
@@ -1327,13 +1349,13 @@ index 78e3c234a16cb8792929842efb256016f3f92929..ada4bc808e5cbbae96c92c021005a028
 -  client->printf("{\"type\":\"status\",\"status\":\"%s\",\"protocol_version\":1,\"firmware_version\":\"%s\",\"grams\":%.2f,\"ms\":%lu,\"battery_percent\":%d,\"battery_voltage\":%.2f,\"charging\":%s,\"timer_running\":%s,\"timer_seconds\":%lu,\"display_on\":%s,\"low_power\":%s,\"soft_sleep\":%s,\"events_enabled\":%s,\"rate_hz\":%lu,\"interval_ms\":%lu,\"wifi_on_boot\":%s,\"wifi_active\":%s,\"wifi_connected\":%s,\"wifi_mode\":\"%s\",\"wifi_credentials_saved\":%s,\"mdns_name\":\"%s\",\"ble_enabled\":%s,\"ble_connected\":%s,\"ble_buttons_enabled\":%s,\"ble_heartbeat_required\":%s,\"auto_sleep_enabled\":%s,\"auto_sleep_minutes\":15,\"quick_boot_enabled\":%s,\"time_on_top\":%s,\"drift_compensation_max_grams\":%.3f}",
 +#if HDS_ENABLE_HDS_DRS
 +  const DrsStatusSnapshot drs = hdsDrsReadSnapshot();
-+  char timerStart[11], firstDrop[11], result[192];
++  char timerStart[11], firstDrop[11], result[192], target[72];
 +#endif
 +  client->printf("{\"type\":\"status\",\"status\":\"%s\",\"protocol_version\":1,\"firmware_version\":\"%s\",\"grams\":%.2f,\"ms\":%lu,\"battery_percent\":%d,\"battery_voltage\":%.2f,\"charging\":%s,\"timer_running\":%s,\"timer_seconds\":%lu,\"display_on\":%s,\"low_power\":%s,\"soft_sleep\":%s,\"events_enabled\":%s,\"rate_hz\":%lu,\"interval_ms\":%lu,\"wifi_on_boot\":%s,\"wifi_active\":%s,\"wifi_connected\":%s,\"wifi_mode\":\"%s\",\"wifi_credentials_saved\":%s,\"mdns_name\":\"%s\",\"ble_enabled\":%s,\"ble_connected\":%s,\"ble_buttons_enabled\":%s,\"ble_heartbeat_required\":%s,\"auto_sleep_enabled\":%s,\"auto_sleep_minutes\":15,\"quick_boot_enabled\":%s,\"time_on_top\":%s,\"drift_compensation_max_grams\":%.3f" HDS_DRS_WS_STATUS_JSON "}",
                   status,
                   FIRMWARE_VER,
                   f_displayedValue,
-@@ -537,8 +605,13 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+@@ -537,8 +615,13 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
                   websocketBatteryPercent(),
                   f_batteryVoltage,
                   websocketIsCharging() ? "true" : "false",
@@ -1347,7 +1369,7 @@ index 78e3c234a16cb8792929842efb256016f3f92929..ada4bc808e5cbbae96c92c021005a028
                   b_u8g2Sleep ? "false" : "true",
                   b_websocketLowPowerEnabled ? "true" : "false",
                   b_softSleep ? "true" : "false",
-@@ -558,15 +631,29 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+@@ -558,15 +641,29 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
                   b_autoSleep ? "true" : "false",
                   b_quickBoot ? "true" : "false",
                   b_timeOnTop ? "true" : "false",
@@ -1378,7 +1400,7 @@ index 78e3c234a16cb8792929842efb256016f3f92929..ada4bc808e5cbbae96c92c021005a028
    if (messageLength <= 0 ||
        static_cast<size_t>(messageLength) >= sizeof(message)) return;
    websocket.textAll(message, static_cast<size_t>(messageLength));
-@@ -706,6 +793,47 @@ bool handleWebsocketControlCommand(
+@@ -706,6 +803,47 @@ bool handleWebsocketControlCommand(
      return true;
    }
  
@@ -1949,10 +1971,10 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
      u8g2.setFont(FONT_S);
 diff --git a/tools/test_hds_drs_extraction.py b/tools/test_hds_drs_extraction.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..a3437413a7c429d2be04128aaf8355558be3573f
+index 0000000000000000000000000000000000000000..5808526db0a35c7c312ebf9df61ad035b8cebd4a
 --- /dev/null
 +++ b/tools/test_hds_drs_extraction.py
-@@ -0,0 +1,344 @@
+@@ -0,0 +1,350 @@
 +import os
 +import re
 +import shutil
@@ -2065,6 +2087,8 @@ index 0000000000000000000000000000000000000000..a3437413a7c429d2be04128aaf835555
 +  assert(!stopWatch.isRunning());
 +  assert(drsBrewResult.valid && drsBrewResult.weight == 100.0f);
 +  assert(snapshot().shotPhase == DrsShotPhase::Finished && !snapshot().firstDropSeen);
++  char target[72];
++  assert(std::string(websocketDrsTarget(target, snapshot())) == ",\"target_g\":null,\"target_min_g\":null");
 +  assert(f_displayedValue == 118.0f);
 +
 +  hdsDrsOnTareComplete(false);
@@ -2190,6 +2214,7 @@ index 0000000000000000000000000000000000000000..a3437413a7c429d2be04128aaf835555
 +  assert(hdsDrsTargetState() == DrsTargetState::None);
 +  sample(45100, 34.0f);
 +  assert(hdsDrsTargetState() == DrsTargetState::Near);
++  assert(std::string(websocketDrsTarget(target, snapshot())) == ",\"target_g\":36.0,\"target_min_g\":34.0");
 +  sample(45200, 35.99f);
 +  assert(hdsDrsTargetState() == DrsTargetState::Near);
 +  sample(45300, 36.0f);
@@ -2203,6 +2228,7 @@ index 0000000000000000000000000000000000000000..a3437413a7c429d2be04128aaf835555
 +  assert(std::string(websocketDrsResult(result, snapshot().result, snapshot().precision)).find("\"weight_g\":38.0,") == 1);
 +  i_decimal_precision = 2;
 +  assert(std::string(websocketDrsResult(result, snapshot().result, snapshot().precision)).find("\"weight_g\":38.00,") == 1);
++  assert(std::string(websocketDrsTarget(target, snapshot())) == ",\"target_g\":36.00,\"target_min_g\":34.00");
 +
 +  drsEspressoStartOnDrop = true;
 +  clockMs = 46000;
@@ -2244,6 +2270,7 @@ index 0000000000000000000000000000000000000000..a3437413a7c429d2be04128aaf835555
 +  hdsDrsTimerReset();
 +  assert(!drsEspressoAwaitingDrop && !drsBrewResult.valid);
 +  assert(snapshot().shotPhase == DrsShotPhase::Idle && snapshot().shotTiming.id == 0);
++  assert(std::string(websocketDrsTarget(target, snapshot())) == ",\"target_g\":null,\"target_min_g\":null");
 +
 +  drsShotSequence = UINT32_MAX - 1;
 +  clockMs = UINT32_MAX - 1000;
@@ -2282,6 +2309,7 @@ index 0000000000000000000000000000000000000000..a3437413a7c429d2be04128aaf835555
 +    wire_functions = [
 +        re.search(rf"^{signature}\(.*?^\}}", websocket, re.M | re.S).group()
 +        for signature in ("inline const char \\*websocketDrsMillis", "inline const char \\*websocketDrsResult",
++                          "inline const char \\*websocketDrsTarget",
 +                          "void sendWebsocketWeightAll")
 +    ]
 +    source = "\n".join([GLOBALS, definitions, state, *constants, *functions, *wire_functions, SCENARIOS])

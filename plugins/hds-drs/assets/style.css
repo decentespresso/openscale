@@ -9,6 +9,7 @@
   --accent-soft: #3a2f1e;
   --ok: #63c68a;
   --offline: #d76a6a;
+  --target-below: #83b7fb;
   --chart-flow: #66c6cc;
   --chart-grid: #343a46;
 }
@@ -76,7 +77,7 @@ body {
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: 6px 12px;
   padding: 16px;
   border-radius: 16px;
   background: var(--panel-soft);
@@ -93,6 +94,27 @@ body {
   font-size: 0.35em;
   margin-left: 6px;
   color: var(--muted);
+}
+
+[data-target="below"] {
+  color: var(--target-below);
+}
+
+[data-target="in-range"] {
+  color: var(--ok);
+}
+
+[data-target="above"] {
+  color: var(--offline);
+}
+
+.target-status {
+  flex-basis: 100%;
+  min-height: 1.25em;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .timer {
@@ -206,6 +228,10 @@ button:disabled {
   color: var(--muted);
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
+}
+
+.shot-result-target:not([hidden]) {
+  display: block;
 }
 
 .chart {

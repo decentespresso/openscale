@@ -1,6 +1,7 @@
 const elements = {
   connection: document.getElementById('connection'),
-  weight: document.getElementById('weight'),
+  weight: document.getElementById('weight-value'),
+  targetStatus: document.getElementById('target-status'),
   timer: document.getElementById('timer'),
   flow: document.getElementById('flow'),
   ratio: document.getElementById('ratio'),
@@ -11,6 +12,9 @@ const elements = {
   timerStart: document.getElementById('timer-start'),
   shotStatus: document.getElementById('shot-status'),
   shotResult: document.getElementById('shot-result'),
+  shotResultWeight: document.getElementById('shot-result-weight'),
+  shotResultDetail: document.getElementById('shot-result-detail'),
+  shotResultTarget: document.getElementById('shot-result-target'),
   exportCsv: document.getElementById('export-csv'),
   exportJson: document.getElementById('export-json'),
 };
@@ -43,8 +47,31 @@ function formatHeldTimer(seconds) {
   return seconds < 60 ? `${seconds}s` : formatMinutes(seconds, 1);
 }
 
+function showTarget(weight, status, shot, formattedWeight) {
+  if (!Number.isFinite(shot?.target_g)) {
+    const text = shot?.target_g === null ? 'No target set' : '';
+    weight.removeAttribute('data-target');
+    if (status.textContent !== text) status.textContent = text;
+    return Boolean(text);
+  }
+  const value = Number(formattedWeight);
+  const kind = value < shot.target_min_g ? 'below' : value > shot.target_g ? 'above' : 'in-range';
+  const difference = Math.abs(value - shot.target_g).toFixed(shot.precision);
+  const label = kind === 'in-range' ? 'In range' : `${difference} g ${kind === 'below' ? 'under' : 'over'}`;
+  const text = `Target ${shot.target_g.toFixed(shot.precision)} g | ${label}`;
+  weight.setAttribute('data-target', kind);
+  if (status.textContent !== text) status.textContent = text;
+  return true;
+}
+
 function showShot() {
   const shot = recorder.visible();
+  const liveShot = state.enabled && state.extraction && state.mode === 1 &&
+    (shot?.phase === DrsPhase.waiting || shot?.phase === DrsPhase.brewing) ? shot : null;
+  const liveWeight = state.weight.toFixed(Number.isFinite(liveShot?.target_g) ? liveShot.precision : 1);
+  elements.weight.textContent = liveWeight;
+  showTarget(elements.weight, elements.targetStatus, liveShot, liveWeight);
+
   if (chartShot !== shot) {
     chartShot = shot;
     window.renderDrsCharts(shot);
@@ -59,21 +86,24 @@ function showShot() {
       shot.phase === DrsPhase.finished ? 'Waiting for result' :
         shot.partial ? 'Recording partial shot' : 'Recording');
   if (elements.shotStatus.textContent !== status) elements.shotStatus.textContent = status;
-  const detail = result ? `${result.weight_g.toFixed(shot.precision)} g | ${formatHeldTimer(result.timer_seconds)} | ` +
+  const finalWeight = result ? result.weight_g.toFixed(shot.precision) : '';
+  const detail = result ? ` | ${formatHeldTimer(result.timer_seconds)} | ` +
     `1:${result.ratio.toFixed(shot.precision)} | Avg ${result.average_flow_g_s.toFixed(2)} g/s | ` +
     `Peak ${result.peak_flow_g_s.toFixed(2)} g/s` : '';
-  if (elements.shotResult.textContent !== detail) elements.shotResult.textContent = detail;
+  elements.shotResultWeight.textContent = result ? `${finalWeight} g` : '';
+  elements.shotResultDetail.textContent = detail;
+  elements.shotResultTarget.hidden = !showTarget(
+    elements.shotResultWeight, elements.shotResultTarget, result ? shot : null, finalWeight);
   elements.shotResult.hidden = !result;
 }
 
 function render() {
-  elements.weight.innerHTML = `${state.weight.toFixed(1)}<span class="unit">g</span>`;
   elements.timer.textContent = state.mode === 1 ? `${state.timer}s` : formatMinutes(state.timer);
   elements.flow.textContent = `${state.flow.toFixed(1)} g/s`;
   elements.ratio.textContent = `1:${state.ratio.toFixed(1)}`;
   elements.dose.textContent = `${state.dose.toFixed(1)} g`;
   elements.extraction.textContent = !state.enabled ? 'DRS unavailable'
-    : state.extraction ? 'Extraction on' : 'Extraction off';
+    : state.extraction ? 'Disable extraction' : 'Enable extraction';
   elements.modePour.classList.toggle('active', state.mode === 0);
   elements.modeEspresso.classList.toggle('active', state.mode === 1);
   elements.timerStart.classList.toggle('active', state.timerRunning);

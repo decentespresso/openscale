@@ -49,10 +49,15 @@ same final result as the OLED. Late arrivals and dropped connections can
 leave a partial recording with gaps. Closing or reloading the dashboard
 discards undownloaded curves. No curve is stored on the scale.
 
-Use the DRS target rows in Settings to set an optional espresso ratio from
-1:1.0 to 1:4.0. The target is off by default. For an 18 g dose and a 1:2.0
+Use **Set target** in the DRS settings to start at 1:1.0. The target rows
+adjust the ratio up to 1:4.0 or let you disable the target at 1:1.0.
+No target is set by default. For an 18 g dose and a 1:2.0
 target, the OLED warns at 34 g and marks the target reached at 36 g. This is
 only a visual cue; it does not stop the timer or the machine.
+The dashboard shows the target and colors the weight blue below the range,
+green within 2 g below or at the target, and red above it. The completed
+result keeps its own color and target even after the cup is lifted.
+Espresso shots with no target stay neutral and show `No target set`.
 
 Use **Set Container** to capture the empty container. Tare the clear scale,
 place the container, and wait for a stable reading of at least 1 g. Toggle
@@ -78,6 +83,8 @@ Weight frames also add `drs.shot_id`, `drs.phase`, and `drs.sample_ms`, the
 device timestamp of the accepted weight and flow sample, or `null`. Status
 replies include `drs_shot` with the shot ID, phase, mode, dose, shot origin,
 timer start and first-drop offsets in milliseconds, and the held result.
+For a shot with an espresso target, `target_g` and `target_min_g` give the
+goal and the lower edge of the target range; otherwise both are `null`.
 The origin is cup tare for automatic espresso, otherwise the manual or
 pour-over timer start. Missing events and results use `null`. Phase is
 `0` idle, `1` waiting for the first drop, `2` brewing, or `3` finished.
@@ -99,9 +106,9 @@ The firmware does not change the WebSocket rate to record a trace.
 
 ## Validation status
 
-On the main firmware base, PlatformIO reports 22,396 additional bytes of
-program flash and 584 additional bytes of static RAM for the DRS build.
-The dashboard uses 35,698 bytes of staged LittleFS assets, including both
+On the main firmware base, PlatformIO reports 22,728 additional bytes of
+program flash and 592 additional bytes of static RAM for the DRS build.
+The dashboard uses 38,983 bytes of staged LittleFS assets, including both
 the originals and their gzip copies.
 
 Run `node plugins/hds-drs/test_web.cjs` for dashboard status and control checks

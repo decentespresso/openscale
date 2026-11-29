@@ -21,12 +21,17 @@ function sameDrsPosition(left, right) {
 function readDrsShot(raw) {
   const position = readDrsPosition(raw?.id, raw?.phase);
   if (!position || position.phase === DrsPhase.idle) return position;
-  const { mode, dose_g, origin_ms, timer_start_ms, first_drop_ms, result } = raw;
+  const { mode, dose_g, origin_ms, timer_start_ms, first_drop_ms, target_g, target_min_g, result } = raw;
   if ((mode !== 0 && mode !== 1) || !Number.isFinite(dose_g) || !drsUint32(origin_ms) ||
       (timer_start_ms !== null && !drsUint32(timer_start_ms)) ||
       (first_drop_ms !== null && !drsUint32(first_drop_ms))) return null;
   const precision = raw.precision === 2 ? 2 : 1;
-  const metadata = { ...position, mode, dose_g, origin_ms, timer_start_ms, first_drop_ms, precision };
+  const hasTarget = mode === 1 && Number.isFinite(target_g) && target_g > 0 &&
+    Number.isFinite(target_min_g) && target_min_g <= target_g;
+  const targetOff = mode === 1 && target_g === null && target_min_g === null;
+  const metadata = { ...position, mode, dose_g, origin_ms, timer_start_ms, first_drop_ms, precision,
+    target_g: hasTarget ? target_g : targetOff ? null : undefined,
+    target_min_g: hasTarget ? target_min_g : undefined };
   if (position.phase !== DrsPhase.finished) return { ...metadata, result: null };
   const fields = ['weight_g', 'timer_seconds', 'ratio', 'average_flow_g_s', 'peak_flow_g_s'];
   if (!fields.every(key => Number.isFinite(result?.[key])) || !drsUint32(result.timer_seconds)) return null;

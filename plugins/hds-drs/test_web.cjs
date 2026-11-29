@@ -9,6 +9,10 @@ assert.ok(html.indexOf('./recording.js') > 0 && html.indexOf('./recording.js') <
 const elements = Object.fromEntries(Array.from(html.matchAll(/id="([^"]+)"/g),
   ([, id]) => [id, {
     classList: { toggle() {} },
+    attributes: new Map(),
+    setAttribute(name, value) { this.attributes.set(name, value); },
+    removeAttribute(name) { this.attributes.delete(name); },
+    getAttribute(name) { return this.attributes.get(name) ?? null; },
     addEventListener(type, handler) { this[type] = handler; },
   }]));
 const buttons = Array.from(html.matchAll(/data-command="([^"]+)"/g), ([, command]) => ({
@@ -56,7 +60,7 @@ socket.handlers.open();
 frame({ type: 'status', drs_enabled: false, grams: 10, drs_weight: 99 });
 assert.ok(buttons.every(button => button.disabled));
 assert.equal(elements.extraction.textContent, 'DRS unavailable');
-assert.equal(elements.weight.innerHTML, '10.0<span class="unit">g</span>');
+assert.equal(elements['weight-value'].textContent, '10.0');
 assert.equal(chart, null);
 assert.equal(elements['export-json'].disabled, true);
 buttons.forEach(button => button.click());
@@ -67,11 +71,13 @@ const timerButtons = buttons.filter(button => button.dataset.command.startsWith(
 assert.ok(buttons.every(button => button.disabled === timerButtons.includes(button)));
 timerButtons.forEach(button => button.click());
 assert.deepEqual(socket.sent, ['status']);
-assert.equal(elements.weight.innerHTML, '38.0<span class="unit">g</span>');
+assert.equal(elements['weight-value'].textContent, '38.0');
+assert.equal(elements.extraction.textContent, 'Enable extraction');
 frame({ grams: 30, drs: { enabled: 1, weight: 32.1, extract: 1, mode: 1, flow: 2.3, ratio: 1.8, dose: 18, timer: 12, trun: 1 } });
-assert.equal(elements.weight.innerHTML, '32.1<span class="unit">g</span>');
+assert.equal(elements['weight-value'].textContent, '32.1');
+assert.equal(elements['weight-value'].getAttribute('data-target'), null);
 assert.equal(elements.timer.textContent, '12s');
-assert.equal(elements.extraction.textContent, 'Extraction on');
+assert.equal(elements.extraction.textContent, 'Disable extraction');
 buttons.forEach(button => button.click());
 assert.deepEqual(socket.sent.slice(1), ['drs pour', 'drs espresso', 'drs toggle', 'drs tare', 'drs timer start', 'drs timer stop', 'drs timer zero']);
 assert.equal(chart, null);
@@ -83,8 +89,8 @@ const metadata = {
 };
 const finished = { weight_g: 37.1, timer_seconds: 29, ratio: 2.06, average_flow_g_s: 1.28, peak_flow_g_s: 2.1 };
 const status = shot => frame({ type: 'status', drs_enabled: true, drs_shot: shot, interval_ms: 500 });
-const sample = (id, phase, timestamp, weight = 23, flow = 2, now = timestamp) => frame({ grams: 99, ms: now,
-  drs: { enabled: 1, extract: 1, mode: 1, weight, flow, shot_id: id, phase, sample_ms: timestamp },
+const sample = (id, phase, timestamp, weight = 23, flow = 2, now = timestamp, mode = 1) => frame({ grams: 99, ms: now,
+  drs: { enabled: 1, extract: 1, mode, weight, flow, shot_id: id, phase, sample_ms: timestamp },
 });
 status(initial);
 const sentBefore = socket.sent.length;
@@ -107,7 +113,10 @@ assert.equal(socket.sent.length, sentBefore + 3);
 assert.equal(elements['export-csv'].disabled, true);
 status({ ...brewing, phase: 3, result: finished });
 assert.equal(elements['shot-status'].textContent, 'Shot complete');
-assert.match(elements['shot-result'].textContent, /^37\.10 g \| 29s \| 1:2\.06/);
+assert.equal(elements['shot-result-weight'].textContent, '37.10 g');
+assert.match(elements['shot-result-detail'].textContent, /^ \| 29s \| 1:2\.06/);
+assert.equal(elements['shot-result-weight'].getAttribute('data-target'), null);
+assert.equal(elements['shot-result-target'].hidden, true);
 assert.equal(chart.samples.at(-1).weight_g, 30);
 assert.equal(elements['export-csv'].disabled, false);
 elements['export-json'].click();
@@ -173,7 +182,7 @@ status({ ...wrapped, id: 15, phase: 3, result: { ...finished, timer_seconds: 67 
 assert.equal(chart.id, 15);
 assert.equal(chart.samples.length, 0);
 assert.equal(elements['shot-status'].textContent, 'No curve recorded');
-assert.match(elements['shot-result'].textContent, /\| 1:07 \|/);
+assert.match(elements['shot-result-detail'].textContent, /\| 1:07 \|/);
 assert.equal(elements['export-csv'].disabled, true);
 assert.equal(elements['export-json'].disabled, true);
 
@@ -203,4 +212,51 @@ sample(17, 3, null, -60, 0, 6000);
 assert.equal(socket.sent.length, beforeRetry + 2);
 status({ ...late, phase: 3, result: finished });
 assert.equal(elements['export-json'].disabled, false);
+
+const targetShot = { ...brewing, id: 18, origin_ms: 7000, target_g: 36, target_min_g: 34 };
+const liveWeight = elements['weight-value'];
+const liveTarget = elements['target-status'];
+const heldWeight = elements['shot-result-weight'];
+const heldTarget = elements['shot-result-target'];
+sample(18, 2, 7100, 33.99);
+status(targetShot);
+assert.equal(liveWeight.textContent, '33.99');
+assert.equal(liveWeight.getAttribute('data-target'), 'below');
+assert.equal(liveTarget.textContent, 'Target 36.00 g | 2.01 g under');
+sample(18, 2, 7200, 34);
+assert.equal(liveWeight.getAttribute('data-target'), 'in-range');
+assert.equal(liveTarget.textContent, 'Target 36.00 g | In range');
+sample(18, 2, 7300, 36);
+assert.equal(liveWeight.getAttribute('data-target'), 'in-range');
+sample(18, 2, 7400, 36.01);
+assert.equal(liveWeight.getAttribute('data-target'), 'above');
+assert.equal(liveTarget.textContent, 'Target 36.00 g | 0.01 g over');
+sample(18, 3, null, -60, 0, 7500);
+status({ ...targetShot, phase: 3, result: finished });
+assert.equal(liveWeight.getAttribute('data-target'), null);
+assert.equal(liveTarget.textContent, '');
+assert.equal(heldWeight.getAttribute('data-target'), 'above');
+assert.equal(heldTarget.textContent, 'Target 36.00 g | 1.10 g over');
+assert.equal(heldTarget.hidden, false);
+sample(18, 3, null, 0, 0, 7600);
+assert.equal(heldWeight.textContent, '37.10 g');
+assert.equal(heldWeight.getAttribute('data-target'), 'above');
+elements['export-json'].click();
+assert.equal(Object.hasOwn(JSON.parse(downloads.at(-1).body), 'target_g'), false);
+
+sample(19, 2, 7800, 39, 2, 7800, 0);
+status({ ...targetShot, id: 19, mode: 0 });
+assert.equal(liveWeight.textContent, '39.0');
+assert.equal(liveWeight.getAttribute('data-target'), null);
+assert.equal(liveTarget.textContent, '');
+sample(20, 2, 8000, 23.7);
+const noTargetShot = { ...targetShot, id: 20, target_g: null, target_min_g: null };
+status(noTargetShot);
+assert.equal(liveWeight.getAttribute('data-target'), null);
+assert.equal(liveTarget.textContent, 'No target set');
+sample(20, 3, null, 0);
+status({ ...noTargetShot, phase: 3, result: { ...finished, weight_g: 23.7 } });
+assert.equal(heldWeight.getAttribute('data-target'), null);
+assert.equal(heldTarget.textContent, 'No target set');
+assert.equal(heldTarget.hidden, false);
 process.stdout.write('SofronioDRS web checks passed\n');

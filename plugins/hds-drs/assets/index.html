@@ -15,8 +15,9 @@
 
     <div class="weighing">
       <section class="readout">
-        <div id="weight" class="weight">0.0<span class="unit">g</span></div>
+        <div id="weight" class="weight"><span id="weight-value">0.0</span><span class="unit">g</span></div>
         <div id="timer" class="timer">0s</div>
+        <p id="target-status" class="target-status" role="status"></p>
       </section>
 
       <section class="metrics">
@@ -25,7 +26,7 @@
           <span id="flow" class="metric-value">0.0 g/s</span>
         </div>
         <div class="metric">
-          <span class="metric-label">Ratio</span>
+          <span class="metric-label">Live ratio</span>
           <span id="ratio" class="metric-value">1:0.0</span>
         </div>
         <div class="metric">
@@ -71,7 +72,7 @@
           <g class="chart-marker" visibility="hidden"><line></line><text>First drop</text></g>
         </svg>
       </figure>
-      <p id="shot-result" class="shot-result" hidden></p>
+      <p id="shot-result" class="shot-result" hidden><span id="shot-result-weight"></span><span id="shot-result-detail"></span><span id="shot-result-target" class="shot-result-target" hidden></span></p>
       <div class="exports">
         <button type="button" id="export-csv" disabled>Export CSV</button>
         <button type="button" id="export-json" disabled>Export JSON</button>

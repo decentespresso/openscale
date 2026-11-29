@@ -394,16 +394,16 @@
       },
       "patches": {
         "main": {
-          "sha256": "9a09b9278d36479602c9db3bca204d0158829079a8793fd264cf1ef82c00c7a5"
+          "sha256": "3e57ed62253f620be3f1c5790264e586f0e11d0f088de4e8720e478c1ac36289"
         },
         "v3.1.17": {
-          "sha256": "9a09b9278d36479602c9db3bca204d0158829079a8793fd264cf1ef82c00c7a5"
+          "sha256": "3e57ed62253f620be3f1c5790264e586f0e11d0f088de4e8720e478c1ac36289"
         }
       },
       "assets": [
         {
           "target": "apps/hds-drs/app.js",
-          "sha256": "dfc111771af66f57e8345557dca5245e01c8e7c94f5802b281cba745ce935511"
+          "sha256": "95aabf44079401557a632f53c19fd3cae0e781627f267282131ec291fa0336b8"
         },
         {
           "target": "apps/hds-drs/chart.js",
@@ -411,15 +411,15 @@
         },
         {
           "target": "apps/hds-drs/index.html",
-          "sha256": "de042a5a818ea92f8da730ce28482f07062add5b3e045ba810b2877a22b76e4e"
+          "sha256": "fbab1900b6c1e94357210704b239a892f95b5a6f52659e8e9ef6861ab0823abb"
         },
         {
           "target": "apps/hds-drs/recording.js",
-          "sha256": "4c895895c082d4e68565415f1294bcc435db5d507b7771fca947ab222a50612a"
+          "sha256": "a33b3b6ec38690925efa283e1f3408d58718b741c19f84f7373a6190e58db84f"
         },
         {
           "target": "apps/hds-drs/style.css",
-          "sha256": "feb2ad1d13675229b2683af5ecda9639fc4a7e82981ec9d98ea238233e8bdfa3"
+          "sha256": "b51f49c940617e9d61645ca9ee7fb53d1c4a67c2d8fecab96b7a94a6342e2eaa"
         }
       ],
       "webapp": {
