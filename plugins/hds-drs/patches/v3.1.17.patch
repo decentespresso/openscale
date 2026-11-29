@@ -43,10 +43,10 @@ index 91a43cd8bc0b23285f246fb2f77acceeaa5702d2..a5b2bc53294ec2c3cfec873d49f203f1
      t_tareByButton = millis();
 diff --git a/include/hds_drs.h b/include/hds_drs.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..b46ad08172a2cc26b8397bbdbc11cde19b64e270
+index 0000000000000000000000000000000000000000..5cc8c92dd679326eae62f4643884d5bd12d7115a
 --- /dev/null
 +++ b/include/hds_drs.h
-@@ -0,0 +1,620 @@
+@@ -0,0 +1,622 @@
 +#ifndef HDS_DRS_H
 +#define HDS_DRS_H
 +
@@ -136,9 +136,10 @@ index 0000000000000000000000000000000000000000..b46ad08172a2cc26b8397bbdbc11cde1
 +inline bool hdsDrsAdjustTargetRatio(int delta) {
 +  const uint8_t ratio = drsEspressoTargetRatio;
 +  uint8_t next = ratio;
-+  if (delta > 0 && ratio < drsTargetRatioMax) next = ratio ? ratio + 1 : drsTargetRatioMin;
-+  if (delta < 0 && ratio) next = ratio == drsTargetRatioMin ? 0 : ratio - 1;
-+  if (next != ratio && !hdsDrsStoreTargetRatio(next)) return false;
++  if (delta > 0 && ratio < drsTargetRatioMax) ++next;
++  if (delta < 0 && ratio > drsTargetRatioMin) --next;
++  if (next == ratio) return true;
++  if (!hdsDrsStoreEspressoTarget(next, drsEspressoTargetEnabled)) return false;
 +  drsEspressoTargetRatio = next;
 +  return true;
 +}
@@ -300,7 +301,8 @@ index 0000000000000000000000000000000000000000..b46ad08172a2cc26b8397bbdbc11cde1
 +  drsBrewCapture.startWeight = drsExtractionWeight;
 +  drsBrewCapture.lastWeight = drsExtractionWeight;
 +  drsBrewCapture.dose = f_weight_dose;
-+  drsBrewCapture.targetWeight = drsBrewMode ? f_weight_dose * drsEspressoTargetRatio / 10.0f : 0.0f;
++  drsBrewCapture.targetWeight =
++    drsBrewMode && drsEspressoTargetEnabled ? f_weight_dose * drsEspressoTargetRatio / 10.0f : 0.0f;
 +}
 +
 +inline void hdsDrsTimerStart(uint32_t now = millis()) {
@@ -669,10 +671,10 @@ index 0000000000000000000000000000000000000000..b46ad08172a2cc26b8397bbdbc11cde1
 +#endif
 diff --git a/include/hds_drs_storage.h b/include/hds_drs_storage.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..eaba2435c164aff0f4001768e6f741265ea62c5e
+index 0000000000000000000000000000000000000000..84253077258c5d6044cb6661f349f18fc03cd9b9
 --- /dev/null
 +++ b/include/hds_drs_storage.h
-@@ -0,0 +1,92 @@
+@@ -0,0 +1,97 @@
 +#ifndef HDS_DRS_STORAGE_H
 +#define HDS_DRS_STORAGE_H
 +
@@ -692,13 +694,14 @@ index 0000000000000000000000000000000000000000..eaba2435c164aff0f4001768e6f74126
 +constexpr const char *drsModeKey = "mode";
 +constexpr uint8_t drsTargetRatioMin = 10;
 +constexpr uint8_t drsTargetRatioMax = 40;
++constexpr uint8_t drsTargetOffFlag = 0x80;
 +
 +inline bool hdsDrsDoseValid(float dose) {
 +  return dose >= 1.0f && dose <= 100.0f;
 +}
 +
 +inline bool hdsDrsTargetRatioValid(uint8_t ratio) {
-+  return ratio == 0 || (ratio >= drsTargetRatioMin && ratio <= drsTargetRatioMax);
++  return ratio >= drsTargetRatioMin && ratio <= drsTargetRatioMax;
 +}
 +
 +inline bool hdsDrsContainerValid(float weight) {
@@ -712,11 +715,14 @@ index 0000000000000000000000000000000000000000..eaba2435c164aff0f4001768e6f74126
 +  const float pour = preferences.getFloat(drsPourDoseKey, drsPourDose);
 +  const float espresso = preferences.getFloat(drsEspressoDoseKey, drsEspressoDose);
 +  const auto target = preferences.getUChar(drsEspressoTargetRatioKey, 0);
++  const uint8_t targetRatio = target & ~drsTargetOffFlag;
++  const bool targetValid = hdsDrsTargetRatioValid(targetRatio);
 +  const float container = preferences.getFloat(drsContainerKey, 0.0f);
 +  drsBrewMode = mode == 1 ? 1 : 0;
 +  if (hdsDrsDoseValid(pour)) drsPourDose = pour;
 +  if (hdsDrsDoseValid(espresso)) drsEspressoDose = espresso;
-+  drsEspressoTargetRatio = hdsDrsTargetRatioValid(target) ? target : 0;
++  drsEspressoTargetRatio = targetValid ? targetRatio : drsTargetRatioDefault;
++  drsEspressoTargetEnabled = targetValid && (target & drsTargetOffFlag) == 0;
 +  drsEspressoStartOnDrop = preferences.getUChar(drsEspressoStartOnDropKey, 0) == 1;
 +  if (hdsDrsContainerValid(container)) {
 +    drsContainerWeight = container;
@@ -737,11 +743,12 @@ index 0000000000000000000000000000000000000000..eaba2435c164aff0f4001768e6f74126
 +    preferences.putFloat(mode ? drsEspressoDoseKey : drsPourDoseKey, dose) == sizeof(float);
 +}
 +
-+inline bool hdsDrsStoreTargetRatio(uint8_t ratio) {
++inline bool hdsDrsStoreEspressoTarget(uint8_t ratio, bool enabled) {
 +  if (!hdsDrsTargetRatioValid(ratio)) return false;
++  const uint8_t setting = enabled ? ratio : ratio | drsTargetOffFlag;
 +  Preferences preferences;
 +  return preferences.begin(drsStorageNamespace, false) &&
-+    preferences.putUChar(drsEspressoTargetRatioKey, ratio) == sizeof(uint8_t);
++    preferences.putUChar(drsEspressoTargetRatioKey, setting) == sizeof(uint8_t);
 +}
 +
 +inline bool hdsDrsStoreEspressoStartOnDrop(bool enabled) {
@@ -823,7 +830,7 @@ index 4a40df7df16b7a06cd52c5d0878f063e6f91ae36..5e36cd31ade2e0b128ae1838c08bb50a
  
  inline bool integrationRestartSafe(bool shutdownUnconfirmed, bool relayOn,
 diff --git a/include/menu.h b/include/menu.h
-index 590311fd020b863b1fa2a35e5707173fae0d0697..9a2a1db80024a230e023eaf3a2adc1272b20b6f3 100644
+index 590311fd020b863b1fa2a35e5707173fae0d0697..72a8ec40ea7eaa3f635d38e1f0132bf411ca3749 100644
 --- a/include/menu.h
 +++ b/include/menu.h
 @@ -5,6 +5,9 @@
@@ -836,7 +843,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..9a2a1db80024a230e023eaf3a2adc127
  #if HDS_FEATURE_WIFI
  #include "mdns_name.h"
  #include "wifi_setup.h"
-@@ -281,6 +284,46 @@ int powerMenuSize() {
+@@ -281,6 +284,49 @@ int powerMenuSize() {
  const Menu menuInfoBack = { "Back", NULL, NULL, &menuInfo };
  const Menu *const infoMenu[] = { &menuInfoBack, &menuStatus, &menuAbout, &menuBatInfo };
  
@@ -847,6 +854,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..9a2a1db80024a230e023eaf3a2adc127
 +void decreasePourDose();
 +void increaseEspressoDose();
 +void decreaseEspressoDose();
++void toggleDrsEspressoTarget();
 +void increaseDrsTargetRatio();
 +void decreaseDrsTargetRatio();
 +void toggleDrsEspressoStart();
@@ -858,8 +866,9 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..9a2a1db80024a230e023eaf3a2adc127
 +char menuDrsPourDownLabel[20] = "Pour 16.0 -";
 +char menuDrsEspUpLabel[20] = "Esp 18.0 +";
 +char menuDrsEspDownLabel[20] = "Esp 18.0 -";
-+char menuDrsTargetUpLabel[17] = "Set target";
-+char menuDrsTargetDownLabel[17] = "No target set";
++char menuDrsTargetEnabledLabel[] = "Target: Off";
++char menuDrsTargetUpLabel[16] = "Ratio 1:2.0 +";
++char menuDrsTargetDownLabel[16] = "Ratio 1:2.0 -";
 +char menuDrsEspressoStartLabel[] = "Start Cup tare";
 +char menuDrsContainerLabel[24] = "Cont off 0.0g";
 +const Menu menuDrs = { "SofronioDRS", NULL, &menuDrsBack, NULL };
@@ -869,6 +878,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..9a2a1db80024a230e023eaf3a2adc127
 +const Menu menuDrsPourDown = { menuDrsPourDownLabel, decreasePourDose, NULL, &menuDrs };
 +const Menu menuDrsEspUp = { menuDrsEspUpLabel, increaseEspressoDose, NULL, &menuDrs };
 +const Menu menuDrsEspDown = { menuDrsEspDownLabel, decreaseEspressoDose, NULL, &menuDrs };
++const Menu menuDrsTargetEnabled = { menuDrsTargetEnabledLabel, toggleDrsEspressoTarget, NULL, &menuDrs };
 +const Menu menuDrsTargetUp = { menuDrsTargetUpLabel, increaseDrsTargetRatio, NULL, &menuDrs };
 +const Menu menuDrsTargetDown = { menuDrsTargetDownLabel, decreaseDrsTargetRatio, NULL, &menuDrs };
 +const Menu menuDrsEspressoStart = { menuDrsEspressoStartLabel, toggleDrsEspressoStart, NULL, &menuDrs };
@@ -876,14 +886,14 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..9a2a1db80024a230e023eaf3a2adc127
 +const Menu menuDrsContainerOn = { menuDrsContainerLabel, toggleDrsContainer, NULL, &menuDrs };
 +const Menu *const drsMenu[] = { &menuDrsBack, &menuDrsEnabled, &menuDrsPourUp,
 +                                &menuDrsPourDown, &menuDrsEspUp, &menuDrsEspDown,
-+                                &menuDrsTargetUp, &menuDrsTargetDown, &menuDrsEspressoStart,
++                                &menuDrsTargetEnabled, &menuDrsTargetUp, &menuDrsTargetDown, &menuDrsEspressoStart,
 +                                &menuDrsContainerSet, &menuDrsContainerOn };
 +#endif
 +
  #if HDS_ENABLE_GRINDER
  const Menu menuGrinderBack = { "Back", NULL, NULL, &menuGrinder };
  char menuGrinderEnabledLabel[] = "Enabled o";
-@@ -301,6 +344,9 @@ const Menu *const mainMenu[] = {
+@@ -301,6 +347,9 @@ const Menu *const mainMenu[] = {
    &menuExit,
    &menuScale,
    &menuConnections,
@@ -893,7 +903,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..9a2a1db80024a230e023eaf3a2adc127
    &menuDisplay,
    &menuPower,
  #if HDS_ENABLE_GRINDER
-@@ -362,7 +408,7 @@ void toggleAppText() {
+@@ -362,7 +411,7 @@ void toggleAppText() {
    invalidateEnergyOledFrame();
  }
  
@@ -902,7 +912,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..9a2a1db80024a230e023eaf3a2adc127
  void blockIntegrationChange() {
  #if HDS_ENABLE_GRINDER
    if (grinderRuntime.shutdownUnconfirmed && grinderRuntime.state == GRINDER_STATE_ERROR) {
-@@ -385,6 +431,17 @@ void toggleIntegration(IntegrationMode mode) {
+@@ -385,6 +434,17 @@ void toggleIntegration(IntegrationMode mode) {
      showStoredAction("Integration", next != IntegrationMode::None, false);
      return;
    }
@@ -920,7 +930,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..9a2a1db80024a230e023eaf3a2adc127
  #if HDS_ENABLE_GRINDER
    grinderFlushSettingsIfDirty();
    grinderSettings.enabled = false;
-@@ -410,6 +467,10 @@ void toggleIntegration(IntegrationMode mode) {
+@@ -410,6 +470,10 @@ void toggleIntegration(IntegrationMode mode) {
    pressensorSettings.enabled = next == IntegrationMode::Pressensor;
    pressensorShot.pressureReady = true;
    if (pressensorSettings.enabled) pressensorApplyLinkTarget();
@@ -931,7 +941,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..9a2a1db80024a230e023eaf3a2adc127
  #endif
    refreshMenuRows();
    showStoredAction("Integration", next != IntegrationMode::None, true);
-@@ -1718,7 +1779,127 @@ void calibrateVoltage() {
+@@ -1718,7 +1782,127 @@ void calibrateVoltage() {
    Serial.println(f_batteryCalibrationFactor);
  }
  
@@ -996,6 +1006,13 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..9a2a1db80024a230e023eaf3a2adc127
 +  snprintf(text, size, "1:%u.%u", ratio / 10, ratio % 10);
 +}
 +
++void toggleDrsEspressoTarget() {
++  const bool enabled = !drsEspressoTargetEnabled;
++  const bool stored = hdsDrsStoreEspressoTarget(drsEspressoTargetRatio, enabled);
++  if (stored) drsEspressoTargetEnabled = enabled;
++  showStoredAction("Target", enabled, stored);
++}
++
 +void adjustDrsTargetRatio(int delta) {
 +  if (!hdsDrsAdjustTargetRatio(delta)) {
 +    showStoredAction("Target ratio", false, false);
@@ -1004,7 +1021,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..9a2a1db80024a230e023eaf3a2adc127
 +  char target[8];
 +  formatDrsTargetRatio(target, sizeof(target));
 +  actionMessage = "Target ratio";
-+  actionMessage2 = drsEspressoTargetRatio ? target : "No target set";
++  actionMessage2 = target;
 +  t_actionMessageDelay = 1000;
 +  menuActionMessageChanged();
 +}
@@ -1038,19 +1055,12 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..9a2a1db80024a230e023eaf3a2adc127
 +  snprintf(menuDrsPourDownLabel, sizeof(menuDrsPourDownLabel), "Pour %.1f -", drsPourDose);
 +  snprintf(menuDrsEspUpLabel, sizeof(menuDrsEspUpLabel), "Esp %.1f +", drsEspressoDose);
 +  snprintf(menuDrsEspDownLabel, sizeof(menuDrsEspDownLabel), "Esp %.1f -", drsEspressoDose);
-+  if (!drsEspressoTargetRatio) {
-+    snprintf(menuDrsTargetUpLabel, sizeof(menuDrsTargetUpLabel), "Set target");
-+    snprintf(menuDrsTargetDownLabel, sizeof(menuDrsTargetDownLabel), "No target set");
-+  } else {
-+    char target[8];
-+    formatDrsTargetRatio(target, sizeof(target));
-+    snprintf(menuDrsTargetUpLabel, sizeof(menuDrsTargetUpLabel), "Target %s +", target);
-+    if (drsEspressoTargetRatio == drsTargetRatioMin) {
-+      snprintf(menuDrsTargetDownLabel, sizeof(menuDrsTargetDownLabel), "Disable target");
-+    } else {
-+      snprintf(menuDrsTargetDownLabel, sizeof(menuDrsTargetDownLabel), "Target %s -", target);
-+    }
-+  }
++  snprintf(menuDrsTargetEnabledLabel, sizeof(menuDrsTargetEnabledLabel), "Target: %s",
++           drsEspressoTargetEnabled ? "On" : "Off");
++  char target[8];
++  formatDrsTargetRatio(target, sizeof(target));
++  snprintf(menuDrsTargetUpLabel, sizeof(menuDrsTargetUpLabel), "Ratio %s +", target);
++  snprintf(menuDrsTargetDownLabel, sizeof(menuDrsTargetDownLabel), "Ratio %s -", target);
 +  snprintf(menuDrsEspressoStartLabel, sizeof(menuDrsEspressoStartLabel), "Start %s",
 +           drsEspressoStartOnDrop ? "1st drop" : "Cup tare");
 +  snprintf(menuDrsContainerLabel, sizeof(menuDrsContainerLabel), "Cont %s %.1fg",
@@ -1059,7 +1069,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..9a2a1db80024a230e023eaf3a2adc127
    updateToggleLabel(menuAppTextLabel, appTextIsEnabled());
    updateToggleLabel(menuHeartbeatLabel, b_requireHeartBeat);
    updateToggleLabel(menuBleButtonsLabel, b_btnFuncWhileConnected);
-@@ -1812,6 +1993,11 @@ void selectMenu() {
+@@ -1812,6 +1996,11 @@ void selectMenu() {
      } else if (currentSelection == &menuConnections) {
        currentMenu = connectionsMenu;
        currentMenuSize = connectionsMenuSize();
@@ -1072,10 +1082,10 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..9a2a1db80024a230e023eaf3a2adc127
        currentMenu = displayMenu;
        currentMenuSize = getMenuSize(displayMenu);
 diff --git a/include/parameter.h b/include/parameter.h
-index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..b4b58aa4f01181307c83ec4843cdc88f5b4da271 100644
+index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..5cc220ffab58cd1020bc98dcb83bfb2fca0d5268 100644
 --- a/include/parameter.h
 +++ b/include/parameter.h
-@@ -184,6 +184,108 @@ inline bool websocketHasClients() {
+@@ -184,6 +184,110 @@ inline bool websocketHasClients() {
  volatile bool g_timerRunning = false;
  volatile unsigned long g_timerElapsed = 0;
  
@@ -1169,7 +1179,9 @@ index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..b4b58aa4f01181307c83ec4843cdc88f
 +int drsBrewMode = 0;
 +float drsPourDose = 16.0f;
 +float drsEspressoDose = 18.0f;
-+uint8_t drsEspressoTargetRatio = 0;
++constexpr uint8_t drsTargetRatioDefault = 20;
++uint8_t drsEspressoTargetRatio = drsTargetRatioDefault;
++bool drsEspressoTargetEnabled = false;
 +bool drsEspressoStartOnDrop = false;
 +float drsContainerWeight = 0.0f;
 +bool drsContainerEnabled = false;
@@ -1184,7 +1196,7 @@ index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..b4b58aa4f01181307c83ec4843cdc88f
  // Websocket pending-command mask. Set on the AsyncTCP task by the WS event
  // callback; drained on the main loop. Defers hardware-touching ops (u8g2,
  // stopWatch, power-rail GPIOs) so they never race the main loop.
-@@ -203,6 +305,20 @@ const uint32_t WSP_RESET       = 1u << 12;
+@@ -203,6 +307,20 @@ const uint32_t WSP_RESET       = 1u << 12;
  const uint32_t WSP_BLE_GYRO    = 1u << 13;
  const uint32_t WSP_OTA_RESET   = 1u << 14;
  const uint32_t WSP_DISPLAY_RESTORE = 1u << 15;
@@ -2025,10 +2037,10 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..8c1959b99aec0852a43cac479edeaf36
      u8g2.setFont(FONT_S);
 diff --git a/tools/test_hds_drs_extraction.py b/tools/test_hds_drs_extraction.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..9c797f205e7329b644387866427e8e5bf99acfae
+index 0000000000000000000000000000000000000000..b898c9244fea438cb2188144a5c925f91c3d8306
 --- /dev/null
 +++ b/tools/test_hds_drs_extraction.py
-@@ -0,0 +1,447 @@
+@@ -0,0 +1,450 @@
 +import os
 +import re
 +import shutil
@@ -2098,7 +2110,8 @@ index 0000000000000000000000000000000000000000..9c797f205e7329b644387866427e8e5b
 +bool b_menu, b_calibration, b_ota, b_softSleep, b_bootTare, b_adc_recovery_active;
 +int drsBrewMode, i_decimal_precision = 1;
 +float drsEspressoDose = 19.5f, drsPourDose = 16.0f;
-+uint8_t drsEspressoTargetRatio;
++uint8_t drsEspressoTargetRatio = 20;
++bool drsEspressoTargetEnabled;
 +bool tareAccepted;
 +int tareRequests;
 +int emptyTareRequests;
@@ -2337,9 +2350,10 @@ index 0000000000000000000000000000000000000000..9c797f205e7329b644387866427e8e5b
 +  hdsDrsOnTareComplete(true);
 +  sample(44900, 34.0f);
 +  assert(hdsDrsTargetState() == DrsTargetState::None);
-+  drsEspressoTargetRatio = 20;
++  drsEspressoTargetEnabled = true;
 +  f_weight_dose = 18.0f;
 +  hdsDrsOnTareComplete(true);
++  drsEspressoTargetEnabled = false;
 +  f_weight_dose = 25.0f;
 +  sample(45000, 33.99f);
 +  assert(hdsDrsTargetState() == DrsTargetState::None);
@@ -2368,6 +2382,7 @@ index 0000000000000000000000000000000000000000..9c797f205e7329b644387866427e8e5b
 +  assert(drsEspressoAwaitingDrop && !stopWatch.isRunning() && !drsBrewResult.valid);
 +  const auto beforeDropTimer = snapshot();
 +  assert(beforeDropTimer.shotPhase == DrsShotPhase::Waiting && !beforeDropTimer.shotTiming.timerStarted);
++  assert(std::string(websocketDrsTarget(target, beforeDropTimer)) == ",\"target_g\":null,\"target_min_g\":null");
 +  sample(47800, 0.49f);
 +  assert(drsEspressoAwaitingDrop && !stopWatch.isRunning() && tareRequests == requestsBeforeArming);
 +  millisStep = 1;
@@ -3049,10 +3064,10 @@ index 0000000000000000000000000000000000000000..3148577649d6f948e667e9d67bc4189e
 +    main()
 diff --git a/tools/test_hds_drs_storage.py b/tools/test_hds_drs_storage.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..820f66c8978873b763a8c584b830e8c751ddfe7c
+index 0000000000000000000000000000000000000000..79b295e083cb6d021911c79aae51a39abb6d953b
 --- /dev/null
 +++ b/tools/test_hds_drs_storage.py
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,211 @@
 +import os
 +import re
 +import shutil
@@ -3134,7 +3149,7 @@ index 0000000000000000000000000000000000000000..820f66c8978873b763a8c584b830e8c7
 +void expectDefaults() {
 +  assert(drsBrewMode == 0 && drsPourDose == 16.0f && drsEspressoDose == 18.0f);
 +  assert(drsContainerWeight == 0.0f && !drsContainerEnabled);
-+  assert(drsEspressoTargetRatio == 0);
++  assert(drsEspressoTargetRatio == 20 && !drsEspressoTargetEnabled);
 +  assert(!drsEspressoStartOnDrop);
 +}
 +
@@ -3151,7 +3166,8 @@ index 0000000000000000000000000000000000000000..820f66c8978873b763a8c584b830e8c7
 +  const float infinity = std::numeric_limits<float>::infinity();
 +  drsNvs = {{drsContainerEnabledKey, true}};
 +  drsNvs[drsEspressoStartOnDropKey] = uint8_t{2};
-+  for (const auto &invalid : {NvsValue{uint8_t{9}}, NvsValue{uint8_t{41}}, NvsValue{true}}) {
++  for (const auto &invalid : {NvsValue{uint8_t{0}}, NvsValue{uint8_t{9}}, NvsValue{uint8_t{41}},
++                              NvsValue{uint8_t{0x89}}, NvsValue{uint8_t{0xa9}}, NvsValue{true}}) {
 +    drsNvs[drsEspressoTargetRatioKey] = invalid;
 +    hdsDrsLoadSettings();
 +    expectDefaults();
@@ -3174,7 +3190,8 @@ index 0000000000000000000000000000000000000000..820f66c8978873b763a8c584b830e8c7
 +  for (float invalid : {0.99f, OVER_WEIGHT + 0.1f, infinity, -infinity, nan}) {
 +    assert(!hdsDrsStoreContainer(invalid));
 +  }
-+  assert(!hdsDrsStoreTargetRatio(9) && !hdsDrsStoreTargetRatio(41));
++  assert(!hdsDrsStoreEspressoTarget(0, false) && !hdsDrsStoreEspressoTarget(9, false) &&
++         !hdsDrsStoreEspressoTarget(41, true));
 +  assert(opens == opensBeforeReject);
 +
 +  assert(hdsDrsStoreMode(-1) && std::get<uint8_t>(drsNvs.at(drsModeKey)) == 0);
@@ -3182,15 +3199,26 @@ index 0000000000000000000000000000000000000000..820f66c8978873b763a8c584b830e8c7
 +  assert(hdsDrsStoreDose(0, 1.0f) && hdsDrsStoreDose(1, 100.0f));
 +  assert(hdsDrsStoreContainer(1.0f) && hdsDrsStoreContainer(OVER_WEIGHT));
 +  assert(hdsDrsStoreContainerEnabled(true));
-+  assert(hdsDrsAdjustTargetRatio(-1) && drsEspressoTargetRatio == 0);
-+  assert(hdsDrsAdjustTargetRatio(1) && drsEspressoTargetRatio == 10);
-+  assert(hdsDrsAdjustTargetRatio(-1) && drsEspressoTargetRatio == 0);
-+  assert(hdsDrsStoreTargetRatio(40));
++  drsNvs[drsEspressoTargetRatioKey] = uint8_t{27};
++  hdsDrsLoadSettings();
++  assert(drsEspressoTargetEnabled && drsEspressoTargetRatio == 27);
++  toggleDrsEspressoTarget();
++  assert(!drsEspressoTargetEnabled && drsEspressoTargetRatio == 27);
++  assert(hdsDrsAdjustTargetRatio(1) && drsEspressoTargetRatio == 28 && !drsEspressoTargetEnabled);
++  hdsDrsLoadSettings();
++  assert(!drsEspressoTargetEnabled && drsEspressoTargetRatio == 28);
++  toggleDrsEspressoTarget();
++  hdsDrsLoadSettings();
++  assert(drsEspressoTargetEnabled && drsEspressoTargetRatio == 28);
++  assert(hdsDrsStoreEspressoTarget(10, true));
++  hdsDrsLoadSettings();
++  assert(hdsDrsAdjustTargetRatio(-1) && drsEspressoTargetRatio == 10 && drsEspressoTargetEnabled);
++  assert(hdsDrsStoreEspressoTarget(40, true));
 +  assert(hdsDrsStoreEspressoStartOnDrop(true));
 +  hdsDrsLoadSettings();
 +  assert(drsBrewMode == 1 && drsPourDose == 1.0f && drsEspressoDose == 100.0f);
 +  assert(drsContainerWeight == OVER_WEIGHT && drsContainerEnabled);
-+  assert(hdsDrsAdjustTargetRatio(1) && drsEspressoTargetRatio == 40);
++  assert(hdsDrsAdjustTargetRatio(1) && drsEspressoTargetRatio == 40 && drsEspressoTargetEnabled);
 +  assert(drsEspressoStartOnDrop && hdsDrsStoreEspressoStartOnDrop(false));
 +  hdsDrsLoadSettings();
 +  assert(!drsEspressoStartOnDrop);
@@ -3201,6 +3229,8 @@ index 0000000000000000000000000000000000000000..820f66c8978873b763a8c584b830e8c7
 +  assert(!hdsDrsStoreMode(0) && !hdsDrsStoreContainer(100.0f));
 +  assert(!hdsDrsAdjustModeDose(1, -0.5f));
 +  assert(!hdsDrsAdjustTargetRatio(-1) && drsEspressoTargetRatio == 40);
++  toggleDrsEspressoTarget();
++  assert(drsEspressoTargetEnabled && drsEspressoTargetRatio == 40);
 +  assert(!hdsDrsStoreEspressoStartOnDrop(true) && !drsEspressoStartOnDrop);
 +  assert(drsEspressoDose == 100.0f && f_weight_dose == 100.0f);
 +  toggleDrsContainer();
@@ -3223,11 +3253,13 @@ index 0000000000000000000000000000000000000000..820f66c8978873b763a8c584b830e8c7
 +    parameters = (include / "parameter.h").read_text(encoding="utf-8")
 +    defaults = []
 +    for name in ("drsBrewMode", "drsPourDose", "drsEspressoDose", "drsContainerWeight",
-+                 "drsContainerEnabled", "drsEspressoTargetRatio", "drsEspressoStartOnDrop"):
-+        defaults.append(re.search(rf"^(?:int|float|bool|uint8_t) {name} = [^;\n]+;", parameters, re.M).group())
++                 "drsContainerEnabled", "drsTargetRatioDefault", "drsEspressoTargetRatio",
++                 "drsEspressoTargetEnabled", "drsEspressoStartOnDrop"):
++        defaults.append(re.search(rf"^(?:constexpr )?(?:int|float|bool|uint8_t) {name} = [^;\n]+;",
++                                  parameters, re.M).group())
 +    callers = []
 +    for file, function in (("hds_drs.h", "hdsDrsAdjustModeDose"), ("menu.h", "toggleDrsContainer"),
-+                           ("hds_drs.h", "hdsDrsAdjustTargetRatio")):
++                           ("hds_drs.h", "hdsDrsAdjustTargetRatio"), ("menu.h", "toggleDrsEspressoTarget")):
 +        source = (include / file).read_text(encoding="utf-8")
 +        pattern = rf"^(?:inline )?\w+ {function}\([^;\n]*\) \{{.*?^\}}"
 +        callers.append(re.search(pattern, source, re.M | re.S).group())

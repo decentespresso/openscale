@@ -57,11 +57,12 @@ as `openscale.drs-shot/v2`. Late arrivals and dropped connections during the
 timed shot can leave a partial recording with gaps. Closing or reloading the
 dashboard discards undownloaded curves. No curve is stored on the scale.
 
-Use **Set target** in the DRS settings to start at 1:1.0. The target rows
-adjust the ratio up to 1:4.0 or let you disable the target at 1:1.0.
-No target is set by default. For an 18 g dose and a 1:2.0
-target, the OLED warns at 34 g and marks the target reached at 36 g. This is
-only a visual cue; it does not stop the timer or the machine.
+Use **Target: On/Off** in the DRS settings to enable or disable warnings.
+Use the **Ratio + / -** rows to adjust from 1:1.0 to 1:4.0, even while the
+target is off. The scale remembers the ratio. New setups start off at 1:2.0.
+Changes apply to the next shot. For an 18 g dose and a 1:2.0 target, the OLED
+warns at 34 g and marks the target reached at 36 g. This is only a visual
+cue; it does not stop the timer or the machine.
 The dashboard shows the target and colors the weight blue below the range,
 green within 2 g below or at the target, and red above it. The completed
 result keeps its own color and target even after the cup is lifted.
@@ -114,8 +115,8 @@ The firmware does not change the WebSocket rate to record a trace.
 
 ## Validation status
 
-On the main firmware base, PlatformIO reports 23,108 additional bytes of
-program flash and 608 additional bytes of static RAM for the DRS build.
+On the main firmware base, PlatformIO reports 23,136 additional bytes of
+program flash and 624 additional bytes of static RAM for the DRS build.
 The dashboard uses 40,870 bytes of staged LittleFS assets, including both
 the originals and their gzip copies.
 
