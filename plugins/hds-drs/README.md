@@ -42,6 +42,13 @@ is lifted. It shows the final net weight, time, ratio, and average and peak
 flow. Reset, start another brew, or leave extraction to clear the result.
 It is not saved across restarts.
 
+Open `/apps/hds-drs/` before brewing to record net weight and flow in the
+browser. The plots share an elapsed-time axis and mark the first drop.
+CSV and JSON downloads include the recorded samples, timing, dose, and the
+same final result as the OLED. Late arrivals and dropped connections can
+leave a partial recording with gaps. Closing or reloading the dashboard
+discards undownloaded curves. No curve is stored on the scale.
+
 Use the DRS target rows in Settings to set an optional espresso ratio from
 1:1.0 to 1:4.0. The target is off by default. For an 18 g dose and a 1:2.0
 target, the OLED warns at 34 g and marks the target reached at 36 g. This is
@@ -64,8 +71,17 @@ Status frames add `drs_enabled`, `drs_mode`, `drs_extraction`, `drs_weight`,
 `drs_flow`, `drs_ratio`, and `drs_dose`. Weight frames add `drs` with
 `enabled`, `extract`, `mode`, `weight`, `flow`, `ratio`, `dose`, `timer`, and
 `trun`. DRS presentation weight lives in `drs_weight` or `drs.weight`; the
-top-level `grams` field retains stock weight. The mode is `0` for pour-over
-and `1` for espresso; timer values are in seconds.
+top-level `grams` and `ms` retain their stock meaning. The mode is `0` for
+pour-over and `1` for espresso; timer values are in seconds.
+
+Weight frames also add `drs.shot_id`, `drs.phase`, and `drs.sample_ms`, the
+device timestamp of the accepted weight and flow sample, or `null`. Status
+replies include `drs_shot` with the shot ID, phase, mode, dose, shot origin,
+timer start and first-drop offsets in milliseconds, and the held result.
+The origin is cup tare for automatic espresso, otherwise the manual or
+pour-over timer start. Missing events and results use `null`. Phase is
+`0` idle, `1` waiting for the first drop, `2` brewing, or `3` finished.
+The firmware does not change the WebSocket rate to record a trace.
 
 ## Compatibility
 
@@ -83,8 +99,10 @@ and `1` for espresso; timer values are in seconds.
 
 ## Validation status
 
-On the main firmware base, PlatformIO reports 20,932 additional bytes of
-program flash and 504 additional bytes of static RAM for the DRS build.
+On the main firmware base, PlatformIO reports 22,396 additional bytes of
+program flash and 584 additional bytes of static RAM for the DRS build.
+The dashboard uses 35,698 bytes of staged LittleFS assets, including both
+the originals and their gzip copies.
 
 Run `node plugins/hds-drs/test_web.cjs` for dashboard status and control checks
 with mocked WebSocket frames. The firmware patch includes host checks for

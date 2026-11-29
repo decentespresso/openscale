@@ -13,40 +13,73 @@
       <span id="connection" class="connection">offline</span>
     </header>
 
-    <section class="readout">
-      <div id="weight" class="weight">0.0<span class="unit">g</span></div>
-      <div id="timer" class="timer">0s</div>
-    </section>
+    <div class="weighing">
+      <section class="readout">
+        <div id="weight" class="weight">0.0<span class="unit">g</span></div>
+        <div id="timer" class="timer">0s</div>
+      </section>
 
-    <section class="metrics">
-      <div class="metric">
-        <span class="metric-label">Flow</span>
-        <span id="flow" class="metric-value">0.0 g/s</span>
+      <section class="metrics">
+        <div class="metric">
+          <span class="metric-label">Flow</span>
+          <span id="flow" class="metric-value">0.0 g/s</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Ratio</span>
+          <span id="ratio" class="metric-value">1:0.0</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Dose</span>
+          <span id="dose" class="metric-value">0.0 g</span>
+        </div>
+      </section>
+
+      <section class="modes">
+        <button id="mode-pour" class="mode" data-command="drs pour">Pour over</button>
+        <button id="mode-espresso" class="mode" data-command="drs espresso">Espresso</button>
+      </section>
+
+      <section class="actions">
+        <button data-command="drs toggle" class="primary" id="extraction">DRS unavailable</button>
+        <button data-command="drs tare">Tare</button>
+        <button data-command="drs timer start" id="timer-start">Start</button>
+        <button data-command="drs timer stop">Stop</button>
+        <button data-command="drs timer zero">Reset</button>
+      </section>
+    </div>
+
+    <section class="shot" aria-labelledby="shot-heading">
+      <header class="shot-header">
+        <h2 id="shot-heading">Shot trace</h2>
+        <span id="shot-status" role="status">No shot recorded</span>
+      </header>
+      <figure class="chart">
+        <figcaption id="weight-caption">Net weight <span>g</span></figcaption>
+        <svg id="weight-chart" role="img" aria-labelledby="weight-caption">
+          <path class="chart-grid"></path>
+          <g class="chart-scales"></g>
+          <path class="chart-trace"></path>
+          <g class="chart-marker" visibility="hidden"><line></line><text>First drop</text></g>
+        </svg>
+      </figure>
+      <figure class="chart chart-flow">
+        <figcaption id="flow-caption">Flow <span>g/s</span></figcaption>
+        <svg id="flow-chart" role="img" aria-labelledby="flow-caption">
+          <path class="chart-grid"></path>
+          <g class="chart-scales"></g>
+          <path class="chart-trace"></path>
+          <g class="chart-marker" visibility="hidden"><line></line><text>First drop</text></g>
+        </svg>
+      </figure>
+      <p id="shot-result" class="shot-result" hidden></p>
+      <div class="exports">
+        <button type="button" id="export-csv" disabled>Export CSV</button>
+        <button type="button" id="export-json" disabled>Export JSON</button>
       </div>
-      <div class="metric">
-        <span class="metric-label">Ratio</span>
-        <span id="ratio" class="metric-value">1:0.0</span>
-      </div>
-      <div class="metric">
-        <span class="metric-label">Dose</span>
-        <span id="dose" class="metric-value">0.0 g</span>
-      </div>
     </section>
-
-    <section class="modes">
-      <button id="mode-pour" class="mode" data-command="drs pour">Pour over</button>
-      <button id="mode-espresso" class="mode" data-command="drs espresso">Espresso</button>
-    </section>
-
-    <section class="actions">
-      <button data-command="drs toggle" class="primary" id="extraction">DRS unavailable</button>
-      <button data-command="drs tare">Tare</button>
-      <button data-command="drs timer start" id="timer-start">Start</button>
-      <button data-command="drs timer stop">Stop</button>
-      <button data-command="drs timer zero">Reset</button>
-    </section>
-
   </main>
+  <script src="./chart.js"></script>
+  <script src="./recording.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

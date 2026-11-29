@@ -5,14 +5,22 @@ const { runInNewContext } = require('node:vm');
 
 const readAsset = name => readFileSync(join(__dirname, 'assets', name), 'utf8');
 const html = readAsset('index.html');
+assert.ok(html.indexOf('./recording.js') > 0 && html.indexOf('./recording.js') < html.indexOf('./app.js'));
 const elements = Object.fromEntries(Array.from(html.matchAll(/id="([^"]+)"/g),
-  ([, id]) => [id, { classList: { toggle() {} } }]));
+  ([, id]) => [id, {
+    classList: { toggle() {} },
+    addEventListener(type, handler) { this[type] = handler; },
+  }]));
 const buttons = Array.from(html.matchAll(/data-command="([^"]+)"/g), ([, command]) => ({
   dataset: { command },
   addEventListener(type, handler) { this[type] = handler; },
 }));
 
 let socket;
+let chart;
+const scheduled = [];
+const downloads = [];
+let file;
 class WebSocket {
   static OPEN = 1;
   readyState = WebSocket.OPEN;
@@ -23,11 +31,23 @@ class WebSocket {
   send(command) { this.sent.push(command); }
 }
 
-runInNewContext(readAsset('app.js'), {
-  document: { getElementById(id) { return elements[id]; }, querySelectorAll() { return buttons; } },
+const document = {
+  getElementById(id) { return elements[id]; },
+  querySelectorAll() { return buttons; },
+  body: { append() {} },
+  createElement(tag) {
+    assert.equal(tag, 'a');
+    return { click() { downloads.push({ name: this.download, ...file }); }, remove() {} };
+  },
+};
+runInNewContext(`${readAsset('recording.js')}\n${readAsset('app.js')}`, {
+  document,
+  window: { renderDrsCharts(shot) { chart = shot; } },
   location: { protocol: 'http:', host: 'hds.local' },
   WebSocket,
-  setTimeout() {},
+  setTimeout(callback, delay) { scheduled.push({ callback, delay }); return scheduled.length; },
+  Blob: class { constructor(parts, { type }) { this.body = parts.join(''); this.type = type; } },
+  URL: { createObjectURL(blob) { file = blob; return 'blob:test'; }, revokeObjectURL() {} },
 });
 
 const frame = value => socket.handlers.message({ data: JSON.stringify(value) });
@@ -37,6 +57,8 @@ frame({ type: 'status', drs_enabled: false, grams: 10, drs_weight: 99 });
 assert.ok(buttons.every(button => button.disabled));
 assert.equal(elements.extraction.textContent, 'DRS unavailable');
 assert.equal(elements.weight.innerHTML, '10.0<span class="unit">g</span>');
+assert.equal(chart, null);
+assert.equal(elements['export-json'].disabled, true);
 buttons.forEach(button => button.click());
 assert.deepEqual(socket.sent, ['status']);
 
@@ -52,7 +74,133 @@ assert.equal(elements.timer.textContent, '12s');
 assert.equal(elements.extraction.textContent, 'Extraction on');
 buttons.forEach(button => button.click());
 assert.deepEqual(socket.sent.slice(1), ['drs pour', 'drs espresso', 'drs toggle', 'drs tare', 'drs timer start', 'drs timer stop', 'drs timer zero']);
+assert.equal(chart, null);
 
+const initial = { id: 0, phase: 0 };
+const metadata = {
+  id: 12, phase: 1, mode: 1, dose_g: 18, origin_ms: 1000,
+  timer_start_ms: 0, first_drop_ms: null, precision: 2, result: null,
+};
+const finished = { weight_g: 37.1, timer_seconds: 29, ratio: 2.06, average_flow_g_s: 1.28, peak_flow_g_s: 2.1 };
+const status = shot => frame({ type: 'status', drs_enabled: true, drs_shot: shot, interval_ms: 500 });
+const sample = (id, phase, timestamp, weight = 23, flow = 2, now = timestamp) => frame({ grams: 99, ms: now,
+  drs: { enabled: 1, extract: 1, mode: 1, weight, flow, shot_id: id, phase, sample_ms: timestamp },
+});
+status(initial);
+const sentBefore = socket.sent.length;
+sample(12, 1, 1100, 0);
+sample(12, 1, 1100, 0);
+assert.equal(socket.sent.length, sentBefore + 1);
+status(metadata);
+assert.equal(elements['shot-status'].textContent, 'Waiting for first drop');
+assert.equal(chart.samples.length, 1);
+assert.equal(chart.samples[0].elapsed_ms, 100);
+const brewing = { ...metadata, phase: 2, first_drop_ms: 316 };
+sample(12, 2, 1450);
+status(metadata);
+assert.equal(chart.phase, 2);
+status(brewing);
+assert.equal(chart.first_drop_ms, 316);
+sample(12, 2, 1500, 30);
+sample(12, 3, null, -60);
+assert.equal(socket.sent.length, sentBefore + 3);
+assert.equal(elements['export-csv'].disabled, true);
+status({ ...brewing, phase: 3, result: finished });
+assert.equal(elements['shot-status'].textContent, 'Shot complete');
+assert.match(elements['shot-result'].textContent, /^37\.10 g \| 29s \| 1:2\.06/);
+assert.equal(chart.samples.at(-1).weight_g, 30);
+assert.equal(elements['export-csv'].disabled, false);
+elements['export-json'].click();
+assert.equal(downloads[0].name, 'drs-shot-12.json');
+assert.equal(downloads[0].type, 'application/json');
+const saved = JSON.parse(downloads[0].body);
+assert.equal(saved.timer_start_ms, 0);
+assert.equal(saved.first_drop_ms, 316);
+assert.equal(saved.partial, false);
+assert.deepEqual(saved.result, finished);
+assert.deepEqual(saved.samples.map(point => point.weight_g), [0, 23, 30]);
+assert.equal(saved.samples.some(point => Object.hasOwn(point, 'timestamp')), false);
+elements['export-csv'].click();
+assert.equal(downloads[1].name, 'drs-shot-12.csv');
+assert.match(downloads[1].type, /^text\/csv/);
+const [head, ...rows] = downloads[1].body.trim().split('\r\n');
+const header = head.split(',');
+const record = Object.fromEntries(rows.at(-1).split(',').map((value, index) => [header[index], value]));
+assert.equal(record.partial, 'false');
+assert.equal(record.final_weight_g, '37.1');
+assert.equal(record.final_timer_seconds, '29');
+assert.equal(record.weight_g, '30');
+assert.equal(record.first_drop_ms, '316');
+
+sample(0, 0, null);
+sample(13, 1, 1700, 0);
+status({ ...metadata, id: 13, origin_ms: 1600 });
+assert.equal(elements['export-json'].disabled, true);
+sample(0, 0, null);
+status(initial);
+assert.equal(chart.id, 12);
+assert.equal(elements['export-json'].disabled, false);
+
+const wrapped = { ...metadata, id: 14, phase: 2, origin_ms: 0xfffffe00, first_drop_ms: 200, timer_start_ms: 200 };
+sample(14, 2, 0xffffff00);
+status(wrapped);
+sample(14, 2, 0xffffff30);
+const prior = socket;
 socket.handlers.close();
 assert.ok(buttons.every(button => button.disabled));
+assert.equal(chart.partial, true);
+scheduled.find(task => task.delay === 2000).callback();
+assert.notEqual(prior, socket);
+socket.handlers.open();
+status(wrapped);
+sample(14, 2, 100);
+prior.handlers.message({ data: JSON.stringify({ grams: 50 }) });
+assert.equal(chart.samples.length, 3);
+assert.deepEqual(Array.from(chart.samples, point => point.elapsed_ms), [256, 304, 612]);
+assert.deepEqual(Array.from(chart.samples, point => point.segment), [0, 0, 1]);
+status({ ...wrapped, phase: 3, result: finished });
+assert.equal(elements['shot-status'].textContent, 'Partial recording');
+elements['export-json'].click();
+const partial = JSON.parse(downloads.at(-1).body);
+assert.equal(partial.partial, true);
+assert.equal(partial.timer_start_ms, partial.first_drop_ms);
+assert.deepEqual(partial.samples.map(point => point.segment), [0, 0, 1]);
+
+socket.handlers.close();
+scheduled.findLast(task => task.delay === 2000).callback();
+socket.handlers.open();
+status({ ...wrapped, id: 15, phase: 3, result: { ...finished, timer_seconds: 67 } });
+assert.equal(chart.id, 15);
+assert.equal(chart.samples.length, 0);
+assert.equal(elements['shot-status'].textContent, 'No curve recorded');
+assert.match(elements['shot-result'].textContent, /\| 1:07 \|/);
+assert.equal(elements['export-csv'].disabled, true);
+assert.equal(elements['export-json'].disabled, true);
+
+sample(16, 2, 20);
+status({ ...wrapped, id: 16, origin_ms: 10 });
+assert.equal(chart.samples.length, 1);
+socket.handlers.close();
+scheduled.findLast(task => task.delay === 2000).callback();
+socket.handlers.open();
+status({ ...wrapped, id: 16, origin_ms: 1000 });
+sample(16, 2, 1200);
+assert.equal(chart.partial, true);
+assert.deepEqual(Array.from(chart.samples, point => point.elapsed_ms), [200]);
+
+sample(0, 0, null);
+status(initial);
+sample(17, 2, 3200);
+const late = { ...brewing, id: 17 };
+status(late);
+assert.equal(chart.partial, true);
+const beforeRetry = socket.sent.length;
+sample(17, 3, null, -60, 0, 3300);
+sample(17, 3, null, -60, 0, 3800);
+assert.equal(socket.sent.length, beforeRetry + 1);
+sample(17, 3, null, -60, 0, 4300);
+sample(17, 3, null, -60, 0, 6000);
+assert.equal(socket.sent.length, beforeRetry + 2);
+status({ ...late, phase: 3, result: finished });
+assert.equal(elements['export-json'].disabled, false);
 process.stdout.write('SofronioDRS web checks passed\n');

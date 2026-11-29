@@ -43,10 +43,10 @@ index 91a43cd8bc0b23285f246fb2f77acceeaa5702d2..a5b2bc53294ec2c3cfec873d49f203f1
      t_tareByButton = millis();
 diff --git a/include/hds_drs.h b/include/hds_drs.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..8beafedf65ca877c15765ff4961d863cf330e422
+index 0000000000000000000000000000000000000000..be563e148d0691d8ff833e259bcb3f458b8806ca
 --- /dev/null
 +++ b/include/hds_drs.h
-@@ -0,0 +1,514 @@
+@@ -0,0 +1,572 @@
 +#ifndef HDS_DRS_H
 +#define HDS_DRS_H
 +
@@ -150,6 +150,14 @@ index 0000000000000000000000000000000000000000..8beafedf65ca877c15765ff4961d863c
 +  return DrsTargetState::None;
 +}
 +
++inline DrsShotPhase hdsDrsShotPhase(bool extraction) {
++  if (!extraction) return DrsShotPhase::Idle;
++  if (drsBrewResult.valid) return DrsShotPhase::Finished;
++  if (!stopWatch.isRunning() && !drsEspressoAwaitingDrop) return DrsShotPhase::Idle;
++  if (drsBrewMode && !drsBrewCapture.hasDrink) return DrsShotPhase::Waiting;
++  return DrsShotPhase::Brewing;
++}
++
 +inline void hdsDrsRefreshSnapshots() {
 +  const bool enabled = hdsDrsIsActive();
 +  const bool extraction = enabled && b_extraction;
@@ -158,6 +166,10 @@ index 0000000000000000000000000000000000000000..8beafedf65ca877c15765ff4961d863c
 +  const float flow = extraction ? f_flow_rate : 0.0f;
 +  const float ratio = extraction ? hdsDrsBrewRatio() : 0.0f;
 +  const float dose = extraction ? f_weight_dose : hdsDrsDefaultDose();
++  const auto shotPhase = hdsDrsShotPhase(extraction);
++  const bool hasShot = shotPhase != DrsShotPhase::Idle;
++  const auto shot = hasShot ? drsShotTiming : DrsShotTiming{};
++  const bool firstDropSeen = hasShot && drsBrewMode && drsBrewCapture.hasDrink;
 +  const DrsStatusSnapshot snapshot{
 +    enabled,
 +    extraction,
@@ -167,7 +179,14 @@ index 0000000000000000000000000000000000000000..8beafedf65ca877c15765ff4961d863c
 +    isfinite(ratio) ? ratio : 0.0f,
 +    isfinite(dose) ? dose : 0.0f,
 +    stopWatch.elapsed(),
-+    stopWatch.isRunning()
++    stopWatch.isRunning(),
++    shotPhase,
++    shot,
++    firstDropSeen ? static_cast<uint32_t>(t_extraction_first_drop) - shot.originMs : 0,
++    firstDropSeen,
++    hasShot && isfinite(drsBrewCapture.dose) ? drsBrewCapture.dose : 0.0f,
++    static_cast<uint8_t>(i_decimal_precision == 2 ? 2 : 1),
++    hasShot ? drsBrewResult : DrsBrewResult{}
 +  };
 +  portENTER_CRITICAL(&drsStatusMux);
 +  drsStatusSnapshot.enabled = snapshot.enabled;
@@ -179,6 +198,23 @@ index 0000000000000000000000000000000000000000..8beafedf65ca877c15765ff4961d863c
 +  drsStatusSnapshot.dose = snapshot.dose;
 +  drsStatusSnapshot.timer = snapshot.timer;
 +  drsStatusSnapshot.timerRunning = snapshot.timerRunning;
++  drsStatusSnapshot.shotPhase = snapshot.shotPhase;
++  drsStatusSnapshot.shotTiming.id = snapshot.shotTiming.id;
++  drsStatusSnapshot.shotTiming.originMs = snapshot.shotTiming.originMs;
++  drsStatusSnapshot.shotTiming.sampleMs = snapshot.shotTiming.sampleMs;
++  drsStatusSnapshot.shotTiming.timerStartMs = snapshot.shotTiming.timerStartMs;
++  drsStatusSnapshot.shotTiming.sampleValid = snapshot.shotTiming.sampleValid;
++  drsStatusSnapshot.shotTiming.timerStarted = snapshot.shotTiming.timerStarted;
++  drsStatusSnapshot.firstDropMs = snapshot.firstDropMs;
++  drsStatusSnapshot.firstDropSeen = snapshot.firstDropSeen;
++  drsStatusSnapshot.shotDose = snapshot.shotDose;
++  drsStatusSnapshot.precision = snapshot.precision;
++  drsStatusSnapshot.result.weight = snapshot.result.weight;
++  drsStatusSnapshot.result.ratio = snapshot.result.ratio;
++  drsStatusSnapshot.result.averageFlow = snapshot.result.averageFlow;
++  drsStatusSnapshot.result.peakFlow = snapshot.result.peakFlow;
++  drsStatusSnapshot.result.seconds = snapshot.result.seconds;
++  drsStatusSnapshot.result.valid = snapshot.result.valid;
 +  portEXIT_CRITICAL(&drsStatusMux);
 +}
 +
@@ -188,7 +224,18 @@ index 0000000000000000000000000000000000000000..8beafedf65ca877c15765ff4961d863c
 +    drsStatusSnapshot.enabled, drsStatusSnapshot.extraction,
 +    drsStatusSnapshot.mode, drsStatusSnapshot.weight, drsStatusSnapshot.flow,
 +    drsStatusSnapshot.ratio, drsStatusSnapshot.dose, drsStatusSnapshot.timer,
-+    drsStatusSnapshot.timerRunning
++    drsStatusSnapshot.timerRunning,
++    drsStatusSnapshot.shotPhase,
++    {drsStatusSnapshot.shotTiming.id, drsStatusSnapshot.shotTiming.originMs,
++     drsStatusSnapshot.shotTiming.sampleMs, drsStatusSnapshot.shotTiming.timerStartMs,
++     drsStatusSnapshot.shotTiming.sampleValid, drsStatusSnapshot.shotTiming.timerStarted},
++    drsStatusSnapshot.firstDropMs,
++    drsStatusSnapshot.firstDropSeen,
++    drsStatusSnapshot.shotDose,
++    drsStatusSnapshot.precision,
++    {drsStatusSnapshot.result.weight, drsStatusSnapshot.result.ratio,
++     drsStatusSnapshot.result.averageFlow, drsStatusSnapshot.result.peakFlow,
++     drsStatusSnapshot.result.seconds, drsStatusSnapshot.result.valid}
 +  };
 +  portEXIT_CRITICAL(&drsStatusMux);
 +  return snapshot;
@@ -197,6 +244,7 @@ index 0000000000000000000000000000000000000000..8beafedf65ca877c15765ff4961d863c
 +inline void hdsDrsResetFlow() {
 +  f_flow_rate = 0.0f;
 +  drsFlowWindow.count = 0;
++  drsShotTiming.sampleValid = false;
 +}
 +
 +inline void hdsDrsStopTimer() {
@@ -227,10 +275,14 @@ index 0000000000000000000000000000000000000000..8beafedf65ca877c15765ff4961d863c
 +  hdsDrsResetExtractionStamps();
 +  drsBrewCapture = {};
 +  drsBrewResult = {};
++  drsShotTiming = {};
 +}
 +
 +inline void hdsDrsPrepareBrew() {
 +  hdsDrsTimerReset();
++  if (++drsShotSequence == 0) ++drsShotSequence;
++  drsShotTiming.id = drsShotSequence;
++  drsShotTiming.originMs = t_scale_stable;
 +  drsBrewCapture.startWeight = drsExtractionWeight;
 +  drsBrewCapture.lastWeight = drsExtractionWeight;
 +  drsBrewCapture.dose = f_weight_dose;
@@ -243,7 +295,10 @@ index 0000000000000000000000000000000000000000..8beafedf65ca877c15765ff4961d863c
 +    if (drsBrewMode) drsEspressoCupTaredAt = t_scale_stable;
 +  }
 +  drsEspressoAwaitingDrop = false;
-+  if (drsBrewMode) t_extraction_begin = millis();
++  const uint32_t now = millis();
++  drsShotTiming.timerStartMs = now - drsShotTiming.originMs;
++  drsShotTiming.timerStarted = true;
++  if (drsBrewMode) t_extraction_begin = now;
 +  stopWatch.start();
 +}
 +
@@ -522,6 +577,7 @@ index 0000000000000000000000000000000000000000..8beafedf65ca877c15765ff4961d863c
 +}
 +
 +inline bool hdsDrsSample(float driftCorrectedWeight) {
++  drsShotTiming.sampleValid = false;
 +  if (drsEspressoPrimeTarePending || b_weight_quick_zero || b_bootTare) {
 +    drsExtractionWeight = 0.0f;
 +    hdsDrsResetFlow();
@@ -554,6 +610,8 @@ index 0000000000000000000000000000000000000000..8beafedf65ca877c15765ff4961d863c
 +      hdsDrsTimerStart();
 +    }
 +    if (stopWatch.isRunning()) hdsDrsRecordBrewSample(now);
++    drsShotTiming.sampleMs = now;
++    drsShotTiming.sampleValid = true;
 +  }
 +  return drsBrewMode && hdsDrsUpdateEspresso(now);
 +}
@@ -958,14 +1016,31 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..ab9f9cb4be746e6ac5c183848c0e3f9c
        currentMenu = displayMenu;
        currentMenuSize = getMenuSize(displayMenu);
 diff --git a/include/parameter.h b/include/parameter.h
-index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..89877ca8cb8279ccded933595f458e9d16c80ab1 100644
+index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..a568c45fdac12684e1d573e209beab8b8184464e 100644
 --- a/include/parameter.h
 +++ b/include/parameter.h
-@@ -184,6 +184,79 @@ inline bool websocketHasClients() {
+@@ -184,6 +184,100 @@ inline bool websocketHasClients() {
  volatile bool g_timerRunning = false;
  volatile unsigned long g_timerElapsed = 0;
  
 +#if HDS_ENABLE_HDS_DRS
++enum class DrsShotPhase : uint8_t { Idle, Waiting, Brewing, Finished };
++
++struct DrsBrewResult {
++  float weight, ratio, averageFlow, peakFlow;
++  unsigned long seconds;
++  bool valid;
++};
++
++struct DrsShotTiming {
++  uint32_t id;
++  uint32_t originMs;
++  uint32_t sampleMs;
++  uint32_t timerStartMs;
++  bool sampleValid;
++  bool timerStarted;
++};
++
 +struct DrsStatusSnapshot {
 +  bool enabled;
 +  bool extraction;
@@ -976,6 +1051,13 @@ index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..89877ca8cb8279ccded933595f458e9d
 +  float dose;
 +  unsigned long timer;
 +  bool timerRunning;
++  DrsShotPhase shotPhase;
++  DrsShotTiming shotTiming;
++  uint32_t firstDropMs;
++  bool firstDropSeen;
++  float shotDose;
++  uint8_t precision;
++  DrsBrewResult result;
 +};
 +volatile DrsStatusSnapshot drsStatusSnapshot{};
 +portMUX_TYPE drsStatusMux = portMUX_INITIALIZER_UNLOCKED;
@@ -1010,15 +1092,12 @@ index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..89877ca8cb8279ccded933595f458e9d
 +  bool hasDrink;
 +  bool falling;
 +};
-+struct DrsBrewResult {
-+  float weight, ratio, averageFlow, peakFlow;
-+  unsigned long seconds;
-+  bool valid;
-+};
 +enum class DrsTargetState { None, Near, Reached };
 +DrsFlowWindow drsFlowWindow{};
 +DrsBrewCapture drsBrewCapture{};
 +DrsBrewResult drsBrewResult{};
++DrsShotTiming drsShotTiming{};
++uint32_t drsShotSequence = 0;
 +bool drsUseDefaultDose = true;
 +bool drsEspressoPrimeTarePending = false;
 +bool drsEspressoAwaitingDrop = false;
@@ -1041,7 +1120,7 @@ index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..89877ca8cb8279ccded933595f458e9d
  // Websocket pending-command mask. Set on the AsyncTCP task by the WS event
  // callback; drained on the main loop. Defers hardware-touching ops (u8g2,
  // stopWatch, power-rail GPIOs) so they never race the main loop.
-@@ -203,6 +276,20 @@ const uint32_t WSP_RESET       = 1u << 12;
+@@ -203,6 +297,20 @@ const uint32_t WSP_RESET       = 1u << 12;
  const uint32_t WSP_BLE_GYRO    = 1u << 13;
  const uint32_t WSP_OTA_RESET   = 1u << 14;
  const uint32_t WSP_DISPLAY_RESTORE = 1u << 15;
@@ -1121,7 +1200,7 @@ index 7f737899aa59885651cdd4df36fd9dcfc6c05afe..10c56a04d841e0e14dd5d86617738217
  #if HDS_ENABLE_ENERGY_MENU
      recordEnergyActivity();
 diff --git a/include/websocket.h b/include/websocket.h
-index 78e3c234a16cb8792929842efb256016f3f92929..5c1d7d9a2361788257f81a13fa49f9c1cf96ab12 100644
+index 78e3c234a16cb8792929842efb256016f3f92929..ada4bc808e5cbbae96c92c021005a028abb1fea6 100644
 --- a/include/websocket.h
 +++ b/include/websocket.h
 @@ -5,6 +5,9 @@
@@ -1210,13 +1289,34 @@ index 78e3c234a16cb8792929842efb256016f3f92929..5c1d7d9a2361788257f81a13fa49f9c1
    }
    if (mask & WSP_SET_SAMPLES) {
      if (setScaleSamplesInUseWhenReady(samplesInUse, "remote samples")) {
-@@ -527,9 +562,20 @@ const char *websocketWifiModeName() {
+@@ -527,9 +562,42 @@ const char *websocketWifiModeName() {
    return "off";
  }
  
 +#if HDS_ENABLE_HDS_DRS
-+#define HDS_DRS_WS_STATUS_JSON ",\"drs_enabled\":%s,\"drs_mode\":%d,\"drs_extraction\":%s,\"drs_weight\":%.2f,\"drs_flow\":%.2f,\"drs_ratio\":%.2f,\"drs_dose\":%.1f"
-+#define HDS_DRS_WS_STATUS_ARGS , (drs.enabled ? "true" : "false"), drs.mode, (drs.extraction ? "true" : "false"), drs.weight, drs.flow, drs.ratio, drs.dose
++inline const char *websocketDrsMillis(char (&buffer)[11], bool valid, uint32_t value) {
++  if (!valid) return "null";
++  snprintf(buffer, sizeof(buffer), "%lu", static_cast<unsigned long>(value));
++  return buffer;
++}
++
++inline const char *websocketDrsResult(char (&buffer)[192], const DrsBrewResult &result, int precision) {
++  if (!result.valid) return "null";
++  const int length = snprintf(buffer, sizeof(buffer),
++                              "{\"weight_g\":%.*f,\"timer_seconds\":%lu,\"ratio\":%.*f,"
++                              "\"average_flow_g_s\":%.2f,\"peak_flow_g_s\":%.2f}",
++                              precision, result.weight, result.seconds, precision, result.ratio,
++                              result.averageFlow, result.peakFlow);
++  return length > 0 && static_cast<size_t>(length) < sizeof(buffer) ? buffer : "null";
++}
++
++#define HDS_DRS_WS_STATUS_JSON ",\"drs_enabled\":%s,\"drs_mode\":%d,\"drs_extraction\":%s,\"drs_weight\":%.2f,\"drs_flow\":%.2f,\"drs_ratio\":%.2f,\"drs_dose\":%.1f" \
++  ",\"drs_shot\":{\"id\":%lu,\"phase\":%d,\"mode\":%d,\"dose_g\":%.9g,\"precision\":%d,\"origin_ms\":%lu,\"timer_start_ms\":%s,\"first_drop_ms\":%s,\"result\":%s}"
++#define HDS_DRS_WS_STATUS_ARGS , (drs.enabled ? "true" : "false"), drs.mode, (drs.extraction ? "true" : "false"), drs.weight, drs.flow, drs.ratio, drs.dose, \
++  static_cast<unsigned long>(drs.shotTiming.id), static_cast<int>(drs.shotPhase), drs.mode, drs.shotDose, drs.precision, \
++  static_cast<unsigned long>(drs.shotTiming.originMs), \
++  websocketDrsMillis(timerStart, drs.shotTiming.timerStarted, drs.shotTiming.timerStartMs), \
++  websocketDrsMillis(firstDrop, drs.firstDropSeen, drs.firstDropMs), websocketDrsResult(result, drs.result, drs.precision)
 +#else
 +#define HDS_DRS_WS_STATUS_JSON ""
 +#define HDS_DRS_WS_STATUS_ARGS
@@ -1227,12 +1327,13 @@ index 78e3c234a16cb8792929842efb256016f3f92929..5c1d7d9a2361788257f81a13fa49f9c1
 -  client->printf("{\"type\":\"status\",\"status\":\"%s\",\"protocol_version\":1,\"firmware_version\":\"%s\",\"grams\":%.2f,\"ms\":%lu,\"battery_percent\":%d,\"battery_voltage\":%.2f,\"charging\":%s,\"timer_running\":%s,\"timer_seconds\":%lu,\"display_on\":%s,\"low_power\":%s,\"soft_sleep\":%s,\"events_enabled\":%s,\"rate_hz\":%lu,\"interval_ms\":%lu,\"wifi_on_boot\":%s,\"wifi_active\":%s,\"wifi_connected\":%s,\"wifi_mode\":\"%s\",\"wifi_credentials_saved\":%s,\"mdns_name\":\"%s\",\"ble_enabled\":%s,\"ble_connected\":%s,\"ble_buttons_enabled\":%s,\"ble_heartbeat_required\":%s,\"auto_sleep_enabled\":%s,\"auto_sleep_minutes\":15,\"quick_boot_enabled\":%s,\"time_on_top\":%s,\"drift_compensation_max_grams\":%.3f}",
 +#if HDS_ENABLE_HDS_DRS
 +  const DrsStatusSnapshot drs = hdsDrsReadSnapshot();
++  char timerStart[11], firstDrop[11], result[192];
 +#endif
 +  client->printf("{\"type\":\"status\",\"status\":\"%s\",\"protocol_version\":1,\"firmware_version\":\"%s\",\"grams\":%.2f,\"ms\":%lu,\"battery_percent\":%d,\"battery_voltage\":%.2f,\"charging\":%s,\"timer_running\":%s,\"timer_seconds\":%lu,\"display_on\":%s,\"low_power\":%s,\"soft_sleep\":%s,\"events_enabled\":%s,\"rate_hz\":%lu,\"interval_ms\":%lu,\"wifi_on_boot\":%s,\"wifi_active\":%s,\"wifi_connected\":%s,\"wifi_mode\":\"%s\",\"wifi_credentials_saved\":%s,\"mdns_name\":\"%s\",\"ble_enabled\":%s,\"ble_connected\":%s,\"ble_buttons_enabled\":%s,\"ble_heartbeat_required\":%s,\"auto_sleep_enabled\":%s,\"auto_sleep_minutes\":15,\"quick_boot_enabled\":%s,\"time_on_top\":%s,\"drift_compensation_max_grams\":%.3f" HDS_DRS_WS_STATUS_JSON "}",
                   status,
                   FIRMWARE_VER,
                   f_displayedValue,
-@@ -537,8 +583,13 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+@@ -537,8 +605,13 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
                   websocketBatteryPercent(),
                   f_batteryVoltage,
                   websocketIsCharging() ? "true" : "false",
@@ -1246,7 +1347,7 @@ index 78e3c234a16cb8792929842efb256016f3f92929..5c1d7d9a2361788257f81a13fa49f9c1
                   b_u8g2Sleep ? "false" : "true",
                   b_websocketLowPowerEnabled ? "true" : "false",
                   b_softSleep ? "true" : "false",
-@@ -558,15 +609,25 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+@@ -558,15 +631,29 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
                   b_autoSleep ? "true" : "false",
                   b_quickBoot ? "true" : "false",
                   b_timeOnTop ? "true" : "false",
@@ -1258,13 +1359,17 @@ index 78e3c234a16cb8792929842efb256016f3f92929..5c1d7d9a2361788257f81a13fa49f9c1
    if (!b_wifiEnabled || !websocketHasClients()) return;
    if (!wsBroadcastHeapOk()) return;
 +#if HDS_ENABLE_HDS_DRS
-+  char message[224];
++  char message[288], sampleTime[11];
 +  const DrsStatusSnapshot drs = hdsDrsReadSnapshot();
 +  int messageLength = snprintf(message, sizeof(message),
-+                               "{\"grams\":%.2f,\"ms\":%lu,\"drs\":{\"enabled\":%d,\"extract\":%d,\"mode\":%d,\"weight\":%.2f,\"flow\":%.2f,\"ratio\":%.2f,\"dose\":%.1f,\"timer\":%lu,\"trun\":%d}}",
++                               "{\"grams\":%.2f,\"ms\":%lu,\"drs\":{\"enabled\":%d,\"extract\":%d,\"mode\":%d,"
++                               "\"weight\":%.2f,\"flow\":%.2f,\"ratio\":%.2f,\"dose\":%.1f,\"timer\":%lu,\"trun\":%d,"
++                               "\"shot_id\":%lu,\"phase\":%d,\"sample_ms\":%s}}",
 +                               grams, ms, drs.enabled, drs.extraction, drs.mode,
 +                               drs.weight, drs.flow, drs.ratio, drs.dose,
-+                               drs.timer, drs.timerRunning);
++                               drs.timer, drs.timerRunning, static_cast<unsigned long>(drs.shotTiming.id),
++                               static_cast<int>(drs.shotPhase),
++                               websocketDrsMillis(sampleTime, drs.shotTiming.sampleValid, drs.shotTiming.sampleMs));
 +#else
    char message[96];
    int messageLength = snprintf(message, sizeof(message),
@@ -1273,7 +1378,7 @@ index 78e3c234a16cb8792929842efb256016f3f92929..5c1d7d9a2361788257f81a13fa49f9c1
    if (messageLength <= 0 ||
        static_cast<size_t>(messageLength) >= sizeof(message)) return;
    websocket.textAll(message, static_cast<size_t>(messageLength));
-@@ -706,6 +767,47 @@ bool handleWebsocketControlCommand(
+@@ -706,6 +793,47 @@ bool handleWebsocketControlCommand(
      return true;
    }
  
@@ -1844,10 +1949,10 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..13f1aaaaa3acde496a69f0929799b758
      u8g2.setFont(FONT_S);
 diff --git a/tools/test_hds_drs_extraction.py b/tools/test_hds_drs_extraction.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..f1939ec6343ee58792df74c6adef0ee5f484a7c7
+index 0000000000000000000000000000000000000000..a3437413a7c429d2be04128aaf8355558be3573f
 --- /dev/null
 +++ b/tools/test_hds_drs_extraction.py
-@@ -0,0 +1,280 @@
+@@ -0,0 +1,344 @@
 +import os
 +import re
 +import shutil
@@ -1858,7 +1963,8 @@ index 0000000000000000000000000000000000000000..f1939ec6343ee58792df74c6adef0ee5
 +ROOT = Path(__file__).resolve().parents[1]
 +FUNCTIONS = (
 +    "ResetPourDetection", "ResetExtractionStamps", "ContainerApplies", "PureWeight",
-+    "BrewRatio", "DefaultDose", "TargetState", "ResetFlow", "StopTimer", "TimerStop", "TimerReset",
++    "BrewRatio", "DefaultDose", "TargetState", "ShotPhase", "RefreshSnapshots", "ReadSnapshot",
++    "ResetFlow", "StopTimer", "TimerStop", "TimerReset",
 +    "PrepareBrew", "TimerStart",
 +    "PrepareManualTare", "ApplyEspressoPrimeTare", "EnterExtraction", "ExitExtraction",
 +    "SetMode", "OnTareComplete", "UpdateFlow", "RecordBrewSample", "BrewWeightSettled", "UpdatePour", "TrackEspressoFlow",
@@ -1868,7 +1974,13 @@ index 0000000000000000000000000000000000000000..f1939ec6343ee58792df74c6adef0ee5
 +GLOBALS = r"""
 +#include <cassert>
 +#include <cmath>
++#include <cstdio>
 +#include <cstdint>
++#include <string>
++
++#define HDS_ENABLE_HDS_DRS 1
++#define portENTER_CRITICAL(mux) ((void)0)
++#define portEXIT_CRITICAL(mux) ((void)0)
 +
 +using std::isfinite;
 +
@@ -1903,7 +2015,7 @@ index 0000000000000000000000000000000000000000..f1939ec6343ee58792df74c6adef0ee5
 +float drsContainerWeight;
 +bool b_extraction, b_ready_to_brew, b_weight_quick_zero;
 +bool b_menu, b_calibration, b_ota, b_softSleep, b_bootTare, b_adc_recovery_active;
-+int drsBrewMode;
++int drsBrewMode, i_decimal_precision = 1;
 +float drsEspressoDose = 19.5f, drsPourDose = 16.0f;
 +uint8_t drsEspressoTargetRatio;
 +bool tareAccepted;
@@ -1911,16 +2023,27 @@ index 0000000000000000000000000000000000000000..f1939ec6343ee58792df74c6adef0ee5
 +
 +bool hdsDrsIsActive() { return true; }
 +bool chargingUiActive() { return false; }
-+void hdsDrsRefreshSnapshots() {}
 +void recordEnergyActivity() {}
 +bool tareScaleWhenAdcReady(const char*) { ++tareRequests; return tareAccepted; }
 +bool hdsDrsStoreMode(int) { return false; }
++bool b_wifiEnabled = true;
++bool websocketHasClients() { return true; }
++bool wsBroadcastHeapOk() { return true; }
++struct {
++  std::string frame;
++  void textAll(const char *data, size_t size) { frame.assign(data, size); }
++} websocket;
 +"""
 +
 +SCENARIOS = r"""
 +bool sample(unsigned long now, float weight) {
 +  clockMs = now;
 +  return hdsDrsSample(weight);
++}
++
++DrsStatusSnapshot snapshot() {
++  hdsDrsRefreshSnapshots();
++  return hdsDrsReadSnapshot();
 +}
 +
 +int main() {
@@ -1941,6 +2064,7 @@ index 0000000000000000000000000000000000000000..f1939ec6343ee58792df74c6adef0ee5
 +  sample(6200, -35.0f);
 +  assert(!stopWatch.isRunning());
 +  assert(drsBrewResult.valid && drsBrewResult.weight == 100.0f);
++  assert(snapshot().shotPhase == DrsShotPhase::Finished && !snapshot().firstDropSeen);
 +  assert(f_displayedValue == 118.0f);
 +
 +  hdsDrsOnTareComplete(false);
@@ -1983,9 +2107,17 @@ index 0000000000000000000000000000000000000000..f1939ec6343ee58792df74c6adef0ee5
 +  hdsDrsOnTareComplete(true);
 +  assert(stopWatch.isRunning() && drsExtractionWeight == 0.0f);
 +  assert(!drsEspressoAwaitingDrop && drsEspressoCupTaredAt == 11500 && t_extraction_begin == 11500);
++  const auto afterCupTare = snapshot();
++  assert(afterCupTare.shotPhase == DrsShotPhase::Waiting && afterCupTare.shotTiming.id);
++  assert(afterCupTare.shotTiming.timerStarted && afterCupTare.shotTiming.timerStartMs == 0);
++  assert(!afterCupTare.firstDropSeen && !afterCupTare.shotTiming.sampleValid);
 +  sample(12000, 0.3f);
++  assert(snapshot().shotTiming.sampleMs == 12000 && snapshot().shotTiming.sampleValid);
 +  sample(12500, 0.6f);
 +  assert(t_extraction_first_drop == 12500 && stopWatch.isRunning());
++  const auto afterDrop = snapshot();
++  assert(afterDrop.shotPhase == DrsShotPhase::Brewing && afterDrop.firstDropSeen);
++  assert(afterDrop.firstDropMs == 1000 && afterDrop.shotTiming.id == afterCupTare.shotTiming.id);
 +  sample(13000, 0.6f);
 +  sample(19499, 0.6f);
 +  assert(stopWatch.isRunning());
@@ -2009,6 +2141,9 @@ index 0000000000000000000000000000000000000000..f1939ec6343ee58792df74c6adef0ee5
 +  sample(26800, 30.0f);
 +  hdsDrsTimerStop();
 +  assert(drsBrewResult.weight == 8.8f && f_flow_rate == 0.0f);
++  const auto afterLift = snapshot();
++  assert(afterLift.shotPhase == DrsShotPhase::Finished && !afterLift.shotTiming.sampleValid);
++  assert(afterLift.result.weight == drsBrewResult.weight && afterLift.result.seconds == drsBrewResult.seconds);
 +  hdsDrsPrepareManualTare();
 +  hdsDrsOnTareComplete(false);
 +  assert(!drsBrewResult.valid && f_flow_rate == 0.0f);
@@ -2064,18 +2199,27 @@ index 0000000000000000000000000000000000000000..f1939ec6343ee58792df74c6adef0ee5
 +  assert(hdsDrsTargetState() == DrsTargetState::None);
 +  assert(drsBrewResult.valid && drsBrewResult.weight == 38.0f);
 +  assert(std::fabs(drsBrewResult.ratio - 38.0f / 18.0f) < 0.001f);
++  char result[192];
++  assert(std::string(websocketDrsResult(result, snapshot().result, snapshot().precision)).find("\"weight_g\":38.0,") == 1);
++  i_decimal_precision = 2;
++  assert(std::string(websocketDrsResult(result, snapshot().result, snapshot().precision)).find("\"weight_g\":38.00,") == 1);
 +
 +  drsEspressoStartOnDrop = true;
 +  clockMs = 46000;
 +  const int requestsBeforeArming = tareRequests;
 +  hdsDrsOnTareComplete(true);
 +  assert(drsEspressoAwaitingDrop && !stopWatch.isRunning() && !drsBrewResult.valid);
++  const auto beforeDropTimer = snapshot();
++  assert(beforeDropTimer.shotPhase == DrsShotPhase::Waiting && !beforeDropTimer.shotTiming.timerStarted);
 +  sample(47800, 0.49f);
 +  assert(drsEspressoAwaitingDrop && !stopWatch.isRunning() && tareRequests == requestsBeforeArming);
 +  sample(48000, 0.5f);
 +  assert(!drsEspressoAwaitingDrop && stopWatch.isRunning() && stopWatch.elapsed() == 0);
 +  assert(t_extraction_begin == 48000 && t_extraction_first_drop == 48000);
 +  assert(t_extraction_first_drop - drsEspressoCupTaredAt == 2000);
++  const auto dropTimer = snapshot();
++  assert(dropTimer.shotTiming.id == beforeDropTimer.shotTiming.id);
++  assert(dropTimer.shotTiming.timerStartMs == 2000 && dropTimer.firstDropMs == 2000);
 +  sample(48200, 2.0f);
 +  sample(48300, 1.0f);
 +  sample(48700, 1.0f);
@@ -2099,6 +2243,23 @@ index 0000000000000000000000000000000000000000..f1939ec6343ee58792df74c6adef0ee5
 +  assert(t_extraction_first_drop - drsEspressoCupTaredAt == 1000);
 +  hdsDrsTimerReset();
 +  assert(!drsEspressoAwaitingDrop && !drsBrewResult.valid);
++  assert(snapshot().shotPhase == DrsShotPhase::Idle && snapshot().shotTiming.id == 0);
++
++  drsShotSequence = UINT32_MAX - 1;
++  clockMs = UINT32_MAX - 1000;
++  hdsDrsOnTareComplete(true);
++  sample(UINT32_MAX, 1.0f);
++  const auto wrap = snapshot();
++  assert(wrap.firstDropMs == 1000 && wrap.shotTiming.id == UINT32_MAX && wrap.shotTiming.sampleValid);
++  sendWebsocketWeightAll(-1500.0f, UINT32_MAX);
++  assert(websocket.frame.find("\"grams\":-1500.00,\"ms\":4294967295") != std::string::npos);
++  assert(websocket.frame.find("\"shot_id\":4294967295,\"phase\":2,\"sample_ms\":4294967295") != std::string::npos);
++  clockMs = 0;
++  hdsDrsOnTareComplete(true);
++  sample(0, 0.0f);
++  assert(snapshot().shotTiming.id == 1 && snapshot().shotTiming.sampleValid);
++  sendWebsocketWeightAll(0.0f, 0);
++  assert(websocket.frame.find("\"sample_ms\":0") != std::string::npos);
 +}
 +"""
 +
@@ -2108,14 +2269,22 @@ index 0000000000000000000000000000000000000000..f1939ec6343ee58792df74c6adef0ee5
 +    assert compiler, "g++ or clang++ required"
 +    header = (ROOT / "include" / "hds_drs.h").read_text(encoding="utf-8")
 +    parameters = (ROOT / "include" / "parameter.h").read_text(encoding="utf-8")
-+    state = re.search(r"^struct DrsFlowWindow \{.*?^DrsBrewResult drsBrewResult\{\};",
++    websocket = (ROOT / "include" / "websocket.h").read_text(encoding="utf-8")
++    definitions = re.search(r"^enum class DrsShotPhase.*?^volatile DrsStatusSnapshot drsStatusSnapshot\{\};",
++                            parameters, re.M | re.S).group()
++    state = re.search(r"^struct DrsFlowWindow \{.*?^uint32_t drsShotSequence = 0;",
 +                      parameters, re.M | re.S).group()
 +    constants = re.findall(r"^constexpr .+ HDS_DRS_.+;$", header, re.M)
 +    functions = [
 +        re.search(rf"^inline \w+ hdsDrs{name}\(.*?^\}}", header, re.M | re.S).group()
 +        for name in FUNCTIONS
 +    ]
-+    source = "\n".join([GLOBALS, state, *constants, *functions, SCENARIOS])
++    wire_functions = [
++        re.search(rf"^{signature}\(.*?^\}}", websocket, re.M | re.S).group()
++        for signature in ("inline const char \\*websocketDrsMillis", "inline const char \\*websocketDrsResult",
++                          "void sendWebsocketWeightAll")
++    ]
++    source = "\n".join([GLOBALS, definitions, state, *constants, *functions, *wire_functions, SCENARIOS])
 +    with tempfile.TemporaryDirectory() as directory:
 +        binary = Path(directory) / "hds_drs_extraction.exe"
 +        subprocess.run(
@@ -2532,10 +2701,10 @@ index 0000000000000000000000000000000000000000..d7898e1101999c52df24e8cc8f17ce0d
 +    main()
 diff --git a/tools/test_hds_drs_plugin_contract.py b/tools/test_hds_drs_plugin_contract.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..55b954e500615db8b7c0c34cd8fd7ef440ced4d1
+index 0000000000000000000000000000000000000000..3148577649d6f948e667e9d67bc4189e612e941e
 --- /dev/null
 +++ b/tools/test_hds_drs_plugin_contract.py
-@@ -0,0 +1,159 @@
+@@ -0,0 +1,162 @@
 +#!/usr/bin/env python3
 +import json
 +import re
@@ -2581,16 +2750,16 @@ index 0000000000000000000000000000000000000000..55b954e500615db8b7c0c34cd8fd7ef4
 +    )
 +
 +    targets = {
-+        "include/hds_drs.h": ("hdsDrs", "drsStatus", "DrsStatusSnapshot"),
++        "include/hds_drs.h": ("hdsDrs", "drsStatus", "DrsStatusSnapshot", "DrsShot"),
 +        "include/hds_drs_storage.h": ("hdsDrs", "drsStorageNamespace", "drsModeKey"),
 +        "include/parameter.h": ("DrsStatusSnapshot", "drsStatus", "drsWebTarePending",
 +                                "drsBrewMode", "drsPour", "drsEspresso", "drsUseDefaultDose",
-+                                "drsExtraction", "drsContainer", "WSP_DRS_"),
++                                "drsExtraction", "drsContainer", "DrsShot", "drsShot", "WSP_DRS_"),
 +        "include/finger_detection.h": ("hdsDrs", '"hds_drs.h"'),
 +        "include/tap_detection.h": ("hdsDrs",),
 +        "include/menu.h": ("menuDrs", "drsMenu", "hdsDrs", "drsWebTarePending"),
 +        "include/usbcomm.h": ("hdsDrs", '"hds_drs.h"'),
-+        "include/websocket.h": ("hdsDrs", "WSP_DRS_", "DrsStatusSnapshot", "drsWebTarePending"),
++        "include/websocket.h": ("hdsDrs", "websocketDrs", "WSP_DRS_", "DrsStatusSnapshot", "drsWebTarePending"),
 +        "src/hds.ino": ("hdsDrs", "drawDrs", "drsWebTarePending", "drsContainer", "drsExtraction"),
 +    }
 +    legacy_keys = re.compile(r"\bKEY_(MODE|POUROVER|ESPRESSO)\b")
@@ -2679,6 +2848,9 @@ index 0000000000000000000000000000000000000000..55b954e500615db8b7c0c34cd8fd7ef4
 +    html = index.read_text(encoding="utf-8")
 +    require('href="./style.css"' in html and 'src="./app.js"' in html,
 +            "web app resources must use relative paths")
++    for asset in ("chart.js", "recording.js"):
++        require(f'src="./{asset}"' in html and (index.parent / asset).is_file(),
++                f"missing local dashboard asset: {asset}")
 +    require("http://" not in html and "https://" not in html,
 +            "web app must not reference remote resources")
 +
