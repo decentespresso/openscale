@@ -9,6 +9,12 @@ function drsElapsed(now, start) {
   return (now - start) >>> 0;
 }
 
+function drsTimerElapsed(timestamp, timing) {
+  if (!drsUint32(timing.timer_start_ms)) return null;
+  const elapsed = drsElapsed(timestamp, timing.origin_ms);
+  return elapsed < 0x80000000 && elapsed >= timing.timer_start_ms ? elapsed - timing.timer_start_ms : null;
+}
+
 function readDrsPosition(id, phase) {
   return drsUint32(id) && Number.isInteger(phase) && phase >= DrsPhase.idle && phase <= DrsPhase.finished &&
     (id === 0) === (phase === DrsPhase.idle) ? { id, phase } : null;
@@ -44,10 +50,10 @@ function drsCapture(position, partial) {
 
 function attachDrsMetadata(capture, meta, interval) {
   const samples = capture.samples.flatMap(sample => {
-    const elapsed_ms = drsElapsed(sample.timestamp, meta.origin_ms);
-    return elapsed_ms < 0x80000000 ? [{ ...sample, elapsed_ms }] : [];
+    const timer_elapsed_ms = drsTimerElapsed(sample.timestamp, meta);
+    return timer_elapsed_ms === null ? [] : [{ ...sample, timer_elapsed_ms }];
   });
-  const partial = capture.partial || (samples[0]?.elapsed_ms ?? 0) > interval * 3;
+  const partial = capture.partial || (samples[0]?.timer_elapsed_ms ?? 0) > interval * 3;
   return { ...capture, ...meta, samples, partial };
 }
 
@@ -57,13 +63,13 @@ function appendDrsSample(capture, drs, interval) {
   const prev = capture.samples.at(-1);
   const delta = prev ? drsElapsed(timestamp, prev.timestamp) : 0;
   if (prev && (!delta || delta >= 0x80000000)) return capture;
-  const elapsed_ms = capture.origin_ms === undefined ? null : drsElapsed(timestamp, capture.origin_ms);
-  if (elapsed_ms >= 0x80000000) return capture;
+  const timer_elapsed_ms = drsTimerElapsed(timestamp, capture);
+  if (drsUint32(capture.timer_start_ms) && timer_elapsed_ms === null) return capture;
   if (capture.samples.length === maxDrsSamples) return capture.partial ? capture : { ...capture, partial: true };
   const gap = capture.gap || delta > interval * 3;
   const segment = prev ? prev.segment + Number(gap) : 0;
-  const sample = { timestamp, elapsed_ms, weight_g: drs.weight, flow_g_s: drs.flow, segment };
-  const partial = capture.partial || gap || (!prev && elapsed_ms > interval * 3);
+  const sample = { timestamp, timer_elapsed_ms, weight_g: drs.weight, flow_g_s: drs.flow, segment };
+  const partial = capture.partial || gap || (!prev && (timer_elapsed_ms ?? 0) > interval * 3);
   return { ...capture, samples: [...capture.samples, sample], gap: false, partial };
 }
 
@@ -74,11 +80,13 @@ function makeDrsRecorder() {
   let completed = null;
   let interval = 500;
   let primed = false;
+  let timerRunning = false;
   let requestedAt = null;
 
   function arrive({ id, phase }) {
     const next = { id, phase };
     if (next.phase === DrsPhase.idle) primed = true;
+    if (position?.id !== next.id) timerRunning = false;
     if (active?.id !== next.id) active = null;
     if (held?.id !== next.id) held = null;
     if (next.phase === DrsPhase.waiting || next.phase === DrsPhase.brewing) {
@@ -94,12 +102,21 @@ function makeDrsRecorder() {
       const next = readDrsPosition(drs.shot_id, drs.phase);
       if (!next || (position?.id === next.id && position.phase > next.phase)) return false;
       const changed = !sameDrsPosition(position, next);
-      if (changed) {
-        arrive(next);
-        requestedAt = drsUint32(now) ? now : null;
+      if (changed) arrive(next);
+      const capturing = active && next.phase !== DrsPhase.finished;
+      const started = capturing && drs.trun === 1;
+      const needsTimer = started && !timerRunning && !drsUint32(active.timer_start_ms);
+      if (started) {
+        timerRunning = true;
+        active = appendDrsSample(active, drs, interval);
+      } else if (capturing && next.phase === DrsPhase.waiting && !timerRunning && !active.samples.length) {
+        primed = true;
+        if (active.partial) active = { ...active, partial: false };
       }
-      if (active && next.phase !== DrsPhase.finished) active = appendDrsSample(active, drs, interval);
-      if (changed) return true;
+      if (changed || needsTimer) {
+        requestedAt = drsUint32(now) ? now : null;
+        return true;
+      }
       if (requestedAt === null || !drsUint32(now)) return false;
       const elapsed = drsElapsed(now, requestedAt);
       if (elapsed < Math.max(750, interval * 2) || elapsed >= 0x80000000) return false;
@@ -109,12 +126,20 @@ function makeDrsRecorder() {
     status(raw, cadence) {
       const meta = readDrsShot(raw);
       if (!meta || (position && (position.id !== meta.id || position.phase > meta.phase))) return;
+      if (timerRunning && position?.id === meta.id &&
+          meta.phase === DrsPhase.waiting && meta.timer_start_ms === null) return;
       requestedAt = null;
       if ([100, 200, 500].includes(cadence)) interval = cadence;
       if (!sameDrsPosition(position, meta)) arrive(meta);
       if (active?.id === meta.id) {
         const prior = active.origin_ms !== undefined && active.origin_ms !== meta.origin_ms;
-        active = attachDrsMetadata(prior ? drsCapture(meta, true) : active, meta, interval);
+        if (meta.timer_start_ms === null && meta.phase === DrsPhase.waiting) {
+          primed = true;
+          active = attachDrsMetadata({ ...active, partial: false, gap: false }, meta, interval);
+        } else {
+          timerRunning = drsUint32(meta.timer_start_ms);
+          active = attachDrsMetadata(prior ? drsCapture(meta, true) : active, meta, interval);
+        }
       }
       if (meta.phase !== DrsPhase.finished) return;
       held = { ...meta, samples: [] };
@@ -126,13 +151,17 @@ function makeDrsRecorder() {
       position = null;
       primed = false;
       requestedAt = null;
-      if (active) active = { ...active, gap: true, partial: true };
+      if (active && (timerRunning || drsUint32(active.timer_start_ms))) {
+        active = { ...active, gap: true, partial: true };
+      }
+      timerRunning = false;
     },
     disable() {
       position = null;
       active = null;
       held = null;
       primed = false;
+      timerRunning = false;
       requestedAt = null;
     },
     visible() {
@@ -143,7 +172,7 @@ function makeDrsRecorder() {
 
 function drsExportData(shot) {
   return {
-    format: 'openscale.drs-shot/v1',
+    format: 'openscale.drs-shot/v2',
     id: shot.id,
     mode: shot.mode === 1 ? 'espresso' : 'pour_over',
     dose_g: shot.dose_g,
@@ -152,8 +181,8 @@ function drsExportData(shot) {
     precision: shot.precision,
     partial: shot.partial,
     result: shot.result,
-    samples: shot.samples.map(({ elapsed_ms, weight_g, flow_g_s, segment }) => ({
-      elapsed_ms, weight_g, flow_g_s, segment,
+    samples: shot.samples.map(({ timer_elapsed_ms, weight_g, flow_g_s, segment }) => ({
+      timer_elapsed_ms, weight_g, flow_g_s, segment,
     })),
   };
 }
@@ -161,7 +190,7 @@ function drsExportData(shot) {
 function drsExportCsv(data) {
   const fields = ['id', 'mode', 'dose_g', 'timer_start_ms', 'first_drop_ms', 'precision', 'partial'];
   const result = ['weight_g', 'timer_seconds', 'ratio', 'average_flow_g_s', 'peak_flow_g_s'];
-  const columns = ['elapsed_ms', 'weight_g', 'flow_g_s', 'segment'];
+  const columns = ['timer_elapsed_ms', 'weight_g', 'flow_g_s', 'segment'];
   const header = [...fields, ...result.map(key => `final_${key}`), ...columns].join(',');
   const meta = [...fields.map(key => data[key]), ...result.map(key => data.result[key])];
   return [header, ...data.samples.map(sample => [...meta, ...columns.map(key => sample[key])].join(',')), '']

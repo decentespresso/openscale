@@ -43,7 +43,7 @@ index 91a43cd8bc0b23285f246fb2f77acceeaa5702d2..a5b2bc53294ec2c3cfec873d49f203f1
      t_tareByButton = millis();
 diff --git a/include/hds_drs.h b/include/hds_drs.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..03d6c5810655576a930631ab2a742f350300e7c1
+index 0000000000000000000000000000000000000000..b46ad08172a2cc26b8397bbdbc11cde19b64e270
 --- /dev/null
 +++ b/include/hds_drs.h
 @@ -0,0 +1,620 @@
@@ -303,15 +303,15 @@ index 0000000000000000000000000000000000000000..03d6c5810655576a930631ab2a742f35
 +  drsBrewCapture.targetWeight = drsBrewMode ? f_weight_dose * drsEspressoTargetRatio / 10.0f : 0.0f;
 +}
 +
-+inline void hdsDrsTimerStart() {
++inline void hdsDrsTimerStart(uint32_t now = millis()) {
 +  if (!drsEspressoAwaitingDrop) {
 +    hdsDrsPrepareBrew();
 +    if (drsBrewMode) drsEspressoCupTaredAt = t_scale_stable;
 +  }
 +  drsEspressoAwaitingDrop = false;
-+  const uint32_t now = millis();
 +  drsShotTiming.timerStartMs = now - drsShotTiming.originMs;
 +  drsShotTiming.timerStarted = true;
++
 +  if (drsBrewMode) t_extraction_begin = now;
 +  stopWatch.start();
 +}
@@ -655,7 +655,7 @@ index 0000000000000000000000000000000000000000..03d6c5810655576a930631ab2a742f35
 +    hdsDrsUpdateFlow(now);
 +    if (drsEspressoAwaitingDrop &&
 +        drsExtractionWeight - drsBrewCapture.startWeight >= HDS_DRS_MIN_BREW_GAIN_G) {
-+      hdsDrsTimerStart();
++      hdsDrsTimerStart(now);
 +    }
 +    if (stopWatch.isRunning()) hdsDrsRecordBrewSample(now);
 +    drsShotTiming.sampleMs = now;
@@ -2025,10 +2025,10 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..8c1959b99aec0852a43cac479edeaf36
      u8g2.setFont(FONT_S);
 diff --git a/tools/test_hds_drs_extraction.py b/tools/test_hds_drs_extraction.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..7d91c3ac9bf254ecfd9c726fe64693b7dbd7803e
+index 0000000000000000000000000000000000000000..9c797f205e7329b644387866427e8e5bf99acfae
 --- /dev/null
 +++ b/tools/test_hds_drs_extraction.py
-@@ -0,0 +1,439 @@
+@@ -0,0 +1,447 @@
 +import os
 +import re
 +import shutil
@@ -2061,7 +2061,12 @@ index 0000000000000000000000000000000000000000..7d91c3ac9bf254ecfd9c726fe64693b7
 +using std::isfinite;
 +
 +unsigned long clockMs = 100;
-+unsigned long millis() { return clockMs; }
++unsigned long millisStep = 0;
++unsigned long millis() {
++  const auto now = clockMs;
++  clockMs += millisStep;
++  return now;
++}
 +
 +struct Timer {
 +  bool running = false;
@@ -2365,13 +2370,16 @@ index 0000000000000000000000000000000000000000..7d91c3ac9bf254ecfd9c726fe64693b7
 +  assert(beforeDropTimer.shotPhase == DrsShotPhase::Waiting && !beforeDropTimer.shotTiming.timerStarted);
 +  sample(47800, 0.49f);
 +  assert(drsEspressoAwaitingDrop && !stopWatch.isRunning() && tareRequests == requestsBeforeArming);
++  millisStep = 1;
 +  sample(48000, 0.5f);
++  millisStep = 0;
 +  assert(!drsEspressoAwaitingDrop && stopWatch.isRunning() && stopWatch.elapsed() == 0);
 +  assert(t_extraction_begin == 48000 && t_extraction_first_drop == 48000);
 +  assert(t_extraction_first_drop - drsEspressoCupTaredAt == 2000);
 +  const auto dropTimer = snapshot();
 +  assert(dropTimer.shotTiming.id == beforeDropTimer.shotTiming.id);
 +  assert(dropTimer.shotTiming.timerStartMs == 2000 && dropTimer.firstDropMs == 2000);
++  assert(dropTimer.shotTiming.sampleMs == 48000);
 +  sample(48200, 2.0f);
 +  sample(48300, 1.0f);
 +  sample(48700, 1.0f);

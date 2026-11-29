@@ -45,11 +45,11 @@
     let previous = null;
     for (const sample of samples) {
       const value = sample[field];
-      if (!Number.isFinite(sample.elapsed_ms) || !Number.isFinite(value)) {
+      if (!Number.isFinite(sample.timer_elapsed_ms) || !Number.isFinite(value)) {
         previous = null;
         continue;
       }
-      const x = xAt(sample.elapsed_ms).toFixed(1);
+      const x = xAt(sample.timer_elapsed_ms).toFixed(1);
       const y = yAt(value).toFixed(1);
       const start = !previous || sample.segment !== previous.segment;
       path += start ? `M${x} ${y}h0` : `L${x} ${y}`;
@@ -109,9 +109,12 @@
     pending = true;
     window.requestAnimationFrame(() => {
       pending = false;
-      const samples = currentShot?.samples ?? [];
-      const firstDrop = Number.isFinite(currentShot?.first_drop_ms) ? currentShot.first_drop_ms : null;
-      const duration = Math.max(30000, samples.at(-1)?.elapsed_ms ?? 0, firstDrop ?? 0);
+      const timerStart = currentShot?.timer_start_ms;
+      const dropOffset = currentShot?.first_drop_ms;
+      const samples = Number.isFinite(timerStart) ? currentShot.samples : [];
+      const firstDrop = Number.isFinite(timerStart) && Number.isFinite(dropOffset) && dropOffset >= timerStart
+        ? dropOffset - timerStart : null;
+      const duration = Math.max(30000, samples.at(-1)?.timer_elapsed_ms ?? 0, firstDrop ?? 0);
       const timeStep = niceStep(duration / 3);
       const intervals = Math.min(3, Math.ceil(duration / timeStep));
       charts.forEach(chart => drawChart(chart, samples, firstDrop, timeStep, intervals));

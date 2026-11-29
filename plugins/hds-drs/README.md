@@ -42,12 +42,20 @@ is lifted. It shows the final net weight, time, ratio, and average and peak
 flow. Reset, start another brew, or leave extraction to clear the result.
 It is not saved across restarts.
 
+For another automatic espresso shot, remove the cup and use **Reset**, in
+either order. Reset clears the result but does not tare the cup if it is
+still in place. Once the empty platform settles and zeros, place the next
+empty cup and let DRS auto-tare it.
+
 Open `/apps/hds-drs/` before brewing to record net weight and flow in the
-browser. The plots share an elapsed-time axis and mark the first drop.
-CSV and JSON downloads include the recorded samples, timing, dose, and the
-same final result as the OLED. Late arrivals and dropped connections can
-leave a partial recording with gaps. Closing or reloading the dashboard
-discards undownloaded curves. No curve is stored on the scale.
+browser. Both plots start at the same zero as the OLED timer. With **1st drop**
+selected, the plots stay empty while waiting and mark the first drop at zero.
+With **Cup tare** selected, the plots start at tare and mark the drop later.
+CSV and JSON downloads use `timer_elapsed_ms` for samples and keep the event
+offsets, dose, and same final result as the OLED. JSON identifies this format
+as `openscale.drs-shot/v2`. Late arrivals and dropped connections during the
+timed shot can leave a partial recording with gaps. Closing or reloading the
+dashboard discards undownloaded curves. No curve is stored on the scale.
 
 Use **Set target** in the DRS settings to start at 1:1.0. The target rows
 adjust the ratio up to 1:4.0 or let you disable the target at 1:1.0.
@@ -106,9 +114,9 @@ The firmware does not change the WebSocket rate to record a trace.
 
 ## Validation status
 
-On the main firmware base, PlatformIO reports 22,728 additional bytes of
-program flash and 592 additional bytes of static RAM for the DRS build.
-The dashboard uses 38,983 bytes of staged LittleFS assets, including both
+On the main firmware base, PlatformIO reports 23,108 additional bytes of
+program flash and 608 additional bytes of static RAM for the DRS build.
+The dashboard uses 40,870 bytes of staged LittleFS assets, including both
 the originals and their gzip copies.
 
 Run `node plugins/hds-drs/test_web.cjs` for dashboard status and control checks
