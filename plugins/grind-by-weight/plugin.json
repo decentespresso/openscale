@@ -9,7 +9,7 @@
   "requires": ["grinder"],
   "depends_on": [],
   "conflicts": ["pressensor"],
-  "conflicts_by_ref": {"v3.1.16": [], "v3.1.17": []},
+  "conflicts_by_ref": {"main": [], "v3.1.16": [], "v3.1.17": []},
   "recommends": {
     "features": ["pull-ota"],
     "plugins": ["default-web-apps"]

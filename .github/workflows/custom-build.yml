@@ -188,13 +188,16 @@ jobs:
           path.write_text(json.dumps(selection) + "\n", encoding="utf-8")
           if pluginId in ("pressensor", "hds-drs") and firmwareRef in ("main", "v3.1.17"):
               drs = pluginId == "hds-drs"
-              integrations = (["grind-by-weight" if drs else "pressensor"] if firmwareRef == "main"
-                              else ["pressensor", "grind-by-weight"])
-              path.with_name("plugin-combined-ci.json").write_text(json.dumps({
+              integrations = ["pressensor", "grind-by-weight"]
+              combined = {
                   "firmware_ref": firmwareRef,
                   "features": ["energy-menu"] if drs else [],
                   "plugins": integrations + (["hds-drs", "default-web-apps"] if drs or firmwareRef == "main" else []),
-              }) + "\n", encoding="utf-8")
+              }
+              path.with_name("plugin-combined-ci.json").write_text(json.dumps(combined) + "\n", encoding="utf-8")
+              if pluginId == "pressensor" and firmwareRef == "main":
+                  minimal = {**combined, "plugins": integrations}
+                  path.with_name("plugin-combined-minimal-ci.json").write_text(json.dumps(minimal) + "\n", encoding="utf-8")
           PY
       - name: Test SofronioDRS dashboard
         if: matrix.plugin == 'hds-drs'
@@ -230,10 +233,16 @@ jobs:
               source_commit="$(git rev-parse "refs/tags/$FIRMWARE_REF^{commit}")"
               source_args=(--source-commit "$source_commit")
             fi
-            python tools/build_custom_firmware.py \
-              --config .pio.nosync/plugin-combined-ci.json \
-              --builder-commit "$CANDIDATE_COMMIT" \
-              "${source_args[@]}"
+            configs=(.pio.nosync/plugin-combined-ci.json)
+            if [ "$PLUGIN_ID" = "pressensor" ] && [ "$FIRMWARE_REF" = "main" ]; then
+              configs+=(.pio.nosync/plugin-combined-minimal-ci.json)
+            fi
+            for config in "${configs[@]}"; do
+              python tools/build_custom_firmware.py \
+                --config "$config" \
+                --builder-commit "$CANDIDATE_COMMIT" \
+                "${source_args[@]}"
+            done
           fi
 
   compile_custom:

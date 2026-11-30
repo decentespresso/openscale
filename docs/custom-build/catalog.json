@@ -1,5 +1,5 @@
 {
-  "catalog_revision": "7151469fbf8e12a2380e14495462ac4619aa9e84036da30bd1ddd9ac4b804ff4",
+  "catalog_revision": "aab9c72771c39fcc5b1e58f3e421ac523c7a4f2bee35c3e71cd1fa1adb3821b8",
   "custom_ota_signing_key_generation": 1,
   "firmware_refs": [
     "v3.1.17",
@@ -268,6 +268,7 @@
       ],
       "conflicts_features": [],
       "conflicts_by_ref": {
+        "main": [],
         "v3.1.16": [],
         "v3.1.17": []
       },
@@ -339,6 +340,7 @@
       ],
       "conflicts_features": [],
       "conflicts_by_ref": {
+        "main": [],
         "v3.1.16": [],
         "v3.1.17": []
       },

@@ -76,12 +76,13 @@ See the [protocol and browser example](examples/ble-app-text/README.md).
 
 ## Combined Integrations
 
-Custom firmware based on 3.1.16 can include both Pressensor and Grind by Weight.
-Their Enabled controls switch integrations immediately in the menu; saved sensor,
-plug, and tuning settings remain intact. Switching is blocked while grinder
-shutdown is unconfirmed. App Text has its own setting and does not select a mode.
-Older firmware refs keep their existing plugin conflicts. The hosted custom
-service supports both integrations on `v3.1.16` and `main`.
+Custom builds from `v3.1.16`, `v3.1.17`, and `main` can include both Pressensor
+and Grind by Weight. Their Enabled controls switch between them in the HDS menu
+without losing saved sensor, plug, or tuning settings. Only one integration
+can be active at a time, and switching is blocked while grinder shutdown is
+unconfirmed. App Text has its own setting and does not select a mode.
+Grind by Weight uses Bluetooth on `main` and WiFi on those tagged releases.
+Older firmware refs still cannot include both plugins.
 
 ## Weighing, WiFi, And Web Apps
 

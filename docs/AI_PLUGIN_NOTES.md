@@ -88,9 +88,10 @@ Use `conflicts` for plugin IDs and optional `conflicts_features` for feature IDs
 Optional `conflicts_by_ref` replaces `conflicts` for an explicit supported firmware
 ref. Its values must be unique known plugin IDs without self-conflicts. Omitted
 refs keep the default conflicts. The catalog permits selecting both Pressensor and
-Grind by Weight on `v3.1.16` and `v3.1.17`, but not on `main`. Older release/preview
-mappings retain their original patches and conflicts. Freeze the release patch
-separately from the moving `main` patch. Regenerate both catalogs after changing mappings.
+Grind by Weight on `v3.1.16`, `v3.1.17`, and `main`. The HDS menu permits only one
+active integration at a time. Older release/preview mappings retain their original
+patches and conflicts. Freeze the release patch separately from the moving `main`
+patch. Regenerate both catalogs after changing mappings.
 App Text is core BLE firmware and must not appear as a selectable plugin.
 
 Do not infer WiFi, WebServer, or runtime LittleFS from the fact that a custom ZIP contains `littlefs.bin`. Runtime filesystem use and staged filesystem replacement are separate concerns. Pull OTA continues to use its mandatory staged `littlefs.bin` transaction independently of `HDS_FEATURE_LITTLEFS`.
