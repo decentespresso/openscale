@@ -310,7 +310,8 @@
         "apps/hds-drs/chart.js",
         "apps/hds-drs/index.html",
         "apps/hds-drs/recording.js",
-        "apps/hds-drs/style.css"
+        "apps/hds-drs/style.css",
+        "apps/hds-drs/theme.js"
       ],
       "webapp": {
         "name": "SofronioDRS",

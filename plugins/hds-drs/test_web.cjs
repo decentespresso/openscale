@@ -6,6 +6,8 @@ const { runInNewContext } = require('node:vm');
 const readAsset = name => readFileSync(join(__dirname, 'assets', name), 'utf8');
 const html = readAsset('index.html');
 assert.ok(html.indexOf('./recording.js') > 0 && html.indexOf('./recording.js') < html.indexOf('./app.js'));
+assert.ok(html.indexOf('./theme.js') > 0 && html.indexOf('./theme.js') < html.indexOf('./style.css'));
+assert.doesNotMatch(html, /(?:src|href)="[^"]*\/shared\//);
 const elements = Object.fromEntries(Array.from(html.matchAll(/id="([^"]+)"/g),
   ([, id]) => [id, {
     classList: { toggle() {} },
@@ -323,4 +325,51 @@ sample(31, 2, 16800, 0.5);
 status({ ...manual, phase: 2, timer_start_ms: 500, first_drop_ms: 800 });
 assert.deepEqual(Array.from(chart.samples, point => point.timer_elapsed_ms), [0, 300]);
 assert.equal(chart.first_drop_ms - chart.timer_start_ms, 300);
+
+const themeKey = 'hds-web-theme-v1';
+const saveTheme = preference => JSON.stringify({ version: 1, preference });
+function mountTheme(saved = new Map(), storageBlocked = false) {
+  const root = { dataset: {} };
+  const media = Object.assign(new EventTarget(), { matches: false });
+  const picker = new EventTarget();
+  const doc = Object.assign(new EventTarget(), {
+    documentElement: root,
+    getElementById(id) { assert.equal(id, 'theme-preference'); return picker; },
+  });
+  const win = new EventTarget();
+  runInNewContext(readAsset('theme.js'), {
+    document: doc,
+    window: win,
+    matchMedia(query) { assert.equal(query, '(prefers-color-scheme: dark)'); return media; },
+    localStorage: {
+      getItem(key) { if (storageBlocked) throw Error(); return saved.get(key) ?? null; },
+      setItem(key, value) { if (storageBlocked) throw Error(); saved.set(key, value); },
+    },
+  });
+  return { root, media, picker, doc, win, saved };
+}
+
+const theme = mountTheme();
+assert.deepEqual(theme.root.dataset, { themePreference: 'system', theme: 'light' });
+theme.doc.dispatchEvent(new Event('DOMContentLoaded'));
+assert.equal(theme.picker.value, 'system');
+theme.media.matches = true;
+theme.media.dispatchEvent(new Event('change'));
+assert.equal(theme.root.dataset.theme, 'dark');
+theme.picker.value = 'light';
+theme.picker.dispatchEvent(new Event('change'));
+assert.equal(theme.saved.get(themeKey), saveTheme('light'));
+assert.equal(mountTheme(theme.saved).root.dataset.themePreference, 'light');
+theme.saved.set(themeKey, saveTheme('system'));
+theme.win.dispatchEvent(Object.assign(new Event('storage'), { key: themeKey }));
+assert.equal(theme.picker.value, 'system');
+assert.deepEqual(theme.root.dataset, { themePreference: 'system', theme: 'dark' });
+const legacy = mountTheme(new Map([[themeKey, '{'], ['hds-custom-build-theme-v1', saveTheme('dark')]]));
+assert.equal(legacy.root.dataset.theme, 'dark');
+const blocked = mountTheme(new Map(), true);
+blocked.doc.dispatchEvent(new Event('DOMContentLoaded'));
+blocked.picker.value = 'dark';
+blocked.picker.dispatchEvent(new Event('change'));
+assert.equal(blocked.root.dataset.theme, 'dark');
+assert.equal(blocked.saved.size, 0);
 process.stdout.write('SofronioDRS web checks passed\n');

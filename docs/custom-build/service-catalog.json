@@ -411,7 +411,7 @@
         },
         {
           "target": "apps/hds-drs/index.html",
-          "sha256": "fbab1900b6c1e94357210704b239a892f95b5a6f52659e8e9ef6861ab0823abb"
+          "sha256": "d029c2c6cada18252944fc765c066c62cc2899c3e6fa5547d651ed555963644d"
         },
         {
           "target": "apps/hds-drs/recording.js",
@@ -419,7 +419,11 @@
         },
         {
           "target": "apps/hds-drs/style.css",
-          "sha256": "29a1754dc25c9eb0fc371331f574f4b91ce94dd5ed37fe2319f479c5a9693471"
+          "sha256": "a9edfeb1cfe3a2fa5eae4b79ffae314a84350d13f999c4635ba37890eb1a3002"
+        },
+        {
+          "target": "apps/hds-drs/theme.js",
+          "sha256": "bc3c30838f529f48349504b5457338d4f3e0efb4255c7c0e6f1d1f4441a56b6f"
         }
       ],
       "webapp": {
