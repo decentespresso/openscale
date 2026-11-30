@@ -1530,7 +1530,7 @@ index a36a6949225104a19b84f851e4e6d6811c83e881..c0334d141ed7b8def8f6d436b8b339d6
  extends = env:esp32s3
  custom_sdkconfig = file://sdkconfig.energy-menu.defaults
 diff --git a/src/hds.ino b/src/hds.ino
-index 44bde3277fb399c2e45b02247db12593841fa7ef..8c1959b99aec0852a43cac479edeaf3655b0a1ff 100644
+index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3e1f2915c 100644
 --- a/src/hds.ino
 +++ b/src/hds.ino
 @@ -4,6 +4,9 @@
@@ -1854,7 +1854,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..8c1959b99aec0852a43cac479edeaf36
        drawShutdownFail();
        drawAbout();
        drawDebug();
-@@ -2769,6 +2932,180 @@ void updateOled() {
+@@ -2769,6 +2932,186 @@ void updateOled() {
    }
  }
  
@@ -1883,12 +1883,12 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..8c1959b99aec0852a43cac479edeaf36
 +  if (powerCadence.batterySampleSequence == 0) return;
 +  switch (EnergyRuntimePolicy::batteryDisplayBucket(batteryPercent())) {
 +    case 0:
-+      if ((now / 500) & 1) u8g2.drawXBM(121, top + 1, 7, 12, image_battery_0);
++      if ((now / 500) & 1) u8g2.drawXBM(121, top, 7, 12, image_battery_0);
 +      break;
-+    case 1: u8g2.drawXBM(121, top + 1, 7, 12, image_battery_1); break;
-+    case 2: u8g2.drawXBM(121, top + 1, 7, 12, image_battery_2); break;
-+    case 3: u8g2.drawXBM(121, top + 1, 7, 12, image_battery_3); break;
-+    default: u8g2.drawXBM(121, top + 1, 7, 12, image_battery_4); break;
++    case 1: u8g2.drawXBM(121, top, 7, 12, image_battery_1); break;
++    case 2: u8g2.drawXBM(121, top, 7, 12, image_battery_2); break;
++    case 3: u8g2.drawXBM(121, top, 7, 12, image_battery_3); break;
++    default: u8g2.drawXBM(121, top, 7, 12, image_battery_4); break;
 +  }
 +}
 +
@@ -1910,23 +1910,30 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..8c1959b99aec0852a43cac479edeaf36
 +#endif
 +}
 +
++static void drawDrsStatusIcons(unsigned long now, int centerY) {
++  drawDrsBattery(now, centerY - 12 / 2);
++  drawDrsBle(now, centerY - 13 / 2);
++  drawDrsWifi(now, centerY + 8 / 2);
++}
++
 +void drawDrsExtractionPage(unsigned long now) {
 +  char text[16];
 +  char timerText[8];
 +  char ratioText[18];
 +  u8g2.setFont(FONT_EXTRACTION);
-+  int y = u8g2.getMaxCharHeight() - 5;
++  const int weightBaseline = u8g2.getMaxCharHeight() - 5;
 +  formatFloatSafe(text, sizeof(text), drsExtractionWeight, i_decimal_precision);
-+  u8g2.drawStr(0, y, text);
++  u8g2.drawStr(0, weightBaseline, text);
 +  drawDrsTimerText(timerText, sizeof(timerText));
-+  u8g2.drawStr(LCDWidth - u8g2.getUTF8Width(timerText), y, timerText);
++  u8g2.drawStr(LCDWidth - u8g2.getUTF8Width(timerText), weightBaseline, timerText);
 +  if (drsBrewMode && drsBrewCapture.hasDrink) {
 +    unsigned long firstDrop = (t_extraction_first_drop - drsEspressoCupTaredAt) / 1000;
 +    if (firstDrop > 99) firstDrop = 99;
 +    snprintf(text, sizeof(text), "%02lu", firstDrop);
-+    u8g2.drawStr(70, y, text);
++    u8g2.drawStr(70, weightBaseline, text);
 +  }
-+  y += u8g2.getMaxCharHeight() + 2;
++  const int flowBaseline = weightBaseline + u8g2.getMaxCharHeight() + 3;
++  const int flowCenter = flowBaseline - (u8g2.getAscent() + 1) / 2;
 +  formatFloatSafe(text, sizeof(text), f_flow_rate, i_decimal_precision);
 +  const auto target = hdsDrsTargetState();
 +  constexpr int badgeX = 66;
@@ -1934,17 +1941,22 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..8c1959b99aec0852a43cac479edeaf36
 +    u8g2.setFont(u8g2_font_6x10_tr);
 +    if (u8g2.getStrWidth(text) + 4 > badgeX) snprintf(text, sizeof(text), "%.1e", f_flow_rate);
 +  }
-+  u8g2.drawStr(0, y + 1, text);
++  u8g2.drawStr(0, flowCenter + (u8g2.getAscent() + 1) / 2, text);
 +  if (target != DrsTargetState::None) {
 +    const bool reached = target == DrsTargetState::Reached;
++    constexpr int badgeWidth = 28;
++    constexpr int badgeHeight = 12;
++    const int badgeTop = flowCenter - badgeHeight / 2;
++    const char *label = reached ? "GOAL" : "NEAR";
 +    u8g2.setFont(u8g2_font_6x10_tr);
 +    if (reached) {
-+      u8g2.drawBox(badgeX, y - 8, 28, 12);
++      u8g2.drawBox(badgeX, badgeTop, badgeWidth, badgeHeight);
 +      u8g2.setDrawColor(0);
 +    } else {
-+      u8g2.drawFrame(badgeX, y - 8, 28, 12);
++      u8g2.drawFrame(badgeX, badgeTop, badgeWidth, badgeHeight);
 +    }
-+    u8g2.drawStr(badgeX + 2, y + 1, reached ? "GOAL" : "NEAR");
++    u8g2.drawStr(badgeX + (badgeWidth - u8g2.getStrWidth(label)) / 2,
++                 flowCenter + (u8g2.getAscent() + 1) / 2, label);
 +    u8g2.setDrawColor(1);
 +    u8g2.setFont(FONT_EXTRACTION);
 +  }
@@ -1953,9 +1965,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..8c1959b99aec0852a43cac479edeaf36
 +  formatFloatSafe(text, sizeof(text), hdsDrsBrewRatio(), i_decimal_precision);
 +  snprintf(ratioText, sizeof(ratioText), "1:%s", text);
 +  u8g2.drawStr(LCDWidth - u8g2.getUTF8Width(ratioText), LCDHeight, ratioText);
-+  drawDrsBattery(now, 26);
-+  drawDrsBle(now, 26);
-+  drawDrsWifi(now, 34);
++  drawDrsStatusIcons(now, flowCenter);
 +  drawTare();
 +}
 +
@@ -1980,9 +1990,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..8c1959b99aec0852a43cac479edeaf36
 +  u8g2.drawStr(0, 50, detail);
 +  snprintf(detail, sizeof(detail), "Max %.2f g/s", result.peakFlow);
 +  u8g2.drawStr(0, 62, detail);
-+  drawDrsBattery(now, 26);
-+  drawDrsBle(now, 26);
-+  drawDrsWifi(now, 34);
++  drawDrsStatusIcons(now, 33);
 +}
 +
 +void drawDrsPurePage(unsigned long now) {
@@ -1995,9 +2003,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..8c1959b99aec0852a43cac479edeaf36
 +  formatFloatSafe(text, sizeof(text), hdsDrsPureWeight(f_displayedValue), i_decimal_precision);
 +  u8g2.setFont(FONT_L);
 +  u8g2.drawStr(AC(text), AM() + 3, text);
-+  drawDrsBattery(now, 0);
-+  drawDrsBle(now, 0);
-+  drawDrsWifi(now, 10);
++  drawDrsStatusIcons(now, 6);
 +  drawTare();
 +}
 +
@@ -2625,10 +2631,10 @@ index 0000000000000000000000000000000000000000..61f1228361e91cafb00cb9c8ecb30cda
 +    main()
 diff --git a/tools/test_hds_drs_oled.py b/tools/test_hds_drs_oled.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..d7898e1101999c52df24e8cc8f17ce0db2633edf
+index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d577350fbe0f0
 --- /dev/null
 +++ b/tools/test_hds_drs_oled.py
-@@ -0,0 +1,265 @@
+@@ -0,0 +1,312 @@
 +from pathlib import Path
 +import re
 +import shutil
@@ -2653,9 +2659,11 @@ index 0000000000000000000000000000000000000000..d7898e1101999c52df24e8cc8f17ce0d
 +
 +#define HDS_ENABLE_HDS_DRS 1
 +#define HDS_ENABLE_ENERGY_MENU 1
-+#define HDS_FEATURE_WIFI 0
++#define HDS_FEATURE_WIFI 1
 +constexpr int LCDWidth = 128, LCDHeight = 64, OVER_WEIGHT = 1500;
 +constexpr int FONT_S = 0, FONT_L = 1, FONT_EXTRACTION = 2, u8g2_font_6x10_tr = 3;
++constexpr int u8g2_font_open_iconic_www_1x_t = 4;
++constexpr int WIFI_STA = 1, WIFI_AP = 2, WL_CONNECTED = 3;
 +constexpr int U8G2_R0 = 0, U8G2_R2 = 2, BATTERY_CHARGING = 3, LOW = 0;
 +constexpr unsigned char image_battery_0[1] = {}, image_battery_1[1] = {}, image_battery_2[1] = {};
 +constexpr unsigned char image_battery_3[1] = {}, image_battery_4[1] = {};
@@ -2666,6 +2674,12 @@ index 0000000000000000000000000000000000000000..d7898e1101999c52df24e8cc8f17ce0d
 +unsigned long t_extraction_first_drop = 0, drsEspressoCupTaredAt = 0;
 +bool b_extraction = false, b_debug = false, b_about = false, b_adc_recovery_active = false;
 +bool drsContainerCapture = false, b_shutdownFailBle = false, b_ble_enabled = false;
++bool b_wifiEnabled = false, batteryCharging = false;
++struct {
++  int mode = WIFI_STA;
++  int getMode() const { return mode; }
++  int status() const { return WL_CONNECTED; }
++} WiFi;
 +bool b_screenFlipped = false;
 +int drsBrewMode = 0, i_decimal_precision = 1;
 +float f_displayedValue = 12.0f, drsExtractionWeight = 0.0f, f_weight_dose = 18.0f;
@@ -2678,14 +2692,20 @@ index 0000000000000000000000000000000000000000..d7898e1101999c52df24e8cc8f17ce0d
 +AppPromptState promptState;
 +AppPromptScrollState appPromptScrollState;
 +struct {
++  struct Bounds { int x, y, width, height; };
 +  std::vector<std::string> text;
++  std::vector<Bounds> statusIcons;
++  Bounds badge{};
 +  unsigned frames = 0;
 +  bool open = false;
 +  int font = FONT_S;
 +  int resultRowEnd = 0;
 +  int badgeShape = 0;
-+  int lastTextEnd = 0, lastBaseline = 0;
-+  void firstPage() { assert(!open); open = true; text.clear(); resultRowEnd = badgeShape = 0; ++frames; }
++  int lastTextEnd = 0, lastTextCenter = 0, wifiGlyph = 0;
++  void firstPage() {
++    assert(!open); open = true; text.clear(); statusIcons.clear();
++    resultRowEnd = badgeShape = wifiGlyph = 0; ++frames;
++  }
 +  bool nextPage() { assert(open); open = false; return false; }
 +  void setDisplayRotation(int) {}
 +  void setDrawColor(int) {}
@@ -2693,7 +2713,8 @@ index 0000000000000000000000000000000000000000..d7898e1101999c52df24e8cc8f17ce0d
 +  void setFont(int value) { font = value; }
 +  int getStrWidth(const char *s) { return (font == FONT_EXTRACTION ? 12 : 6) * std::strlen(s); }
 +  int getUTF8Width(const char *s) { return getStrWidth(s); }
-+  int getMaxCharHeight() { return 13; }
++  int getMaxCharHeight() { return font == FONT_EXTRACTION ? 21 : 10; }
++  int getAscent() { return font == FONT_EXTRACTION ? 14 : 7; }
 +  void drawStr(int x, int y, const char *s) {
 +    assert(open);
 +    if (y == 21) {
@@ -2701,18 +2722,37 @@ index 0000000000000000000000000000000000000000..d7898e1101999c52df24e8cc8f17ce0d
 +      resultRowEnd = x + getStrWidth(s);
 +      assert(resultRowEnd <= LCDWidth);
 +    }
++    const int center = y - (getAscent() + 1) / 2;
 +    if (std::strcmp(s, "NEAR") == 0 || std::strcmp(s, "GOAL") == 0) {
-+      assert(y == lastBaseline && x >= lastTextEnd + 4 && x + getStrWidth(s) <= 94);
++      assert(center == lastTextCenter && center == badge.y + badge.height / 2);
++      assert(badge.x >= lastTextEnd + 4 && x > badge.x && x + getStrWidth(s) < badge.x + badge.width);
 +    }
 +    lastTextEnd = x + getStrWidth(s);
-+    lastBaseline = y;
++    lastTextCenter = center;
 +    text.emplace_back(s);
 +  }
-+  void drawXBM(int, int, int, int, const unsigned char *) {}
-+  void drawFrame(int x, int, int width, int) { assert(x + width <= 94); badgeShape = 1; }
-+  void drawBox(int x, int, int width, int) {
++  void drawXBM(int x, int y, int width, int height, const unsigned char *) {
++    assert(open); statusIcons.push_back({x, y, width, height});
++  }
++  void drawGlyph(int x, int baseline, int glyph) {
++    assert(open && font == u8g2_font_open_iconic_www_1x_t);
++    statusIcons.push_back({x, baseline - 8, 8, 8}); wifiGlyph = glyph;
++  }
++  void drawFrame(int x, int y, int width, int height) { badge = {x, y, width, height}; badgeShape = 1; }
++  void drawBox(int x, int y, int width, int height) {
 +    if (x == 0 && width == LCDWidth) text.clear();
-+    else if (x + width <= 94) badgeShape = 2;
++    else if (x + width <= 94) { badge = {x, y, width, height}; badgeShape = 2; }
++  }
++  void assertStatusIcons(int centerY) const {
++    assert(statusIcons.size() == 3);
++    const auto &battery = statusIcons[0], &ble = statusIcons[1], &wifi = statusIcons[2];
++    for (const auto &icon : statusIcons) {
++      assert(icon.y >= 0 && icon.y + icon.height <= LCDHeight);
++      assert(icon.y + icon.height / 2 == centerY);
++    }
++    assert(battery.x + battery.width <= LCDWidth && ble.x + ble.width <= battery.x);
++    assert(wifi.x + wifi.width <= ble.x);
++    if (badgeShape) assert(badge.x + badge.width <= wifi.x && badge.y + badge.height / 2 == centerY);
 +  }
 +  bool has(const char *s) { return std::find(text.begin(), text.end(), s) != text.end(); }
 +} u8g2;
@@ -2720,9 +2760,9 @@ index 0000000000000000000000000000000000000000..d7898e1101999c52df24e8cc8f17ce0d
 +unsigned long millis() { return now; }
 +int AC(const char *) { return 0; }
 +int AM() { return LCDHeight / 2; }
-+int digitalRead(int) { return 1; }
++int digitalRead(int) { return batteryCharging ? LOW : 1; }
 +int batteryPercent() { return 100; }
-+bool bleHasLiveClient() { return false; }
++bool bleHasLiveClient() { return b_ble_enabled; }
 +bool hdsDrsIsActive() { return true; }
 +bool hdsDrsContainerApplies(float) { return false; }
 +float hdsDrsPureWeight(float gross) { return gross; }
@@ -2767,6 +2807,7 @@ index 0000000000000000000000000000000000000000..d7898e1101999c52df24e8cc8f17ce0d
 +        "void drawDrsBattery(unsigned long now, int top)",
 +        "void drawDrsBle(unsigned long now, int top)",
 +        "void drawDrsWifi(unsigned long now, int baseline)",
++        "static void drawDrsStatusIcons(unsigned long now, int centerY)",
 +        "void drawDrsExtractionPage(unsigned long now)",
 +        "static void drawDrsBrewResult(unsigned long now)",
 +        "void drawDrsPurePage(unsigned long now)",
@@ -2796,6 +2837,8 @@ index 0000000000000000000000000000000000000000..d7898e1101999c52df24e8cc8f17ce0d
 +  drsBrewMode = 1;
 +  drsExtractionWeight = 34.0f;
 +  f_flow_rate = 15000.0f;
++  b_wifiEnabled = b_ble_enabled = true;
++  powerCadence.batterySampleSequence = 1;
 +  now += 100;
 +  updateOled();
 +  assert(!u8g2.has("NEAR") && !u8g2.has("GOAL"));
@@ -2805,10 +2848,15 @@ index 0000000000000000000000000000000000000000..d7898e1101999c52df24e8cc8f17ce0d
 +  updateOled();
 +  assert(u8g2.frames == frames + 1 && u8g2.badgeShape == 1 && u8g2.has("NEAR"));
 +  assert(u8g2.has("34.0") && u8g2.has("15000.0"));
++  u8g2.assertStatusIcons(33);
++  assert(u8g2.wifiGlyph == 0x004F);
 +  targetState = DrsTargetState::Reached;
++  f_flow_rate = 2.2f;
 +  now += 100;
 +  updateOled();
 +  assert(u8g2.frames == frames + 2 && u8g2.badgeShape == 2 && u8g2.has("GOAL"));
++  assert(u8g2.has("2.2"));
++  u8g2.assertStatusIcons(33);
 +  drsEspressoCupTaredAt = now - 2000;
 +  t_extraction_first_drop = now;
 +  drsBrewCapture.hasDrink = true;
@@ -2827,6 +2875,7 @@ index 0000000000000000000000000000000000000000..d7898e1101999c52df24e8cc8f17ce0d
 +  assert(u8g2.has("36.0g") && u8g2.has("28s") && u8g2.has("Ratio 1:2.0"));
 +  assert(u8g2.has("Avg 1.23 g/s") && u8g2.has("Max 2.34 g/s") && !u8g2.has("9.6"));
 +  assert(!u8g2.has("GOAL"));
++  u8g2.assertStatusIcons(33);
 +  targetState = DrsTargetState::None;
 +  frames = u8g2.frames;
 +  drsExtractionWeight = -59.0f;
@@ -2872,8 +2921,12 @@ index 0000000000000000000000000000000000000000..d7898e1101999c52df24e8cc8f17ce0d
 +  updateOled();
 +  assert(u8g2.has("Save Failed"));
 +  now += 2000;
++  batteryCharging = true;
++  WiFi.mode = WIFI_AP;
 +  updateOled();
 +  assert(u8g2.has("Pour over") && !u8g2.has("Save Failed"));
++  u8g2.assertStatusIcons(6);
++  assert(u8g2.wifiGlyph == 0x0051);
 +  b_adc_recovery_active = true;
 +  now += 100;
 +  updateOled();

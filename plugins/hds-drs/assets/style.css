@@ -27,6 +27,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 
 .panel {
@@ -52,7 +53,6 @@ body {
 .header h1 {
   margin: 0;
   font-size: 1.1rem;
-  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
@@ -86,7 +86,6 @@ body {
 .weight {
   font-size: 3.5rem;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 
@@ -114,12 +113,10 @@ body {
   margin: 0;
   color: var(--muted);
   font-size: 0.85rem;
-  font-variant-numeric: tabular-nums;
 }
 
 .timer {
   font-size: 1.9rem;
-  font-variant-numeric: tabular-nums;
   color: var(--accent);
 }
 
@@ -142,13 +139,11 @@ body {
 .metric-label {
   font-size: 0.72rem;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
   color: var(--muted);
 }
 
 .metric-value {
   font-size: 1.05rem;
-  font-variant-numeric: tabular-nums;
 }
 
 .modes {
@@ -190,7 +185,7 @@ body {
 }
 
 .actions button.primary {
-  grid-column: span 2;
+  grid-column: 1 / -1;
   background: var(--accent);
   color: #1a1409;
   font-weight: 600;
@@ -227,7 +222,6 @@ button:disabled {
 .shot-result {
   color: var(--muted);
   font-size: 0.85rem;
-  font-variant-numeric: tabular-nums;
 }
 
 .shot-result-target:not([hidden]) {
@@ -261,7 +255,6 @@ button:disabled {
   width: 100%;
   height: 132px;
   font-size: 11px;
-  font-variant-numeric: tabular-nums;
 }
 
 .chart-grid {
@@ -309,22 +302,27 @@ button:disabled {
 }
 
 @media (max-width: 760px) {
+  body {
+    align-items: flex-start;
+  }
+
   .panel {
     grid-template-columns: minmax(0, 1fr);
-    width: min(520px, calc(100% - 28px));
-    gap: 16px;
+    width: min(520px, 100%);
+    gap: 6px;
+    margin: 0 auto;
+    padding: 12px;
   }
 
-  .shot {
-    padding: 16px 0 0;
-    border: 0;
-    border-top: 1px solid var(--chart-grid);
+  .weighing {
+    display: contents;
   }
-}
 
-@media (max-width: 400px) {
-  .panel {
-    padding: 14px;
+  .readout {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 8px 12px;
   }
 
   .weight {
@@ -335,15 +333,26 @@ button:disabled {
     font-size: 1.5rem;
   }
 
+  .modes,
   .metrics {
-    gap: 8px;
+    margin: 0;
   }
 
-  .metric {
-    padding: 8px;
+  .actions {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
-  .metric-value {
-    font-size: 0.95rem;
+  .shot {
+    padding: 8px 0 0;
+    border: 0;
+    border-top: 1px solid var(--chart-grid);
+  }
+
+  .chart {
+    margin-top: 6px;
+  }
+
+  .metrics {
+    order: 1;
   }
 }

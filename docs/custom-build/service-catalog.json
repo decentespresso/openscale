@@ -394,10 +394,10 @@
       },
       "patches": {
         "main": {
-          "sha256": "742add35bbc7778299528f278766fba3fc81380db6758e58a7d8cef96842b87e"
+          "sha256": "48bb16b528ad645481afcd3ed01cafb349e56d6eda38ee55e62c9d903452eb68"
         },
         "v3.1.17": {
-          "sha256": "742add35bbc7778299528f278766fba3fc81380db6758e58a7d8cef96842b87e"
+          "sha256": "48bb16b528ad645481afcd3ed01cafb349e56d6eda38ee55e62c9d903452eb68"
         }
       },
       "assets": [
@@ -419,7 +419,7 @@
         },
         {
           "target": "apps/hds-drs/style.css",
-          "sha256": "b51f49c940617e9d61645ca9ee7fb53d1c4a67c2d8fecab96b7a94a6342e2eaa"
+          "sha256": "29a1754dc25c9eb0fc371331f574f4b91ce94dd5ed37fe2319f479c5a9693471"
         }
       ],
       "webapp": {

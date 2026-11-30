@@ -51,6 +51,7 @@ Open `/apps/hds-drs/` before brewing to record net weight and flow in the
 browser. Both plots start at the same zero as the OLED timer. With **1st drop**
 selected, the plots stay empty while waiting and mark the first drop at zero.
 With **Cup tare** selected, the plots start at tare and mark the drop later.
+On phones, the live weight and timer stay visible while scrolling the plots.
 CSV and JSON downloads use `timer_elapsed_ms` for samples and keep the event
 offsets, dose, and same final result as the OLED. JSON identifies this format
 as `openscale.drs-shot/v2`. Late arrivals and dropped connections during the
@@ -115,9 +116,9 @@ The firmware does not change the WebSocket rate to record a trace.
 
 ## Validation status
 
-On the main firmware base, PlatformIO reports 23,136 additional bytes of
+On the main firmware base, PlatformIO reports 23,212 additional bytes of
 program flash and 624 additional bytes of static RAM for the DRS build.
-The dashboard uses 40,870 bytes of staged LittleFS assets, including both
+The dashboard uses 40,872 bytes of staged LittleFS assets, including both
 the originals and their gzip copies.
 
 Run `node plugins/hds-drs/test_web.cjs` for dashboard status and control checks
