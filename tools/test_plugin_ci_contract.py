@@ -87,6 +87,13 @@ def main():
             assert json.loads(config.read_text(encoding="utf-8")) == {
                 "firmware_ref": ref, "features": features, "plugins": plugins,
             }
+            minimalConfig = config.with_name("plugin-combined-minimal-ci.json")
+            if pluginId == "pressensor" and ref == "main":
+                assert json.loads(minimalConfig.read_text(encoding="utf-8")) == {
+                    "firmware_ref": "main", "features": [], "plugins": ["pressensor", "grind-by-weight"],
+                }
+            else:
+                assert not minimalConfig.exists()
     bash = shutil.which("bash") if os.name != "nt" else None
     if bash:
         pluginStep = verifyPlugins.split("- name: Build plugin environment", 1)[1]
@@ -105,9 +112,13 @@ def main():
                             "--verify-plugin-environment", f"esp32s3-{pluginId}",
                             *(["--source-commit", "1" * 40] if ref == "main" else [])]
                 if pluginId in ("pressensor", "hds-drs") and ref in ("main", "v3.1.17"):
-                    expected = [*expected, "tools/build_custom_firmware.py", "--config",
-                                ".pio.nosync/plugin-combined-ci.json", "--builder-commit", "1" * 40,
-                                "--source-commit", ("1" if ref == "main" else "2") * 40]
+                    configs = [".pio.nosync/plugin-combined-ci.json"]
+                    if pluginId == "pressensor" and ref == "main":
+                        configs = [*configs, ".pio.nosync/plugin-combined-minimal-ci.json"]
+                    for config in configs:
+                        expected = [*expected, "tools/build_custom_firmware.py", "--config", config,
+                                    "--builder-commit", "1" * 40,
+                                    "--source-commit", ("1" if ref == "main" else "2") * 40]
                 assert result.stdout.splitlines() == expected
     assert "verify-pressensor:" not in customWorkflow
     assert "compile-matrix:" not in customWorkflow
