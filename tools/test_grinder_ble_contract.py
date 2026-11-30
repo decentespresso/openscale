@@ -9,6 +9,7 @@ from test_usb_text_actions_contract import block_after
 ROOT = Path(__file__).resolve().parents[1]
 PROTOCOL_HEADER = ROOT / "include" / "grinder_protocol.h"
 RUNTIME_HEADER = ROOT / "include" / "grinder_runtime.h"
+REARM_HEADER = ROOT / "include" / "grinder_runtime_rearm.h"
 LOW_LATENCY_HEADER = ROOT / "include" / "grinder_runtime_low_latency.h"
 TRANSPORT_HEADER = ROOT / "include" / "grinder_ble_transport.h"
 ADAPTIVE_HEADER = ROOT / "include" / "grinder_adaptive_safety.h"
@@ -78,9 +79,10 @@ bool grinderSendOff() { offAt = ++order; return offSucceeds; }
 void grinderCloseClient() { closeAt = ++order; connected = false; }
 void grinderSetStatus(const char*) {}
 void grinderSetState(State state) { grinderRuntime.state = state; }
-void grinderSendSimpleCommand(const char*, Command command) {
+bool grinderSendSimpleCommand(const char*, Command command) {
   ++onCount;
   grinderRuntime.pendingCommand = command;
+  return true;
 }
 void grinderEnterError(const char *status) { @ERROR@ }
 void grinderTickArmed() { @ARMED@ }
@@ -121,8 +123,8 @@ def test_wrong_mac_runtime_contract():
 
 def test_adaptive_safety_source_contracts():
     adaptive = source(ADAPTIVE_HEADER)
-    runtime = source(RUNTIME_HEADER)
     runtime_adaptive = source(RUNTIME_ADAPTIVE_HEADER)
+    rearm = source(REARM_HEADER)
     assert "GRINDER_ADAPTIVE_MAX_AVERAGE_RATE_GPS 6.0f" in adaptive
     assert "GRINDER_ADAPTIVE_FINAL_DELAY_MS 1000" in adaptive
     assert "GRINDER_ADAPTIVE_FINAL_STABLE_MS 1500" in adaptive
@@ -138,10 +140,10 @@ def test_adaptive_safety_source_contracts():
     assert "grinderAdaptiveShotMarkOff" in adaptive
     assert "GRINDER_ADAPTIVE_SKIP_POST_OFF_DROP" in adaptive
     assert "GRINDER_ADAPTIVE_SKIP_REMOVED" in adaptive
-    assert "removed && !grinderRuntime.adaptiveShot.finalWeightLocked" in runtime
-    assert "grinderInvalidateAdaptiveShot(GRINDER_ADAPTIVE_SKIP_REMOVED)" in runtime
-    assert "grinderLearnAdaptiveSafetyIfReady();" in runtime
-    assert "grinderLearnAdaptiveSafety();" in runtime
+    assert "removed && !grinderRuntime.adaptiveShot.finalWeightLocked" in rearm
+    assert "grinderInvalidateAdaptiveShot(GRINDER_ADAPTIVE_SKIP_REMOVED)" in rearm
+    assert "grinderLearnAdaptiveSafetyIfReady();" in rearm
+    assert "grinderLearnAdaptiveSafety();" in rearm
     assert "grinderMarkSettingsDirty();" in runtime_adaptive
     assert "grinderSaveSettings();" not in runtime_adaptive
 
@@ -226,9 +228,9 @@ def test_pending_command_timeouts_source_contracts():
     runtime = source(RUNTIME_HEADER)
     armed_start = runtime.index("static inline void grinderTickArmed")
     stopping_start = runtime.index("static inline void grinderTickStopping")
-    removal_start = runtime.index("static inline bool grinderWeightIndicatesRemoval")
+    rearm_start = runtime.index('#include "grinder_runtime_rearm.h"')
     armed = runtime[armed_start:stopping_start]
-    stopping = runtime[stopping_start:removal_start]
+    stopping = runtime[stopping_start:rearm_start]
     assert "grinderRuntime.pendingCommand == GRINDER_COMMAND_ON" in armed
     assert 'grinderEnterError("on timeout")' in armed
     assert "now - grinderRuntime.stateEnteredAt > 2500" in stopping
@@ -241,7 +243,8 @@ def test_weight_and_loop_source_order():
     assert hds.index("f_grinder_fast_weight = tracking_compensated;") < hds.index("float stable_output = applyStableOutput(tracking_compensated, temperature_compensated);")
     assert "grinderRuntimeFreshWeightTick(f_grinder_fast_weight, grinderFastWeightSequence);" in hds
     assert "grinderRuntimeTick(f_displayedValue);" in hds
-    assert hds.index("pureScale();") < hds.index("updateOled();") < hds.rindex("grinderRuntimeTick(f_displayedValue);")
+    rearm_tick = "grinderRuntimeTick(f_displayedValue, grinderFastWeightSequence != priorWeightSequence);"
+    assert hds.index("pureScale();") < hds.index("updateOled();") < hds.index(rearm_tick)
     assert "grinderRuntimeNotifyTareRequested(userRequested);" in hds
     assert "grinderRuntimeNotifyTareComplete();" in hds
     assert 'tareScaleWhenAdcReady("button tare", true)' in hds

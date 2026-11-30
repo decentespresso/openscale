@@ -86,7 +86,8 @@ struct GrinderRuntime {
   uint32_t lastRxAt = 0;
   uint32_t lastCommandAt = 0;
   uint32_t offSentAt = 0;
-  uint32_t zeroStableSince = 0;
+  unsigned long zeroStableSince = 0;
+  unsigned long zeroTrackUpdatedAt = 0;
   uint32_t lastWeightAt = 0;
   uint32_t stateEnteredAt = 0;
   uint32_t lastRuntimeLogAt = 0;
@@ -346,13 +347,16 @@ static inline bool grinderWeightInPositiveDoseRange(float weight) {
 }
 
 static inline bool grinderZeroStable(float weight) {
-  const uint32_t now = millis();
+  const unsigned long now = millis();
   if (!grinderWeightInZeroRange(weight)) {
     grinderRuntime.zeroStableSince = 0;
     grinderRuntime.zeroTracking = false;
     return false;
   }
-  if (!grinderRuntime.zeroTracking || fabsf(weight - grinderRuntime.zeroTrackWeight) > 0.15f) {
+  const bool continuous = grinderRuntime.zeroTracking &&
+                          now - grinderRuntime.zeroTrackUpdatedAt <= DEFAULT_SIGNAL_TIMEOUT_MS;
+  grinderRuntime.zeroTrackUpdatedAt = now;
+  if (!continuous || fabsf(weight - grinderRuntime.zeroTrackWeight) > 0.15f) {
     grinderRuntime.zeroTracking = true;
     grinderRuntime.zeroTrackWeight = weight;
     grinderRuntime.zeroStableSince = now;
@@ -613,7 +617,9 @@ static inline void grinderTickArmed() {
   const uint32_t now = millis();
   if (grinderRuntime.pendingCommand == GRINDER_COMMAND_NONE) {
     Serial.println("[grinder] armed send ON");
-    grinderSendSimpleCommand("ON", GRINDER_COMMAND_ON);
+    if (!grinderSendSimpleCommand("ON", GRINDER_COMMAND_ON)) {
+      grinderEnterError("on send failed");
+    }
     return;
   }
   if (grinderRuntime.pendingCommand == GRINDER_COMMAND_ON &&
@@ -638,41 +644,7 @@ static inline void grinderTickStopping(float weight) {
   }
 }
 
-static inline bool grinderWeightIndicatesRemoval(float weight) {
-  const float negativeRemoval = grinderSettings.zeroMinGrams - grinderSettings.targetToleranceGrams;
-  if (weight <= negativeRemoval) {
-    return true;
-  }
-  if (!grinderWeightInZeroRange(weight)) {
-    return false;
-  }
-  const float observedDoseWeight = grinderRuntime.stopWeight > grinderRuntime.adaptiveShot.finalWeight ? grinderRuntime.stopWeight : grinderRuntime.adaptiveShot.finalWeight;
-  return observedDoseWeight > grinderSettings.zeroMaxGrams + grinderSettings.targetToleranceGrams &&
-         observedDoseWeight - weight >= GRINDER_ADAPTIVE_MIN_SPAN_GRAMS;
-}
-
-static inline void grinderTickAwaitRemoval(float weight) {
-  const bool removed = grinderWeightIndicatesRemoval(weight);
-  if (removed && !grinderRuntime.adaptiveShot.finalWeightLocked) {
-    grinderInvalidateAdaptiveShot(GRINDER_ADAPTIVE_SKIP_REMOVED);
-  } else {
-    grinderTrackAdaptiveShot(weight);
-  }
-  grinderLearnAdaptiveSafetyIfReady();
-  if (removed) {
-    grinderLearnAdaptiveSafety();
-    grinderRuntime.removalSeen = true;
-    grinderSetStatus("await zero");
-    grinderSetState(GRINDER_STATE_AWAIT_ZERO);
-  }
-}
-
-static inline void grinderTickAwaitZero(float weight) {
-  if (grinderRuntime.removalSeen && grinderZeroStable(weight)) {
-    grinderSetStatus("armed");
-    grinderSetState(GRINDER_STATE_ARMED);
-  }
-}
+#include "grinder_runtime_rearm.h"
 
 static inline void grinderRuntimeBegin() {
   grinderFormatScaleMac();
@@ -712,6 +684,7 @@ static inline void grinderPauseForMenu() {
     return;
   }
   grinderRuntime.menuPaused = true;
+  grinderRuntime.zeroTracking = false;
   if (!grinderBleConnected() ||
       (grinderRuntime.state != GRINDER_STATE_ARMED && grinderRuntime.state != GRINDER_STATE_GRINDING)) {
     return;
@@ -749,7 +722,7 @@ static inline void grinderTickWhileMenuOpen(float weight) {
   grinderSendPingIfDue();
 }
 
-static inline void grinderRuntimeTick(float weight) {
+static inline void grinderRuntimeTick(float weight, bool freshSample = false) {
   grinderBleTick();
   if (!grinderSettings.enabled) {
     if (grinderRuntime.state != GRINDER_STATE_DISABLED) {
@@ -797,8 +770,8 @@ static inline void grinderRuntimeTick(float weight) {
       grinderSendPingIfDue();
       break;
     case GRINDER_STATE_AWAIT_ZERO:
-      grinderTickAwaitZero(weight);
-      grinderSendPingIfDue();
+      if (freshSample) grinderTickAwaitZero(grinderRearmWeight());
+      if (grinderRuntime.state == GRINDER_STATE_AWAIT_ZERO) grinderSendPingIfDue();
       break;
     default:
       break;

@@ -43,7 +43,7 @@ Disconnect the grinder. Use a lamp so you can see whether the outlet is energize
 3. Put the empty dosing cup in its normal position and tare the scale.
 4. Wait for `Ready` and confirm that the plug relay switches on.
 5. Add weight gradually until the cutoff is reached and confirm that the plug switches off.
-6. Remove the weight and return the empty cup. After stable zero, the display should return to `Ready`.
+6. Remove the weight and return the empty cup. On `main`, verify the scale tares the settled cup before the plug switches on again and the display returns to `Ready`.
 
 On `main`, repeat with Windows Decaid connected to the physical scale over BLE and WiFi unavailable to both devices. Confirm Decaid reports weight during dosing and automatic plug reconnection, and remains connected while the scale scans for plugs. This test does not qualify a tablet with a real DE1 connected.
 
@@ -95,9 +95,9 @@ The earlier cutoff allows for grounds that continue falling after power is remov
 9. The scale sends fast OFF when cutoff is reached.
 10. Remove the filled cup.
 11. Put the empty cup back.
-12. The scale rearms after stable zero hold without requiring another tare.
+12. After the empty cup settles inside the zero range for the configured hold time, `main` automatically tares it before switching the plug back on. Tags through `v3.1.17` rearm without auto-tare.
 
-After a reconnect, the existing tare baseline remains valid. The relay stays off; remove and return the cup to resume without another tare. Automatic startup, charging-wake, and ADC-recovery tares do not arm the grinder.
+After a reconnect, the relay stays off. Remove and return the cup to resume without another manual tare. Automatic startup, charging-wake, and ADC-recovery tares do not arm the grinder.
 
 Once the relay is ON, a tare from Decaid or the scale resets the cutoff baseline while leaving the relay powered. Do not tare during a dose. If the cup or setup changes, turn the grinder off before taring again.
 

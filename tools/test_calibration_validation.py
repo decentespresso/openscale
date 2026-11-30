@@ -330,8 +330,10 @@ def main():
     assert_not_contains(HDS_SOURCE, 'tareScaleWhenAdcReady("boot tare")')
 
     fast_tare = method_body(HDS_SOURCE, "tareScaleWhenAdcReady")
-    assert "scale.tareNoDelay();" in fast_tare
-    if "tareFresh" in fast_tare:
+    dataset_tare = method_body(HDS_SOURCE, "tareScaleFromDataset")
+    assert "tareScaleFromDataset(userRequested);" in fast_tare
+    assert "scale.tareNoDelay();" in dataset_tare
+    if "tareFresh" in fast_tare or "tareFresh" in dataset_tare:
         raise AssertionError("runtime tare must stay fast")
 
     boot_start = method_body(HDS_SOURCE, "startBootFreshTare")
