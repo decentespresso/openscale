@@ -26,6 +26,26 @@ test("combined integrations use supported refs and reject invalid overrides", as
   }
 });
 
+test("SofronioDRS build identity matches supported combined selections", async () => {
+  const catalog = JSON.parse(await readFile(new URL("../../../docs/custom-build/service-catalog.json", import.meta.url), "utf8"));
+  const commit = "1".repeat(40);
+  const selected = {
+    firmware_ref: "v3.1.17", features: ["energy-menu"],
+    plugins: ["default-web-apps", "grind-by-weight", "hds-drs", "pressensor"],
+  };
+  const tagged = identityForSelection(catalog, commit, selected);
+  assert.deepEqual(tagged.plugins.map(plugin => plugin.id), selected.plugins);
+  assert.equal(tagged.platformio_environment, "esp32s3-energy-menu-custom");
+  const main = {...selected, firmware_ref: "main"};
+  assert.throws(() => identityForSelection(catalog, commit, main), /plugin_conflict/);
+  for (const excluded of ["grind-by-weight", "pressensor"]) {
+    const plugins = main.plugins.filter(plugin => plugin !== excluded);
+    const identity = identityForSelection(catalog, commit, {...main, plugins});
+    assert.deepEqual(identity.plugins.map(plugin => plugin.id), plugins);
+    assert.equal(identity.platformio_environment, "esp32s3-energy-menu-custom");
+  }
+});
+
 test("grinder needs WiFi on tagged sources only", async () => {
   const catalog = JSON.parse(await readFile(new URL("../../../docs/custom-build/service-catalog.json", import.meta.url), "utf8"));
   const selection = {firmware_ref: "main", features: [], plugins: ["grind-by-weight"]};

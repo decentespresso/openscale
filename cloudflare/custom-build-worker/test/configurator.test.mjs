@@ -112,6 +112,23 @@ test("grinder runs on BLE-only main and keeps WiFi on tagged releases", async ()
   assert.doesNotThrow(() => resolveSelection(shipped, {...paired, firmware_ref: "v3.1.17"}));
 });
 
+test("SofronioDRS coexists with the integrations supported by each firmware ref", async () => {
+  const shipped = JSON.parse(await readFile(
+    new URL("../../../docs/custom-build/catalog.json", import.meta.url), "utf8",
+  ));
+  const selected = {
+    firmware_ref: "v3.1.17", features: ["energy-menu"],
+    plugins: ["default-web-apps", "grind-by-weight", "hds-drs", "pressensor"],
+  };
+  assert.deepEqual(resolveSelection(shipped, selected).plugins, selected.plugins);
+  const main = {...selected, firmware_ref: "main"};
+  assert.throws(() => resolveSelection(shipped, main), /plugin_conflict/);
+  for (const excluded of ["grind-by-weight", "pressensor"]) {
+    const plugins = main.plugins.filter(plugin => plugin !== excluded);
+    assert.deepEqual(resolveSelection(shipped, {...main, plugins}).plugins, plugins);
+  }
+});
+
 
 test("main builds require confirmation and cancellation sends no request", async () => {
   const source = await readFile(new URL("../../../docs/custom-build/app.js", import.meta.url), "utf8");

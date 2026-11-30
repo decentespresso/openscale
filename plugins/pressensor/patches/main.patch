@@ -1429,8 +1429,7 @@ index 6c2390f..db7841a 100644
  #endif
        showMenu();
      } else if (GPIO_power_on_with == BATTERY_CHARGING && !b_calibration) {
-@@ -2546,7 +2552,16 @@ void loop() {
-         }
+@@ -2708,6 +2714,15 @@ void loop() {
          pureScale();
          tapDetectTick();
 +#if HDS_ENABLE_PRESSENSOR
@@ -1444,7 +1443,7 @@ index 6c2390f..db7841a 100644
          updateOled();
 +#endif
  #if HDS_ENABLE_GRINDER
-         grinderRuntimeTick(f_displayedValue);
+         grinderRuntimeTick(f_displayedValue, grinderFastWeightSequence != priorWeightSequence);
  #endif
 @@ -2899,6 +2914,123 @@ void drawGrinder() {
  }

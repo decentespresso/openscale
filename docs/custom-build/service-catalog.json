@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "custom_ota_signing_key_generation": 1,
-  "catalog_revision": "5f780e3c98bb4522abbf8574d7aa1954804937a5f350d7b38e101f428e77c4fc",
+  "catalog_revision": "7151469fbf8e12a2380e14495462ac4619aa9e84036da30bd1ddd9ac4b804ff4",
   "firmware_refs": [
     "v3.1.14",
     "v3.1.14-preview.3",
@@ -395,6 +395,52 @@
       "patches": {},
       "assets": []
     },
+    "hds-drs": {
+      "version": "0.1.0",
+      "firmware_refs": [
+        "main",
+        "v3.1.17"
+      ],
+      "requires": [
+        "webserver",
+        "websocket",
+        "littlefs"
+      ],
+      "depends_on": [],
+      "conflicts": [],
+      "conflicts_by_ref": {},
+      "conflicts_features": [],
+      "recommends": {
+        "features": [],
+        "plugins": []
+      },
+      "patches": {
+        "main": {
+          "sha256": "2f148bf0f6903995a3d510ee398a375a940c2bd79e915ffa684abd0a70cea008"
+        },
+        "v3.1.17": {
+          "sha256": "f7dbf74fd4c6ed4d68aee58709452117a9d4bbd3dfd1f34f1f98f56fa6fcb65d"
+        }
+      },
+      "assets": [
+        {
+          "target": "apps/hds-drs/app.js",
+          "sha256": "9936c404340486f097e24bec2c3fc589f8ba46c9192920d699d56039dd596628"
+        },
+        {
+          "target": "apps/hds-drs/index.html",
+          "sha256": "130b66de712eec3dd91545498df60e1f9b19f881d7e9583d04ead84bdd586256"
+        },
+        {
+          "target": "apps/hds-drs/style.css",
+          "sha256": "f95281e1974f3b82247f2e5fa773d948cfc281c785f7d7e3eb6904c957747502"
+        }
+      ],
+      "webapp": {
+        "name": "SofronioDRS",
+        "href": "/apps/hds-drs/index.html"
+      }
+    },
     "pressensor": {
       "version": "1.0.0",
       "firmware_refs": [
@@ -422,7 +468,7 @@
       },
       "patches": {
         "main": {
-          "sha256": "05db4404c96c79dc416ed9254215ce56ceb4effa02fdd65b59d78d0bca7e9439"
+          "sha256": "ee193e0f6c5f63a3ea1a25185da9dab31a7f1c6c5158a3a47855a793965fc578"
         },
         "v3.1.14": {
           "sha256": "4a98719ba31c44ee490d39912a752ce70fb6e270b89eedee1ef90d71d313b378"

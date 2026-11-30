@@ -1,5 +1,5 @@
 {
-  "catalog_revision": "5f780e3c98bb4522abbf8574d7aa1954804937a5f350d7b38e101f428e77c4fc",
+  "catalog_revision": "7151469fbf8e12a2380e14495462ac4619aa9e84036da30bd1ddd9ac4b804ff4",
   "custom_ota_signing_key_generation": 1,
   "firmware_refs": [
     "v3.1.17",
@@ -282,6 +282,39 @@
       "asset_targets": [],
       "presentation": {
         "handbook": "plugin-media/grind-by-weight/0c5c792020d66cbcc7d5ec859051173cf805155bbb09937da4a36bf53940955a.md"
+      }
+    },
+    {
+      "id": "hds-drs",
+      "name": "SofronioDRS",
+      "description": "Adds pour-over and espresso extraction modes with a dedicated scale screen and web app.",
+      "tooltip": "Compile-time extraction modes with timers, flow, dose, and brew ratio on the OLED and at /apps/hds-drs/. Uses the existing webserver, websocket, and LittleFS features; it does not start a second web server.",
+      "version": "0.1.0",
+      "firmware_refs": [
+        "main",
+        "v3.1.17"
+      ],
+      "requires": [
+        "webserver",
+        "websocket",
+        "littlefs"
+      ],
+      "depends_on": [],
+      "conflicts": [],
+      "conflicts_features": [],
+      "conflicts_by_ref": {},
+      "recommends": {
+        "features": [],
+        "plugins": []
+      },
+      "asset_targets": [
+        "apps/hds-drs/app.js",
+        "apps/hds-drs/index.html",
+        "apps/hds-drs/style.css"
+      ],
+      "webapp": {
+        "name": "SofronioDRS",
+        "href": "/apps/hds-drs/index.html"
       }
     },
     {

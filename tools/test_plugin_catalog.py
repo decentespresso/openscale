@@ -411,6 +411,15 @@ def main():
                 writeConfig(root, [], ["grind-by-weight", "pressensor"], ref)
             )
             assert {plugin["id"] for plugin in combined["plugins"]} == {"grind-by-weight", "pressensor"}
+        for ref, integrations in (("main", ["grind-by-weight"]), ("main", ["pressensor"]),
+                                  ("v3.1.17", ["grind-by-weight", "pressensor"])):
+            plugins = [*integrations, "hds-drs", "default-web-apps"]
+            combined = customBuild.resolveConfiguration(writeConfig(root, ["energy-menu"], plugins, ref))
+            assert {plugin["id"] for plugin in combined["plugins"]} == set(plugins)
+            assert {"energy-menu", "littlefs", "webserver", "websocket"}.issubset(combined["features"])
+            assert ("grinder" in combined["features"]) == ("grind-by-weight" in plugins)
+            assert {pluginId for pluginId, _ in combined["patches"]} == set(plugins) & {"pressensor", "hds-drs"}
+            assert customBuild.platformioEnvironment(combined) == "esp32s3-energy-menu-custom"
         for ref in ("v3.1.15", "v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4"):
             assertRejected(lambda ref=ref: customBuild.resolveConfiguration(
                 writeConfig(root, [], ["grind-by-weight", "pressensor"], ref)
