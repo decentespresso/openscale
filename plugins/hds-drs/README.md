@@ -9,8 +9,8 @@ WiFi off.
 DRS starts off on a fresh install. In Settings, open **SofronioDRS** and
 select the **DRS** row to turn it on. Select the same row again to turn it off.
 
-DRS, Pressensor, and Grind by Weight can share a custom build. Settings save
-one active integration across restarts; choosing one turns the others off.
+Settings save one active integration across restarts; choosing one turns the
+others off.
 If the grinder has not confirmed a safe stop, Settings block the change and
 show **Confirm Stop**. Confirm the grinder has stopped before retrying.
 
@@ -57,8 +57,10 @@ and `1` for espresso; timer values are in seconds.
 ## Compatibility
 
 - Requires `webserver`, `websocket`, and `littlefs`.
-- Supports firmware refs `main` and `v3.1.17`. It can share a build with
-  `pressensor`, `grind-by-weight`, `energy-menu`, and `default-web-apps`.
+- Supports firmware refs `main` and `v3.1.17`, with `energy-menu` and
+  `default-web-apps` optional on both.
+- On `main`, a build can include DRS with either `pressensor` or
+  `grind-by-weight`, but not both. On `v3.1.17`, a build can include all three.
 - Uses existing WiFi setup and standard Decent BLE and USB interfaces.
   DRS-specific BLE commands are not implemented.
 - Stores container settings, dose defaults, and locally selected brew mode

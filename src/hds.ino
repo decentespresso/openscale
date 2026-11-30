@@ -37,6 +37,8 @@ void waitForEnergyMainLoopWork();
 #include "wifi_ota.h"
 #endif
 #if HDS_ENABLE_GRINDER
+static float grinderStartWeight();
+static bool grinderAutoTareScale();
 #include "grinder_runtime.h"
 #endif
 #if HDS_ENABLE_PRESSENSOR
@@ -1365,9 +1367,6 @@ void setup() {
   b_wifiOnBoot = storageGetBool(KEY_WIFI_BOOT, false);
 #endif
 #if HDS_ENABLE_GRINDER
-  if (grinderSettings.enabled && !b_wifiOnBoot) {
-    b_wifiOnBoot = true;
-  }
   if (grinderSettings.enabled) grinderRuntimeBegin();
 #endif
   refreshMenuRows();
@@ -1685,6 +1684,26 @@ float applyStableOutput(float current_value, float driftCorrectedWeight) {
   return f_previous_stable_value;
 }
 
+static bool completeScaleTare() {
+  if (b_bootFreshTarePending || !scale.getTareStatus()) {
+    return false;
+  }
+  t_tareStatus = millis();
+  b_weight_quick_zero = false;
+  resetTracking();
+  resetStableOutput();
+  resetDriftCompensation();
+  f_displayedValue = 0.0;
+#if HDS_ENABLE_GRINDER
+  f_grinder_fast_weight = 0.0f;
+  grinderRuntimeNotifyTareComplete();
+#endif
+  if (b_weight_in_serial) {
+    Serial.println("TARE: Temperature drift compensation reset");
+  }
+  return true;
+}
+
 void pureScale() {
   static bool b_newDataReady = 0;
 #if HDS_ENABLE_ENERGY_MENU
@@ -1812,21 +1831,7 @@ void pureScale() {
     b_newDataReady = false;
   }
 
-  if (!b_bootFreshTarePending && scale.getTareStatus()) {
-    t_tareStatus = millis();
-    b_weight_quick_zero = false;
-    resetTracking();
-    resetStableOutput();
-    resetDriftCompensation();
-    f_displayedValue = 0.0;
-#if HDS_ENABLE_GRINDER
-    f_grinder_fast_weight = 0.0f;
-    grinderRuntimeNotifyTareComplete();
-#endif
-    if (b_weight_in_serial) {
-      Serial.println("TARE: Temperature drift compensation reset");
-    }
-  }
+  completeScaleTare();
   if (b_weight_quick_zero && millis() - t_quickZeroStart > QUICK_ZERO_HOLD_TIMEOUT) {
     Serial.println("Quick zero timeout. Releasing display zero hold.");
     b_weight_quick_zero = false;
@@ -2029,6 +2034,38 @@ bool processBootFreshTare() {
   return false;
 }
 
+static void tareScaleFromDataset(bool userRequested) {
+#if HDS_ENABLE_GRINDER
+  grinderRuntimeNotifyTareRequested(userRequested);
+#endif
+  scale.tareNoDelay();
+}
+
+#if HDS_ENABLE_GRINDER
+static float grinderStartWeight() {
+  if (b_bootTare || b_bootFreshTarePending || b_weight_quick_zero ||
+      b_tareByButton || hasRemoteTareRequest()) {
+    return NAN;
+  }
+  const ADS1232DebugInfo info = scale.getDebugInfo();
+  if (info.signalTimeout || info.dataOutOfRange || info.samplesInUse <= 0 ||
+      info.validSamples < info.samplesInUse ||
+      millis() - info.lastConversionTimestamp > DEFAULT_SIGNAL_TIMEOUT_MS) {
+    return NAN;
+  }
+  return f_current_raw_value - f_driftCompensation;
+}
+
+static bool grinderAutoTareScale() {
+  tareScaleFromDataset(false);
+  if (!completeScaleTare()) {
+    grinderEnterError("tare failed");
+    return false;
+  }
+  return true;
+}
+#endif
+
 bool tareScaleWhenAdcReady(const char *context, bool userRequested) {
   if (userRequested) recordEnergyActivity();
   const ADS1232DebugInfo info = scale.getDebugInfo();
@@ -2039,10 +2076,7 @@ bool tareScaleWhenAdcReady(const char *context, bool userRequested) {
       return false;
     }
   }
-#if HDS_ENABLE_GRINDER
-  grinderRuntimeNotifyTareRequested(userRequested);
-#endif
-  scale.tareNoDelay();
+  tareScaleFromDataset(userRequested);
   return true;
 }
 
@@ -2410,6 +2444,10 @@ void loop() {
     serviceFuelGauge();
     if (!otaRuntimeIsPaused()) {
       if (!otaTransportsStopped) {
+#if HDS_ENABLE_GRINDER
+        grinderCancelPlugSelection();
+        grinderPrepareForShutdown();
+#endif
         otaBleClientDisconnected =
             blePauseForOta() || otaBleClientDisconnected;
         otaTransportsStopped = true;
@@ -2445,6 +2483,9 @@ void loop() {
     fuelGaugeResume();
     bleResumeAfterOta(
         otaBleClientDisconnected && !bleHasLiveClient());
+#if HDS_ENABLE_GRINDER
+    if (!b_menu) grinderResumeAfterCancelledShutdown();
+#endif
     otaBleClientDisconnected = false;
     otaTransportsStopped = false;
     invalidateMenuFrame();
@@ -2661,15 +2702,19 @@ void loop() {
             Serial.println("Tare by remote command failed");
           }
         }
+#if HDS_ENABLE_GRINDER
+        const uint32_t priorWeightSequence = grinderFastWeightSequence;
+#endif
         pureScale();
         tapDetectTick();
         updateOled();
 #if HDS_ENABLE_GRINDER
-        grinderRuntimeTick(f_displayedValue);
+        grinderRuntimeTick(f_displayedValue, grinderFastWeightSequence != priorWeightSequence);
 #endif
       }
     }
   }
+  processBleDisconnectWork();
 #if HDS_ENABLE_ENERGY_MENU
   waitForEnergyMainLoopWork();
 #endif

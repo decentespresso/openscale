@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "custom_ota_signing_key_generation": 1,
-  "catalog_revision": "274d87ddc1ce58f9d3bc10c533da8254c5f189b085e498c87be36969f73f75af",
+  "catalog_revision": "7151469fbf8e12a2380e14495462ac4619aa9e84036da30bd1ddd9ac4b804ff4",
   "firmware_refs": [
     "v3.1.14",
     "v3.1.14-preview.3",
@@ -163,10 +163,6 @@
       ]
     },
     "grinder": {
-      "requires": [
-        "wifi",
-        "mdns"
-      ],
       "firmware_refs": [
         "v3.1.14",
         "v3.1.14-preview.3",
@@ -175,7 +171,34 @@
         "v3.1.15",
         "v3.1.16",
         "v3.1.17"
-      ]
+      ],
+      "requires_by_ref": {
+        "v3.1.14": [
+          "wifi",
+          "mdns"
+        ],
+        "v3.1.14-preview.3": [
+          "wifi",
+          "mdns"
+        ],
+        "v3.1.14-preview.4": [
+          "wifi",
+          "mdns"
+        ],
+        "main": [],
+        "v3.1.15": [
+          "wifi",
+          "mdns"
+        ],
+        "v3.1.16": [
+          "wifi",
+          "mdns"
+        ],
+        "v3.1.17": [
+          "wifi",
+          "mdns"
+        ]
+      }
     },
     "energy-menu": {
       "requires": [],
@@ -357,7 +380,6 @@
         "pressensor"
       ],
       "conflicts_by_ref": {
-        "main": [],
         "v3.1.16": [],
         "v3.1.17": []
       },
@@ -394,7 +416,7 @@
       },
       "patches": {
         "main": {
-          "sha256": "f7dbf74fd4c6ed4d68aee58709452117a9d4bbd3dfd1f34f1f98f56fa6fcb65d"
+          "sha256": "2f148bf0f6903995a3d510ee398a375a940c2bd79e915ffa684abd0a70cea008"
         },
         "v3.1.17": {
           "sha256": "f7dbf74fd4c6ed4d68aee58709452117a9d4bbd3dfd1f34f1f98f56fa6fcb65d"
@@ -436,7 +458,6 @@
         "grind-by-weight"
       ],
       "conflicts_by_ref": {
-        "main": [],
         "v3.1.16": [],
         "v3.1.17": []
       },
@@ -447,7 +468,7 @@
       },
       "patches": {
         "main": {
-          "sha256": "a820251bc97b93cfacf58c42b3ea6c3a9699b5a8cf545cd5493e72908460c16c"
+          "sha256": "ee193e0f6c5f63a3ea1a25185da9dab31a7f1c6c5158a3a47855a793965fc578"
         },
         "v3.1.14": {
           "sha256": "4a98719ba31c44ee490d39912a752ce70fb6e270b89eedee1ef90d71d313b378"
