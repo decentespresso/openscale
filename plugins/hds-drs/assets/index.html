@@ -13,7 +13,7 @@
       <h1>SofronioDRS</h1>
       <div class="header-controls">
         <span id="connection" class="connection">offline</span>
-        <label class="theme-picker">
+        <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Dark theme" aria-pressed="true">
           <svg aria-hidden="true" viewBox="0 0 68 32">
             <rect class="theme-track" x="1" y="1" width="66" height="30" rx="15"/>
             <g class="theme-stars">
@@ -30,12 +30,7 @@
               <path class="theme-moon" d="M20.8 19.8A7 7 0 0 1 12.2 11a6.3 6.3 0 1 0 8.6 8.8Z"/>
             </g>
           </svg>
-          <select id="theme-preference" aria-label="Theme" title="Theme">
-            <option value="system">System</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
-        </label>
+        </button>
       </div>
     </header>
 

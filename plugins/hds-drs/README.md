@@ -48,9 +48,10 @@ still in place. Once the empty platform settles and zeros, place the next
 empty cup and let DRS auto-tare it.
 
 Open `/apps/hds-drs/` before brewing to record net weight and flow in the
-browser. The sun/moon control offers **System**, **Light**, and **Dark**.
-System follows your device by default. DRS works without the default web
-apps and shares their theme preference when they are served at the same address.
+browser. The sun/moon button switches directly between light and dark, like
+the stock dashboard. Until a choice is saved, DRS follows your device. DRS
+works without the default web apps and shares their theme preference when
+they are served at the same address.
 
 Both plots start at the same zero as the OLED timer. With **1st drop**
 selected, the plots stay empty while waiting and mark the first drop at zero.
@@ -122,7 +123,7 @@ The firmware does not change the WebSocket rate to record a trace.
 
 On the main firmware base, PlatformIO reports 23,212 additional bytes of
 program flash and 624 additional bytes of static RAM for the DRS build.
-The dashboard uses 47,406 bytes of staged LittleFS assets, including both
+The dashboard uses 47,989 bytes of staged LittleFS assets, including both
 the originals and their gzip copies.
 
 Run `node plugins/hds-drs/test_web.cjs` for dashboard status and control checks

@@ -8,6 +8,7 @@ const html = readAsset('index.html');
 assert.ok(html.indexOf('./recording.js') > 0 && html.indexOf('./recording.js') < html.indexOf('./app.js'));
 assert.ok(html.indexOf('./theme.js') > 0 && html.indexOf('./theme.js') < html.indexOf('./style.css'));
 assert.doesNotMatch(html, /(?:src|href)="[^"]*\/shared\//);
+assert.match(html, /<button type="button" id="theme-toggle"/);
 const elements = Object.fromEntries(Array.from(html.matchAll(/id="([^"]+)"/g),
   ([, id]) => [id, {
     classList: { toggle() {} },
@@ -331,10 +332,13 @@ const saveTheme = preference => JSON.stringify({ version: 1, preference });
 function mountTheme(saved = new Map(), storageBlocked = false) {
   const root = { dataset: {} };
   const media = Object.assign(new EventTarget(), { matches: false });
-  const picker = new EventTarget();
+  const attributes = new Map();
+  const toggle = Object.assign(new EventTarget(), {
+    setAttribute(name, value) { attributes.set(name, value); },
+  });
   const doc = Object.assign(new EventTarget(), {
     documentElement: root,
-    getElementById(id) { assert.equal(id, 'theme-preference'); return picker; },
+    getElementById(id) { assert.equal(id, 'theme-toggle'); return toggle; },
   });
   const win = new EventTarget();
   runInNewContext(readAsset('theme.js'), {
@@ -346,30 +350,36 @@ function mountTheme(saved = new Map(), storageBlocked = false) {
       setItem(key, value) { if (storageBlocked) throw Error(); saved.set(key, value); },
     },
   });
-  return { root, media, picker, doc, win, saved };
+  return { root, media, toggle, attributes, doc, win, saved };
 }
 
 const theme = mountTheme();
 assert.deepEqual(theme.root.dataset, { themePreference: 'system', theme: 'light' });
 theme.doc.dispatchEvent(new Event('DOMContentLoaded'));
-assert.equal(theme.picker.value, 'system');
+assert.equal(theme.attributes.get('aria-pressed'), 'false');
+assert.equal(theme.toggle.title, 'System theme; switch to dark theme');
 theme.media.matches = true;
 theme.media.dispatchEvent(new Event('change'));
 assert.equal(theme.root.dataset.theme, 'dark');
-theme.picker.value = 'light';
-theme.picker.dispatchEvent(new Event('change'));
+assert.equal(theme.attributes.get('aria-pressed'), 'true');
+theme.toggle.dispatchEvent(new Event('click'));
 assert.equal(theme.saved.get(themeKey), saveTheme('light'));
+assert.equal(theme.root.dataset.theme, 'light');
 assert.equal(mountTheme(theme.saved).root.dataset.themePreference, 'light');
-theme.saved.set(themeKey, saveTheme('system'));
+theme.toggle.dispatchEvent(new Event('click'));
+assert.equal(theme.saved.get(themeKey), saveTheme('dark'));
+theme.media.matches = false;
+theme.media.dispatchEvent(new Event('change'));
+assert.deepEqual(theme.root.dataset, { themePreference: 'dark', theme: 'dark' });
+theme.saved.delete(themeKey);
 theme.win.dispatchEvent(Object.assign(new Event('storage'), { key: themeKey }));
-assert.equal(theme.picker.value, 'system');
-assert.deepEqual(theme.root.dataset, { themePreference: 'system', theme: 'dark' });
+assert.equal(theme.attributes.get('aria-pressed'), 'false');
+assert.deepEqual(theme.root.dataset, { themePreference: 'system', theme: 'light' });
 const legacy = mountTheme(new Map([[themeKey, '{'], ['hds-custom-build-theme-v1', saveTheme('dark')]]));
 assert.equal(legacy.root.dataset.theme, 'dark');
 const blocked = mountTheme(new Map(), true);
 blocked.doc.dispatchEvent(new Event('DOMContentLoaded'));
-blocked.picker.value = 'dark';
-blocked.picker.dispatchEvent(new Event('change'));
+blocked.toggle.dispatchEvent(new Event('click'));
 assert.equal(blocked.root.dataset.theme, 'dark');
 assert.equal(blocked.saved.size, 0);
 process.stdout.write('SofronioDRS web checks passed\n');

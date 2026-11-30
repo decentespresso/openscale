@@ -3,7 +3,7 @@
   const choices = ['system', 'light', 'dark'];
   const system = matchMedia('(prefers-color-scheme: dark)');
   const root = document.documentElement;
-  let picker;
+  let toggle;
 
   function read(key) {
     try {
@@ -16,17 +16,21 @@
   let preference = read(storageKey) ?? read('hds-custom-build-theme-v1') ?? 'system';
 
   function render() {
+    const dark = preference === 'dark' || (preference === 'system' && system.matches);
     root.dataset.themePreference = preference;
-    root.dataset.theme = preference === 'system' ? (system.matches ? 'dark' : 'light') : preference;
-    if (picker) picker.value = preference;
+    root.dataset.theme = dark ? 'dark' : 'light';
+    if (toggle) {
+      const current = preference === 'system' ? 'System' : dark ? 'Dark' : 'Light';
+      toggle.setAttribute('aria-pressed', String(dark));
+      toggle.title = `${current} theme; switch to ${dark ? 'light' : 'dark'} theme`;
+    }
   }
 
   render();
   document.addEventListener('DOMContentLoaded', () => {
-    picker = document.getElementById('theme-preference');
-    picker.addEventListener('change', () => {
-      if (!choices.includes(picker.value)) return;
-      preference = picker.value;
+    toggle = document.getElementById('theme-toggle');
+    toggle.addEventListener('click', () => {
+      preference = root.dataset.theme === 'dark' ? 'light' : 'dark';
       try {
         localStorage.setItem(storageKey, JSON.stringify({ version: 1, preference }));
       } catch {}

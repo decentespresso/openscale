@@ -93,43 +93,48 @@ body {
   gap: 8px;
 }
 
-.theme-picker {
-  position: relative;
+.theme-toggle {
+  flex: 0 0 68px;
   width: 68px;
   height: 32px;
+  padding: 0;
+  border: 0;
   border-radius: 16px;
-}
-
-.theme-picker svg { display: block; width: 100%; height: 100%; }
-.theme-picker select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
+  background: transparent;
   cursor: pointer;
 }
 
-.theme-picker:focus-within { outline: 2px solid var(--ok); outline-offset: 2px; }
-.theme-track { fill: var(--toggle-sky); stroke: var(--toggle-line); stroke-width: 1.5px; }
-.theme-picker:hover .theme-track { stroke: var(--ok); }
+.theme-toggle svg { display: block; width: 100%; height: 100%; transition: transform .12s ease; }
+.theme-toggle:active svg { transform: scale(.97); }
+.theme-toggle:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+.theme-track { fill: var(--toggle-sky); stroke: var(--toggle-line); stroke-width: 1.5px; transition: stroke .16s ease; }
+.theme-toggle:hover .theme-track { stroke: var(--ok); }
 .theme-stars, .theme-moon { fill: var(--toggle-moon); opacity: 0; }
 .theme-stars { stroke: var(--toggle-moon); }
 .theme-cloud, .theme-thumb { fill: var(--toggle-scene); }
 .theme-sun { fill: var(--toggle-sun); stroke: var(--toggle-sun); stroke-width: 1.5px; }
-.theme-knob { transition: transform .24s ease; }
+.theme-stars, .theme-moon, .theme-cloud, .theme-sun { transition: opacity .2s ease; }
+.theme-cloud { opacity: .82; }
+.theme-knob { transition: transform .24s cubic-bezier(.22, 1, .36, 1); }
 [data-theme="dark"] .theme-knob { transform: translateX(36px); }
 [data-theme="dark"] :is(.theme-stars, .theme-moon) { opacity: 1; }
 [data-theme="dark"] :is(.theme-cloud, .theme-sun) { opacity: 0; }
 
 @media (prefers-reduced-motion: reduce) {
-  .theme-knob { transition: none; }
+  .theme-toggle svg, .theme-toggle svg * { transition: none; }
 }
 
 @media (forced-colors: active) {
-  .theme-picker { width: 84px; }
-  .theme-picker svg { visibility: hidden; }
-  .theme-picker select { opacity: 1; }
+  .theme-toggle svg {
+    forced-color-adjust: none;
+    --toggle-sky: Canvas;
+    --toggle-line: CanvasText;
+    --toggle-scene: CanvasText;
+    --toggle-sun: Canvas;
+    --toggle-moon: Canvas;
+    --ok: Highlight;
+  }
+  .theme-stars { fill: CanvasText; stroke: CanvasText; }
 }
 
 .connection {
