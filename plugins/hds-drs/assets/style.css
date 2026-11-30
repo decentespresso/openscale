@@ -15,8 +15,8 @@
   --primary-fill: var(--accent);
   --primary-text: #1a1409;
   --panel-shadow: 0 18px 50px rgba(0, 0, 0, .45);
-  --toggle-sky: #1d2d29;
-  --toggle-line: #3a4640;
+  --toggle-sky: var(--panel-soft);
+  --toggle-line: var(--chart-grid);
   --toggle-scene: #eef2ef;
   --toggle-sun: #dfaa59;
   --toggle-moon: #9ccbea;
