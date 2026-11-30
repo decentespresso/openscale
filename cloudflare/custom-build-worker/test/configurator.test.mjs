@@ -108,8 +108,12 @@ test("grinder runs on BLE-only main and keeps WiFi on tagged releases", async ()
   assert.deepEqual(resolveSelection(shipped, {...selection, firmware_ref: "v3.1.17"}).features,
     ["grinder", "mdns", "webserver", "wifi"]);
   const paired = {...selection, plugins: [...selection.plugins, "pressensor"]};
-  assert.throws(() => resolveSelection(shipped, paired), /plugin_conflict/);
+  assert.deepEqual(resolveSelection(shipped, paired).plugins, paired.plugins);
+  assert.deepEqual(resolveSelection(shipped, paired).features, ["grinder"]);
+  assert.equal(optionReason(shipped, selection, "plugin", "pressensor"), "");
+  assert.equal(optionReason(shipped, {...selection, plugins: ["pressensor"]}, "plugin", "grind-by-weight"), "");
   assert.doesNotThrow(() => resolveSelection(shipped, {...paired, firmware_ref: "v3.1.17"}));
+  assert.throws(() => resolveSelection(shipped, {...paired, firmware_ref: "v3.1.15"}), /plugin_conflict/);
 });
 
 test("SofronioDRS coexists with the integrations supported by each firmware ref", async () => {
@@ -121,12 +125,7 @@ test("SofronioDRS coexists with the integrations supported by each firmware ref"
     plugins: ["default-web-apps", "grind-by-weight", "hds-drs", "pressensor"],
   };
   assert.deepEqual(resolveSelection(shipped, selected).plugins, selected.plugins);
-  const main = {...selected, firmware_ref: "main"};
-  assert.throws(() => resolveSelection(shipped, main), /plugin_conflict/);
-  for (const excluded of ["grind-by-weight", "pressensor"]) {
-    const plugins = main.plugins.filter(plugin => plugin !== excluded);
-    assert.deepEqual(resolveSelection(shipped, {...main, plugins}).plugins, plugins);
-  }
+  assert.deepEqual(resolveSelection(shipped, {...selected, firmware_ref: "main"}).plugins, selected.plugins);
 });
 
 

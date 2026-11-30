@@ -403,22 +403,18 @@ def main():
         generatedHeader = (root / "generated_features.h").read_text(encoding="ascii")
         for macro, enabled in (("GRINDER", 1), ("WIFI", 0), ("MDNS", 0)):
             assert f"#define HDS_FEATURE_{macro} {enabled}" in generatedHeader
-        assertRejected(lambda: customBuild.resolveConfiguration(
-            writeConfig(root, [], ["grind-by-weight", "pressensor"], "main")
-        ))
-        for ref in ("v3.1.16", "v3.1.17"):
-            combined = customBuild.resolveConfiguration(
-                writeConfig(root, [], ["grind-by-weight", "pressensor"], ref)
-            )
-            assert {plugin["id"] for plugin in combined["plugins"]} == {"grind-by-weight", "pressensor"}
-        for ref, integrations in (("main", ["grind-by-weight"]), ("main", ["pressensor"]),
-                                  ("v3.1.17", ["grind-by-weight", "pressensor"])):
+        integrations = ["grind-by-weight", "pressensor"]
+        for ref in ("main", "v3.1.16", "v3.1.17"):
+            combined = customBuild.resolveConfiguration(writeConfig(root, [], integrations, ref))
+            assert [plugin["id"] for plugin in combined["plugins"]] == integrations
+            expected = ["grinder"] if ref == "main" else ["grinder", "mdns", "webserver", "wifi"]
+            assert combined["features"] == expected
+        for ref in ("main", "v3.1.17"):
             plugins = [*integrations, "hds-drs", "default-web-apps"]
             combined = customBuild.resolveConfiguration(writeConfig(root, ["energy-menu"], plugins, ref))
             assert {plugin["id"] for plugin in combined["plugins"]} == set(plugins)
-            assert {"energy-menu", "littlefs", "webserver", "websocket"}.issubset(combined["features"])
-            assert ("grinder" in combined["features"]) == ("grind-by-weight" in plugins)
-            assert {pluginId for pluginId, _ in combined["patches"]} == set(plugins) & {"pressensor", "hds-drs"}
+            assert {"energy-menu", "grinder", "littlefs", "webserver", "websocket"}.issubset(combined["features"])
+            assert {pluginId for pluginId, _ in combined["patches"]} == {"pressensor", "hds-drs"}
             assert customBuild.platformioEnvironment(combined) == "esp32s3-energy-menu-custom"
         for ref in ("v3.1.15", "v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4"):
             assertRejected(lambda ref=ref: customBuild.resolveConfiguration(

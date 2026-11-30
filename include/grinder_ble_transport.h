@@ -331,8 +331,22 @@ static void grinderBleSchedule() {
   ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &event);
 }
 
+#if HDS_ENABLE_PRESSENSOR
+static bool pressensorBleIdle();
+
+static bool grinderBleIdle() {
+  portENTER_CRITICAL(&grinderBleMux);
+  const bool idle = grinderBleTransport.phase == GrinderBlePhase::Idle;
+  portEXIT_CRITICAL(&grinderBleMux);
+  return idle;
+}
+#endif
+
 static bool grinderBleStartScan(const char *selectedMac) {
   if (!grinderBleAvailable() || (selectedMac != nullptr && strnlen(selectedMac, 18) != 17)) return false;
+#if HDS_ENABLE_PRESSENSOR
+  if (!pressensorBleIdle()) return false;
+#endif
   auto &link = grinderBleTransport;
   portENTER_CRITICAL(&grinderBleMux);
   const bool idle = link.phase == GrinderBlePhase::Idle;

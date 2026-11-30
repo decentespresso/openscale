@@ -13,10 +13,13 @@ const origin = "https://decentespresso.github.io";
 test("combined integrations use supported refs and reject invalid overrides", async () => {
   const catalog = JSON.parse(await readFile(new URL("../../../docs/custom-build/service-catalog.json", import.meta.url), "utf8"));
   const selection = {firmware_ref: "main", features: [], plugins: ["pressensor", "grind-by-weight"]};
+  const identity = identityForSelection(catalog, "1".repeat(40), selection);
+  assert.deepEqual(identity.plugins.map(plugin => plugin.id), ["grind-by-weight", "pressensor"]);
+  assert.deepEqual(identity.features, ["grinder"]);
   for (const ref of ["v3.1.16", "v3.1.17"]) {
     assert.doesNotThrow(() => identityForSelection(catalog, "1".repeat(40), {...selection, firmware_ref: ref}));
   }
-  for (const ref of ["main", "v3.1.15", "v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4"]) {
+  for (const ref of ["v3.1.15", "v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4"]) {
     assert.throws(() => identityForSelection(catalog, "1".repeat(40), {...selection, firmware_ref: ref}), /plugin_conflict/);
   }
   for (const conflicts of [null, [], {unknown: []}, {main: "bad"}, {main: ["pressensor"]},
@@ -33,15 +36,9 @@ test("SofronioDRS build identity matches supported combined selections", async (
     firmware_ref: "v3.1.17", features: ["energy-menu"],
     plugins: ["default-web-apps", "grind-by-weight", "hds-drs", "pressensor"],
   };
-  const tagged = identityForSelection(catalog, commit, selected);
-  assert.deepEqual(tagged.plugins.map(plugin => plugin.id), selected.plugins);
-  assert.equal(tagged.platformio_environment, "esp32s3-energy-menu-custom");
-  const main = {...selected, firmware_ref: "main"};
-  assert.throws(() => identityForSelection(catalog, commit, main), /plugin_conflict/);
-  for (const excluded of ["grind-by-weight", "pressensor"]) {
-    const plugins = main.plugins.filter(plugin => plugin !== excluded);
-    const identity = identityForSelection(catalog, commit, {...main, plugins});
-    assert.deepEqual(identity.plugins.map(plugin => plugin.id), plugins);
+  for (const ref of ["main", "v3.1.17"]) {
+    const identity = identityForSelection(catalog, commit, {...selected, firmware_ref: ref});
+    assert.deepEqual(identity.plugins.map(plugin => plugin.id), selected.plugins);
     assert.equal(identity.platformio_environment, "esp32s3-energy-menu-custom");
   }
 });

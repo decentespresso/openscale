@@ -72,8 +72,8 @@ def main():
     assert "if: (matrix.plugin == 'pressensor' || matrix.plugin == 'hds-drs') && (matrix.firmware_ref == 'main' || matrix.firmware_ref == 'v3.1.17')" in verifyPlugins
     selectionScript = verifyPlugins.split("python - <<'PY'\n", 1)[1].split("\n          PY", 1)[0]
     combinations = (
-        ("pressensor", "main", [], ["pressensor", "hds-drs", "default-web-apps"]),
-        ("hds-drs", "main", ["energy-menu"], ["grind-by-weight", "hds-drs", "default-web-apps"]),
+        ("pressensor", "main", [], ["pressensor", "grind-by-weight", "hds-drs", "default-web-apps"]),
+        ("hds-drs", "main", ["energy-menu"], ["pressensor", "grind-by-weight", "hds-drs", "default-web-apps"]),
         ("pressensor", "v3.1.17", [], ["pressensor", "grind-by-weight"]),
         ("hds-drs", "v3.1.17", ["energy-menu"],
          ["pressensor", "grind-by-weight", "hds-drs", "default-web-apps"]),

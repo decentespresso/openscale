@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "custom_ota_signing_key_generation": 1,
-  "catalog_revision": "7151469fbf8e12a2380e14495462ac4619aa9e84036da30bd1ddd9ac4b804ff4",
+  "catalog_revision": "aab9c72771c39fcc5b1e58f3e421ac523c7a4f2bee35c3e71cd1fa1adb3821b8",
   "firmware_refs": [
     "v3.1.14",
     "v3.1.14-preview.3",
@@ -380,6 +380,7 @@
         "pressensor"
       ],
       "conflicts_by_ref": {
+        "main": [],
         "v3.1.16": [],
         "v3.1.17": []
       },
@@ -458,6 +459,7 @@
         "grind-by-weight"
       ],
       "conflicts_by_ref": {
+        "main": [],
         "v3.1.16": [],
         "v3.1.17": []
       },
@@ -468,7 +470,7 @@
       },
       "patches": {
         "main": {
-          "sha256": "ee193e0f6c5f63a3ea1a25185da9dab31a7f1c6c5158a3a47855a793965fc578"
+          "sha256": "57bb4f022c256dea8d11d7ca9db1812fa46b1c7038233da37704916b7bd3a203"
         },
         "v3.1.14": {
           "sha256": "4a98719ba31c44ee490d39912a752ce70fb6e270b89eedee1ef90d71d313b378"
