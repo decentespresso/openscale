@@ -57,6 +57,7 @@ static inline void grinderRuntimeNotifyTareRequested(bool userRequested) {
   }
   grinderRuntime.tarePending = true;
   grinderRuntime.tareRequestArmsGrinder = grinderRuntime.tareRequestArmsGrinder || userRequested;
+  grinderRuntime.zeroTracking = false;
   grinderSetStatus("tare wait");
 }
 

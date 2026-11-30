@@ -49,7 +49,7 @@ def test_production_contract():
         subprocess.run([str(executable)], check=True)
 
 
-def test_armed_settings_runtime_contract():
+def test_start_settings_runtime_contract():
     compiler = shutil.which("g++") or shutil.which("clang++")
     assert compiler, "a host C++ compiler is required"
     harness = r'''
@@ -57,14 +57,14 @@ def test_armed_settings_runtime_contract():
 #include <cstdint>
 #include <initializer_list>
 #include "grinder_protocol.h"
-enum State { GRINDER_STATE_ARMED, GRINDER_STATE_ERROR };
+enum State { GRINDER_STATE_CONNECTED, GRINDER_STATE_ARMED, GRINDER_STATE_ERROR };
 enum Command { GRINDER_COMMAND_NONE, GRINDER_COMMAND_ON };
 struct { float zeroMaxGrams, targetGrams = 15.0f, safetyMarginGrams = 2.0f; } grinderSettings;
 bool connected = true, offSucceeds = true;
 int order = 0, offAt = 0, closeAt = 0, onCount = 0;
 bool grinderBleConnected() { return connected; }
 struct {
-  State state = GRINDER_STATE_ARMED;
+  State state = GRINDER_STATE_CONNECTED;
   Command pendingCommand = GRINDER_COMMAND_NONE;
   uint32_t lastCommandAt = 100;
   GrinderRecoveryState recovery = grinderRecoveryStart();
@@ -85,29 +85,30 @@ bool grinderSendSimpleCommand(const char*, Command command) {
   return true;
 }
 void grinderEnterError(const char *status) { @ERROR@ }
-void grinderTickArmed() { @ARMED@ }
+void grinderStartFromZero() { @START@ }
 int main() {
   for (float zero : {20.0f, 13.0f, 1.0f}) {
     for (bool offSuccess : {false, true}) {
       grinderSettings.zeroMaxGrams = zero;
-      grinderRuntime.state = GRINDER_STATE_ARMED;
+      grinderRuntime.state = GRINDER_STATE_CONNECTED;
       grinderRuntime.pendingCommand = GRINDER_COMMAND_NONE;
       grinderRuntime.resumeAfterRecovery = connected = true;
       offSucceeds = offSuccess;
       order = offAt = closeAt = onCount = 0;
-      grinderTickArmed();
+      grinderStartFromZero();
       if (zero >= 13.0f) {
         assert(onCount == 0 && offAt > 0 && offAt < closeAt);
         assert(!connected && !grinderRuntime.resumeAfterRecovery);
         assert(grinderRuntime.state == GRINDER_STATE_ERROR);
       } else {
         assert(onCount == 1 && offAt == 0 && closeAt == 0 && connected);
+        assert(grinderRuntime.state == GRINDER_STATE_ARMED);
       }
     }
   }
 }
 '''.replace("@ERROR@", block_after(source(RUNTIME_HEADER), "void grinderEnterError("))
-    harness = harness.replace("@ARMED@", block_after(source(RUNTIME_HEADER), "void grinderTickArmed("))
+    harness = harness.replace("@START@", block_after(source(REARM_HEADER), "void grinderStartFromZero("))
     with tempfile.TemporaryDirectory() as directory:
         cpp, executable = Path(directory) / "armed.cpp", Path(directory) / "armed.exe"
         cpp.write_text(harness, encoding="utf-8")
@@ -152,7 +153,7 @@ def test_low_latency_cutoff_source_contracts():
     low_latency = source(LOW_LATENCY_HEADER)
     runtime = source(RUNTIME_HEADER)
     connection_loss_start = runtime.index("static inline void grinderCheckConnectionLoss")
-    connection_loss_end = runtime.index("static inline void grinderTickConnected")
+    connection_loss_end = runtime.index("static inline void grinderTickArmed")
     connection_loss = runtime[connection_loss_start:connection_loss_end]
     disconnect_start = runtime.index("static inline void grinderDisconnectToFinding")
     disconnect_end = runtime.index("static inline bool grinderSendOff")
@@ -233,6 +234,7 @@ def test_pending_command_timeouts_source_contracts():
     stopping = runtime[stopping_start:rearm_start]
     assert "grinderRuntime.pendingCommand == GRINDER_COMMAND_ON" in armed
     assert 'grinderEnterError("on timeout")' in armed
+    assert "grinderSendSimpleCommand" not in armed
     assert "now - grinderRuntime.stateEnteredAt > 2500" in stopping
     assert "now - grinderRuntime.lastCommandAt >= 150" in stopping
     assert stopping.index("stateEnteredAt > 2500") < stopping.index("grinderSendOff();")
@@ -290,7 +292,7 @@ def test_firmware_contracts():
     assert_contains(RUNTIME_HEADER, "safetyMarginGrams = 2.0f")
     assert_contains(RUNTIME_HEADER, "grinderNormalizeTargetGrams")
     assert_contains(RUNTIME_HEADER, "grinderNormalizeSafetyGrams")
-    assert_contains(RUNTIME_HEADER, 'grinderSetStatus("tare to arm")')
+    assert_contains(REARM_HEADER, 'grinderSetStatus("tare to arm")')
     assert_contains(RUNTIME_HEADER, "bool userTareComplete = false")
     assert_contains(RUNTIME_HEADER, "grinderRuntime.userTareComplete = false")
     assert source(RUNTIME_HEADER).count("grinderRuntime.userTareComplete = false;") == 1
@@ -361,7 +363,7 @@ def test_firmware_contracts():
 
 if __name__ == "__main__":
     test_production_contract()
-    test_armed_settings_runtime_contract()
+    test_start_settings_runtime_contract()
     test_wrong_mac_runtime_contract()
     test_adaptive_safety_source_contracts()
     test_low_latency_cutoff_source_contracts()

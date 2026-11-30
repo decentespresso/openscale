@@ -592,38 +592,9 @@ static inline void grinderCheckConnectionLoss() {
   }
 }
 
-static inline void grinderTickConnected(float weight) {
-  if (!grinderRuntime.userTareComplete) {
-    grinderSetStatus("tare to arm");
-    return;
-  }
-  if (grinderCanArmAfterTare(grinderRuntime.userTareComplete, grinderZeroStable(weight))) {
-    grinderSetStatus("armed");
-    grinderSetState(GRINDER_STATE_ARMED);
-  } else if (millis() - grinderRuntime.lastRuntimeLogAt >= 2000) {
-    grinderRuntime.lastRuntimeLogAt = millis();
-    Serial.printf("[grinder] wait zero weight=%.2f range=%.1f..%.1f\n",
-                  weight,
-                  grinderSettings.zeroMinGrams,
-                  grinderSettings.zeroMaxGrams);
-  }
-}
-
 static inline void grinderTickArmed() {
-  if (!(grinderSettings.zeroMaxGrams < grinderCutoffGrams(grinderSettings.targetGrams, grinderSettings.safetyMarginGrams))) {
-    grinderEnterError("invalid zero range");
-    return;
-  }
-  const uint32_t now = millis();
-  if (grinderRuntime.pendingCommand == GRINDER_COMMAND_NONE) {
-    Serial.println("[grinder] armed send ON");
-    if (!grinderSendSimpleCommand("ON", GRINDER_COMMAND_ON)) {
-      grinderEnterError("on send failed");
-    }
-    return;
-  }
   if (grinderRuntime.pendingCommand == GRINDER_COMMAND_ON &&
-      now - grinderRuntime.lastCommandAt > 2500) {
+      millis() - grinderRuntime.lastCommandAt > 2500) {
     grinderEnterError("on timeout");
   }
 }
@@ -752,8 +723,8 @@ static inline void grinderRuntimeTick(float weight, bool freshSample = false) {
       grinderResolveAndConnect();
       break;
     case GRINDER_STATE_CONNECTED:
-      grinderTickConnected(weight);
-      grinderSendPingIfDue();
+      grinderTickConnected(freshSample ? grinderStartWeight() : NAN, freshSample);
+      if (grinderRuntime.state == GRINDER_STATE_CONNECTED) grinderSendPingIfDue();
       break;
     case GRINDER_STATE_ARMED:
       grinderTickArmed();
@@ -770,7 +741,7 @@ static inline void grinderRuntimeTick(float weight, bool freshSample = false) {
       grinderSendPingIfDue();
       break;
     case GRINDER_STATE_AWAIT_ZERO:
-      if (freshSample) grinderTickAwaitZero(grinderRearmWeight());
+      if (freshSample) grinderTickAwaitZero(grinderStartWeight());
       if (grinderRuntime.state == GRINDER_STATE_AWAIT_ZERO) grinderSendPingIfDue();
       break;
     default:

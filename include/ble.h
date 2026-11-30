@@ -84,6 +84,25 @@ void restoreDisplayAfterBleDisconnect() {
   remoteQueuePending(WSP_DISPLAY_RESTORE);
 }
 
+static void queueBleDisconnectWork() {
+  portENTER_CRITICAL(&bleFff4Mux);
+  bleDisconnectWorkPending = true;
+  portEXIT_CRITICAL(&bleFff4Mux);
+}
+
+void processBleDisconnectWork() {
+  if (!bleDisconnectWorkPending) return;
+  portENTER_CRITICAL(&bleFff4Mux);
+  const bool pending = bleDisconnectWorkPending;
+  bleDisconnectWorkPending = false;
+  portEXIT_CRITICAL(&bleFff4Mux);
+  if (!pending || b_ota || !b_ble_enabled || bleHasLiveClient() ||
+      pAdvertising == nullptr || !BLEDevice::getInitialized()) return;
+#ifdef BUZZER
+  b_beep = storageGetInt(KEY_BEEP, 1);
+#endif
+  if (!b_ota && !bleHasLiveClient()) pAdvertising->start();
+}
 
 class MyServerCallbacks : public BLEServerCallbacks {
 #if defined(CONFIG_NIMBLE_ENABLED)
@@ -104,29 +123,13 @@ class MyServerCallbacks : public BLEServerCallbacks {
     Serial.println(connId);
   }
 
-  void onDisconnect(BLEServer *pServer, ble_gap_conn_desc *desc) {
-    if (!clearBleFff4Connection(desc->conn_handle)) {
-      Serial.print("Ignoring stale BLE disconnect for conn_handle: ");
-      Serial.println(desc->conn_handle);
-      return;
-    }
+  void onDisconnect(BLEServer *, ble_gap_conn_desc *desc) override {
+    if (desc == nullptr || !clearBleFff4Connection(desc->conn_handle)) return;
     deviceConnected = false;
     bleState = DISCONNECTED;
-    if (b_ota) {
-      Serial.print("Device disconnected (connId: ");
-      Serial.print(desc->conn_handle);
-      Serial.println("), OTA active, advertising paused");
-      return;
-    }
-#ifdef BUZZER
-    b_beep = storageGetInt(KEY_BEEP, 1);
-#endif
+    if (b_ota) return;
+    queueBleDisconnectWork();
     restoreDisplayAfterBleDisconnect();
-    Serial.print("Device disconnected (connId: ");
-    Serial.print(desc->conn_handle);
-    Serial.println("), restarting advertising...");
-    delay(100);
-    pAdvertising->start();
   }
 #else
   void onConnect(BLEServer *pServer) {
@@ -147,21 +150,13 @@ class MyServerCallbacks : public BLEServerCallbacks {
     Serial.println(connId);
   }
 
-  void onDisconnect(BLEServer *pServer) {
+  void onDisconnect(BLEServer *) override {
     setBleFff4Connection(0xFFFF, 0xFFFF);
     deviceConnected = false;
     bleState = DISCONNECTED;
-    if (b_ota) {
-      Serial.println("Device disconnected, OTA active, advertising paused");
-      return;
-    }
-#ifdef BUZZER
-    b_beep = storageGetInt(KEY_BEEP, 1);
-#endif
+    if (b_ota) return;
+    queueBleDisconnectWork();
     restoreDisplayAfterBleDisconnect();
-    Serial.println("Device disconnected, restarting advertising...");
-    delay(100);
-    pAdvertising->start();
   }
 #endif
 };

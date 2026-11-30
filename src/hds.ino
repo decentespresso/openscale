@@ -37,7 +37,7 @@ void waitForEnergyMainLoopWork();
 #include "wifi_ota.h"
 #endif
 #if HDS_ENABLE_GRINDER
-static float grinderRearmWeight();
+static float grinderStartWeight();
 static bool grinderAutoTareScale();
 #include "grinder_runtime.h"
 #endif
@@ -2042,7 +2042,7 @@ static void tareScaleFromDataset(bool userRequested) {
 }
 
 #if HDS_ENABLE_GRINDER
-static float grinderRearmWeight() {
+static float grinderStartWeight() {
   if (b_bootTare || b_bootFreshTarePending || b_weight_quick_zero ||
       b_tareByButton || hasRemoteTareRequest()) {
     return NAN;
@@ -2053,7 +2053,7 @@ static float grinderRearmWeight() {
       millis() - info.lastConversionTimestamp > DEFAULT_SIGNAL_TIMEOUT_MS) {
     return NAN;
   }
-  return f_current_raw_value;
+  return f_current_raw_value - f_driftCompensation;
 }
 
 static bool grinderAutoTareScale() {
@@ -2714,6 +2714,7 @@ void loop() {
       }
     }
   }
+  processBleDisconnectWork();
 #if HDS_ENABLE_ENERGY_MENU
   waitForEnergyMainLoopWork();
 #endif

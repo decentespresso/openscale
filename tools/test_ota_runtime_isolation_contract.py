@@ -54,6 +54,7 @@ def main():
     assert loop.index("setOtaRuntimePaused(false);") < loop.index("fuelGaugeResume();")
     assert loop.index("fuelGaugeResume();") < loop.index("bleResumeAfterOta(")
     assert loop.index("bleResumeAfterOta(") < loop.index("processBleStatusResponse();")
+    assert loop.index("bleResumeAfterOta(") < loop.index("processBleDisconnectWork();")
 
     pending_at = setup.index("if (b_pendingOtaLittleFs)")
     assert pending_at < setup.index("b_ota = true;", pending_at)
@@ -74,16 +75,15 @@ def main():
     assert "return disconnectedClient;" in pause
     assert "b_ble_enabled" in resume
     assert "restoreDisplayAfterBleDisconnect();" not in resume
-    assert ble.count("OTA active, advertising paused") == 2
     ble_write = body_at(ble, ble.index("void onWrite(BLECharacteristic *pWriteCharacteristic)"))
     assert ble_write.index("if (b_ota) return;") < ble_write.index("getLength()")
     for disconnect_marker in (
-        "void onDisconnect(BLEServer *pServer, ble_gap_conn_desc *desc)",
-        "void onDisconnect(BLEServer *pServer)",
+        "void onDisconnect(BLEServer *, ble_gap_conn_desc *desc)",
+        "void onDisconnect(BLEServer *)",
     ):
         disconnect_at = ble.index(disconnect_marker)
         disconnect = body_at(ble, disconnect_at)
-        assert disconnect.index("if (b_ota)") < disconnect.index("storageGetInt")
+        assert disconnect.index("if (b_ota)") < disconnect.index("queueBleDisconnectWork")
         assert disconnect.index("if (b_ota)") < disconnect.index("restoreDisplayAfterBleDisconnect")
 
     ota_gate = webserver.index("if (b_ota)")
