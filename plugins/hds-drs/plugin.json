@@ -15,8 +15,8 @@
     "v3.1.17": "patches/v3.1.17.patch"
   },
   "budget": {
-    "firmware_flash_bytes": 16384,
+    "firmware_flash_bytes": 24576,
     "static_ram_bytes": 1024,
-    "littlefs_bytes": 9216
+    "littlefs_bytes": 49152
   }
 }

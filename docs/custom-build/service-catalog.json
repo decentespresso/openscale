@@ -417,24 +417,36 @@
       },
       "patches": {
         "main": {
-          "sha256": "2f148bf0f6903995a3d510ee398a375a940c2bd79e915ffa684abd0a70cea008"
+          "sha256": "e8f25f713a7253dcb0e7135e2591ba1cf81974a49fc463b8020a0555990c76ce"
         },
         "v3.1.17": {
-          "sha256": "f7dbf74fd4c6ed4d68aee58709452117a9d4bbd3dfd1f34f1f98f56fa6fcb65d"
+          "sha256": "48bb16b528ad645481afcd3ed01cafb349e56d6eda38ee55e62c9d903452eb68"
         }
       },
       "assets": [
         {
           "target": "apps/hds-drs/app.js",
-          "sha256": "9936c404340486f097e24bec2c3fc589f8ba46c9192920d699d56039dd596628"
+          "sha256": "95aabf44079401557a632f53c19fd3cae0e781627f267282131ec291fa0336b8"
+        },
+        {
+          "target": "apps/hds-drs/chart.js",
+          "sha256": "05ac70fbe58c56215e86a670b5a26c21dc673f2024c62d6012ff957242c7dd89"
         },
         {
           "target": "apps/hds-drs/index.html",
-          "sha256": "130b66de712eec3dd91545498df60e1f9b19f881d7e9583d04ead84bdd586256"
+          "sha256": "0a435627e7a39edbaec3cb1f5c14ce68c5756241afd7010bffc0351b98702462"
+        },
+        {
+          "target": "apps/hds-drs/recording.js",
+          "sha256": "594e8ca7f97cd1c8bdb6fb3dc1d3a384d5fa853429da101369aa518ed590648e"
         },
         {
           "target": "apps/hds-drs/style.css",
-          "sha256": "f95281e1974f3b82247f2e5fa773d948cfc281c785f7d7e3eb6904c957747502"
+          "sha256": "f1178416b133d44e2a89d84519ccf897eaacde4e3f312dd5ee06e232b50f46fb"
+        },
+        {
+          "target": "apps/hds-drs/theme.js",
+          "sha256": "e695cdc830d505542df39788ab04f2663390af058bae53785716cd73f9f01db4"
         }
       ],
       "webapp": {

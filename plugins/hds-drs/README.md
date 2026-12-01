@@ -29,10 +29,50 @@ For pour-over, tare before pouring. The timer starts on a weight gain above
 1 g after the three-second delay and stops when you remove the cup (a drop of
 at least 50 g from a stable reading). For espresso, enter extraction with an
 empty scale. Placing a stable cup over 30 g starts the timer once the cup tare
-completes. Auto-stop requires a first drop and settled weight at least seven
+completes by default. The DRS **Start** setting can instead start the timer at
+the first detected drop. Both show the delay from cup tare to first drop.
+Auto-stop requires a first drop and settled weight at least seven
 seconds after that drop. The OLED shows weight, timer, first-drop time (in
-espresso), flow, dose, and brew ratio. If drift compensation masks a slow
-pour, adjust it in the Scale menu.
+espresso), flow, dose, and brew ratio. Flow is estimated over a short window
+of fresh weight samples. If drift compensation masks a slow pour, adjust it
+in the Scale menu.
+
+The OLED holds the last result after a completed brew, even after the cup
+is lifted. It shows the final net weight, time, ratio, and average and peak
+flow. Reset, start another brew, or leave extraction to clear the result.
+It is not saved across restarts.
+
+For another automatic espresso shot, remove the cup and use **Reset**, in
+either order. Reset clears the result but does not tare the cup if it is
+still in place. Once the empty platform settles and zeros, place the next
+empty cup and let DRS auto-tare it.
+
+Open `/apps/hds-drs/` before brewing to record net weight and flow in the
+browser. The sun/moon button switches directly between light and dark, like
+the stock dashboard. Until a choice is saved, DRS follows your device. DRS
+works without the default web apps and shares their theme preference when
+they are served at the same address.
+
+Both plots start at the same zero as the OLED timer. With **1st drop**
+selected, the plots stay empty while waiting and mark the first drop at zero.
+With **Cup tare** selected, the plots start at tare and mark the drop later.
+On phones, the live weight and timer stay visible while scrolling the plots.
+CSV and JSON downloads use `timer_elapsed_ms` for samples and keep the event
+offsets, dose, and same final result as the OLED. JSON identifies this format
+as `openscale.drs-shot/v2`. Late arrivals and dropped connections during the
+timed shot can leave a partial recording with gaps. Closing or reloading the
+dashboard discards undownloaded curves. No curve is stored on the scale.
+
+Use **Target: On/Off** in the DRS settings to enable or disable warnings.
+Use the **Ratio + / -** rows to adjust from 1:1.0 to 1:4.0, even while the
+target is off. The scale remembers the ratio. New setups start off at 1:2.0.
+Changes apply to the next shot. For an 18 g dose and a 1:2.0 target, the OLED
+warns at 34 g and marks the target reached at 36 g. This is only a visual
+cue; it does not stop the timer or the machine.
+The dashboard shows the target and colors the weight blue below the range,
+green within 2 g below or at the target, and red above it. The completed
+result keeps its own color and target even after the cup is lifted.
+Espresso shots with no target stay neutral and show `No target set`.
 
 Use **Set Container** to capture the empty container. Tare the clear scale,
 place the container, and wait for a stable reading of at least 1 g. Toggle
@@ -51,16 +91,25 @@ Status frames add `drs_enabled`, `drs_mode`, `drs_extraction`, `drs_weight`,
 `drs_flow`, `drs_ratio`, and `drs_dose`. Weight frames add `drs` with
 `enabled`, `extract`, `mode`, `weight`, `flow`, `ratio`, `dose`, `timer`, and
 `trun`. DRS presentation weight lives in `drs_weight` or `drs.weight`; the
-top-level `grams` field retains stock weight. The mode is `0` for pour-over
-and `1` for espresso; timer values are in seconds.
+top-level `grams` and `ms` retain their stock meaning. The mode is `0` for
+pour-over and `1` for espresso; timer values are in seconds.
+
+Weight frames also add `drs.shot_id`, `drs.phase`, and `drs.sample_ms`, the
+device timestamp of the accepted weight and flow sample, or `null`. Status
+replies include `drs_shot` with the shot ID, phase, mode, dose, shot origin,
+timer start and first-drop offsets in milliseconds, and the held result.
+For a shot with an espresso target, `target_g` and `target_min_g` give the
+goal and the lower edge of the target range; otherwise both are `null`.
+The origin is cup tare for automatic espresso, otherwise the manual or
+pour-over timer start. Missing events and results use `null`. Phase is
+`0` idle, `1` waiting for the first drop, `2` brewing, or `3` finished.
+The firmware does not change the WebSocket rate to record a trace.
 
 ## Compatibility
 
 - Requires `webserver`, `websocket`, and `littlefs`.
-- Supports firmware refs `main` and `v3.1.17`, with `energy-menu` and
-  `default-web-apps` optional on both.
-- On `main`, a build can include DRS with either `pressensor` or
-  `grind-by-weight`, but not both. On `v3.1.17`, a build can include all three.
+- Supports firmware refs `main` and `v3.1.17`. On both, it can share a build with
+  `pressensor`, `grind-by-weight`, `energy-menu`, and `default-web-apps`.
 - Uses existing WiFi setup and standard Decent BLE and USB interfaces.
   DRS-specific BLE commands are not implemented.
 - Stores container settings, dose defaults, and locally selected brew mode
@@ -71,6 +120,11 @@ and `1` for espresso; timer values are in seconds.
   Configure DRS once after updating from those builds.
 
 ## Validation status
+
+On the main firmware base, PlatformIO reports 23,212 additional bytes of
+program flash and 624 additional bytes of static RAM for the DRS build.
+The dashboard uses 48,010 bytes of staged LittleFS assets, including both
+the originals and their gzip copies.
 
 Run `node plugins/hds-drs/test_web.cjs` for dashboard status and control checks
 with mocked WebSocket frames. The firmware patch includes host checks for
