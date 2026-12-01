@@ -3,7 +3,9 @@
 #include <string>
 #include "integration_state.h"
 
+#ifndef HDS_ENABLE_PRESSENSOR
 #define HDS_ENABLE_PRESSENSOR 1
+#endif
 #define HDS_ENABLE_GRINDER 1
 
 enum PreferenceType { PT_INVALID, PT_U8, PT_STR };
@@ -240,6 +242,23 @@ void testDeferredUnsafeRestart() {
 }
 
 int main() {
+#if !HDS_ENABLE_PRESSENSOR
+  using Mode = IntegrationMode;
+  settingsPreferences.begin("hds");
+  for (const uint8_t saved : {uint8_t(Mode::Pressensor), uint8_t(3)}) {
+    nvs["hds"][KEY_ACTIVE_INTEGRATION] = {PT_U8, saved};
+    assert(loadIntegrationSelection());
+    assert(activeIntegration == Mode::None && selectedIntegration == Mode::None);
+    assert(!grinderSettings.enabled);
+    assert(settingsPreferences.getUChar(KEY_ACTIVE_INTEGRATION, 255) == saved);
+    assert(storeIntegrationMode(Mode::Grinder) && loadIntegrationSelection());
+    assert(grinderSettings.enabled && activeIntegration == Mode::Grinder);
+  }
+  nvs.clear();
+  nvs["pressensor"]["enabled"] = {PT_U8, 1};
+  assert(loadIntegrationSelection() && activeIntegration == Mode::None);
+  assert(!settingsPreferences.isKey(KEY_ACTIVE_INTEGRATION));
+#else
   testStoredSelection();
   testRestartGuard();
   testImmediateMenuSelection();
@@ -258,4 +277,5 @@ int main() {
   assert(!integrationRestartSafe(false, true, false, false));
   assert(!integrationRestartSafe(false, false, true, false));
   assert(!integrationRestartSafe(false, false, false, true));
+#endif
 }

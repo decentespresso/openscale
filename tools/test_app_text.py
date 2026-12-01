@@ -109,6 +109,10 @@ def main():
             run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "include"),
                  str(source), "-o", str(binary)])
             run([str(binary)])
+            if name == "integration":
+                run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "include"),
+                     "-DHDS_ENABLE_PRESSENSOR=0", str(source), "-o", str(binary)])
+                run([str(binary)])
             if name == "dispatcher":
                 run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-DHDS_ENABLE_GRINDER=0",
                      str(source), "-o", str(binary)])

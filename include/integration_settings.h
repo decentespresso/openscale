@@ -39,15 +39,16 @@ inline bool loadIntegrationSelection() {
   const bool stored = settingsPreferences.isKey(KEY_ACTIVE_INTEGRATION);
   const uint8_t value = settingsPreferences.getType(KEY_ACTIVE_INTEGRATION) == PT_U8
     ? settingsPreferences.getUChar(KEY_ACTIVE_INTEGRATION, UINT8_MAX) : UINT8_MAX;
-  const IntegrationMode mode = resolveIntegrationMode(stored, value,
-    stored ? false : legacyIntegrationEnabled("pressensor"),
-    stored ? false : legacyIntegrationEnabled("grinder"),
+  const bool legacyPressensor = !stored && legacyIntegrationEnabled("pressensor");
+  const bool legacyGrinder = !stored && legacyIntegrationEnabled("grinder");
+  const IntegrationMode mode = resolveIntegrationMode(stored, value, legacyPressensor, legacyGrinder,
     integrationAvailable(IntegrationMode::Pressensor), integrationAvailable(IntegrationMode::Grinder));
 #if HDS_ENABLE_GRINDER
   if (!stored && grinderSettings.enabled && grinderSettings.previousWifiOnBootSaved &&
       !storagePutBool(KEY_WIFI_BOOT, grinderSettings.previousWifiOnBoot)) return false;
 #endif
-  if ((!stored || value != static_cast<uint8_t>(mode)) && !storeIntegrationMode(mode)) return false;
+  const bool deferLegacyMigration = !stored && mode == IntegrationMode::None && legacyPressensor != legacyGrinder;
+  if ((!stored || value == UINT8_MAX) && !deferLegacyMigration && !storeIntegrationMode(mode)) return false;
   activeIntegration = mode;
   selectedIntegration = mode;
 #if HDS_ENABLE_GRINDER
