@@ -24,7 +24,7 @@ After this, one can simply use `$pio run -t upload` and platformio will build an
 
 - Standard firmware includes [Grind by Weight over Bluetooth](plugins/grind-by-weight/README.md). Enable it in the scale menu and select your plug. No Custom Build is needed. The plug must run the Bluetooth version of Tasmota Auto Doser; the old WiFi/TCP plug firmware is not compatible.
 - After a dose, the scale automatically tares the next settled cup before restarting the grinder.
-- The WiFi Status screen shows the setup hotspot name and IP address during provisioning. Battery Info now labels battery health `BH` and charge level `CL`.
+- The WiFi Status screen shows the setup hotspot name and IP address during provisioning. On scales with a working BQ27427 fuel gauge, Battery Info labels battery health `BH` and charge level `CL`. The legacy battery screen is unchanged.
 - The browser firmware upload verifies the bytes of the selected binary and shows when an update is finished and the scale is restarting.
 - The SofronioDRS custom plugin adds shot timing, charts, and exports. Custom builds can include both Pressensor and the Bluetooth grinder, but only one can run at a time.
 

@@ -789,9 +789,9 @@ index 8e648953f1d3433a88e7edac1ee30160c840c6d1..4308eda579164c7e1c170341f38a1edc
  #else
      false);
 @@ -42,7 +47,8 @@ inline bool loadIntegrationSelection() {
-   const IntegrationMode mode = resolveIntegrationMode(stored, value,
-     stored ? false : legacyIntegrationEnabled("pressensor"),
-     stored ? false : legacyIntegrationEnabled("grinder"),
+   const bool legacyPressensor = !stored && legacyIntegrationEnabled("pressensor");
+   const bool legacyGrinder = !stored && legacyIntegrationEnabled("grinder");
+   const IntegrationMode mode = resolveIntegrationMode(stored, value, legacyPressensor, legacyGrinder,
 -    integrationAvailable(IntegrationMode::Pressensor), integrationAvailable(IntegrationMode::Grinder));
 +    integrationAvailable(IntegrationMode::Pressensor), integrationAvailable(IntegrationMode::Grinder),
 +    integrationAvailable(IntegrationMode::Drs));
