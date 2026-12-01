@@ -13,7 +13,10 @@ const origin = "https://decentespresso.github.io";
 test("combined integrations use supported refs and reject invalid overrides", async () => {
   const catalog = JSON.parse(await readFile(new URL("../../../docs/custom-build/service-catalog.json", import.meta.url), "utf8"));
   const selection = {firmware_ref: "main", features: [], plugins: ["pressensor", "grind-by-weight"]};
-  for (const ref of ["main", "v3.1.16", "v3.1.17"]) {
+  const identity = identityForSelection(catalog, "1".repeat(40), selection);
+  assert.deepEqual(identity.plugins.map(plugin => plugin.id), ["grind-by-weight", "pressensor"]);
+  assert.deepEqual(identity.features, ["grinder"]);
+  for (const ref of ["v3.1.16", "v3.1.17"]) {
     assert.doesNotThrow(() => identityForSelection(catalog, "1".repeat(40), {...selection, firmware_ref: ref}));
   }
   for (const ref of ["v3.1.15", "v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4"]) {
@@ -23,6 +26,43 @@ test("combined integrations use supported refs and reject invalid overrides", as
     {main: ["missing"]}, {main: ["grind-by-weight", "grind-by-weight"]}]) {
     const invalid = {...catalog, plugins: {...catalog.plugins, pressensor: {...catalog.plugins.pressensor, conflicts_by_ref: conflicts}}};
     assert.throws(() => identityForSelection(invalid, "1".repeat(40), selection), /invalid_service_catalog/);
+  }
+});
+
+test("SofronioDRS build identity matches supported combined selections", async () => {
+  const catalog = JSON.parse(await readFile(new URL("../../../docs/custom-build/service-catalog.json", import.meta.url), "utf8"));
+  const commit = "1".repeat(40);
+  const selected = {
+    firmware_ref: "v3.1.17", features: ["energy-menu"],
+    plugins: ["default-web-apps", "grind-by-weight", "hds-drs", "pressensor"],
+  };
+  for (const ref of ["main", "v3.1.17"]) {
+    const identity = identityForSelection(catalog, commit, {...selected, firmware_ref: ref});
+    assert.deepEqual(identity.plugins.map(plugin => plugin.id), selected.plugins);
+    assert.equal(identity.platformio_environment, "esp32s3-energy-menu-custom");
+  }
+});
+
+test("grinder needs WiFi on tagged sources only", async () => {
+  const catalog = JSON.parse(await readFile(new URL("../../../docs/custom-build/service-catalog.json", import.meta.url), "utf8"));
+  const selection = {firmware_ref: "main", features: [], plugins: ["grind-by-weight"]};
+  const commit = "1".repeat(40);
+  const {firmware_refs, requires_by_ref} = catalog.features.grinder;
+  assert.equal(Object.hasOwn(catalog.features.grinder, "requires"), false);
+  assert.deepEqual(identityForSelection(catalog, commit, selection).features, ["grinder"]);
+  assert.deepEqual(identityForSelection(catalog, commit, {...selection, firmware_ref: "v3.1.17"}).features,
+    ["grinder", "mdns", "webserver", "wifi"]);
+  const legacyGrinder = {firmware_refs, requires: requires_by_ref["v3.1.17"]};
+  const legacyCatalog = {...catalog, features: {...catalog.features, grinder: legacyGrinder}};
+  assert.deepEqual(identityForSelection(legacyCatalog, commit, selection).features, ["grinder", "mdns", "webserver", "wifi"]);
+  for (const grinder of [
+    {firmware_refs},
+    {...legacyGrinder, requires_by_ref},
+    ...[null, [], {main: []}, {...requires_by_ref, unknown: []}, {...requires_by_ref, main: "wifi"},
+      {...requires_by_ref, main: ["missing"]}].map(requires_by_ref => ({firmware_refs, requires_by_ref})),
+  ]) {
+    const features = {...catalog.features, grinder};
+    assert.throws(() => identityForSelection({...catalog, features}, commit, selection), /invalid_service_catalog/);
   }
 });
 

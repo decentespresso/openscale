@@ -159,7 +159,7 @@ index b3c0569..916909c 100644
  #endif
    &menuInfo,
  };
-@@ -871,6 +905,126 @@ void grinderZeroRangeMenu() {
+@@ -895,6 +929,153 @@ void grinderZeroRangeMenu() {
  }
  #endif
 
@@ -199,16 +199,11 @@ index b3c0569..916909c 100644
 +  showStoredAction("Auto Stop", enabled, stored);
 +}
 +
-+void pressensorWaitForButtonRelease() {
-+  while (digitalRead(BUTTON_CIRCLE) == LOW || digitalRead(BUTTON_SQUARE) == LOW) {
-+    delay(20);
-+  }
-+}
-+
 +void pressensorDrawSensorList(uint8_t selected) {
 +  const uint8_t total = pressensorScanListCount() + 1;
 +  const uint8_t rows = 4;
 +  const uint8_t first = (selected / rows) * rows;
++  invalidateEnergyOledFrame();
 +  u8g2.firstPage();
 +  do {
 +    u8g2.setFont(u8g2_font_5x8_tr);
@@ -246,47 +241,79 @@ index b3c0569..916909c 100644
 +    pressensorSetActionMessage("BLE Off");
 +    return;
 +  }
-+  refreshOLED((char *)"Scanning", (char *)"Sensors");
-+  const uint8_t count = pressensorBlockingScan();
-+  if (count == 0) {
-+    pressensorApplyLinkTarget();
-+    pressensorSetActionMessage("No Sensor Found");
-+    return;
-+  }
-+  pressensorWaitForButtonRelease();
-+  uint8_t selected = 0;
-+  bool selecting = true;
-+  while (selecting) {
-+    power_off(-1);
-+    pressensorDrawSensorList(selected);
-+    if (digitalRead(BUTTON_CIRCLE) == LOW) {
-+      selected = (selected + 1) % (count + 1);
-+      pressensorWaitForButtonRelease();
-+    }
-+    if (digitalRead(BUTTON_SQUARE) == LOW) {
-+      if (selected > 0) {
-+        PressensorScanEntry entry;
-+        if (pressensorCopyScanEntry(selected - 1, &entry)) {
-+          snprintf(pressensorSettings.selectedMac, sizeof(pressensorSettings.selectedMac), "%s", entry.mac);
-+          snprintf(pressensorSettings.selectedName, sizeof(pressensorSettings.selectedName), "%s", entry.name);
-+          pressensorSaveSettings();
-+          Serial.printf("[pressensor] selected mac=%s name=%s\n", pressensorSettings.selectedMac, pressensorSettings.selectedName);
-+          pressensorSetActionMessage("Sensor Saved", pressensorSettings.enabled ? nullptr : "Turn Mode On");
-+        }
-+      }
-+      selecting = false;
-+      pressensorWaitForButtonRelease();
-+    }
-+    delay(40);
-+  }
++  pressensorLinkStop();
++  pressensorSensorPicker = PressensorSensorPicker::Disconnecting;
++  pressensorSensorPickerStartedAt = millis();
++  pressensorSensorPickerIndex = 0;
++  invalidateMenuFrame();
++}
++
++static void pressensorCancelSensorSelection() {
++  if (pressensorSensorPicker == PressensorSensorPicker::Idle) return;
++  if (pressensorSensorPicker == PressensorSensorPicker::Scanning) pressensorFinishPickerScan();
++  pressensorSensorPicker = PressensorSensorPicker::Idle;
 +  pressensorApplyLinkTarget();
++  invalidateMenuFrame();
++}
++
++static bool pressensorRenderSensorSelection() {
++  const unsigned long now = millis();
++  if (pressensorSensorPicker == PressensorSensorPicker::Disconnecting) {
++    if (pressensorStartPickerScan()) {
++      pressensorSensorPicker = PressensorSensorPicker::Scanning;
++      pressensorSensorPickerStartedAt = now;
++      invalidateMenuFrame();
++    } else if (now - pressensorSensorPickerStartedAt >= 1000) {
++      pressensorCancelSensorSelection();
++      pressensorSetActionMessage("BLE Busy", "Try Again");
++    }
++  }
++  if (pressensorSensorPicker == PressensorSensorPicker::Scanning) {
++    if (!pressensorPickerScanActive()) {
++      const uint8_t count = pressensorFinishPickerScan();
++      pressensorSensorPicker = PressensorSensorPicker::Choosing;
++      invalidateMenuFrame();
++      if (count == 0) {
++        pressensorCancelSensorSelection();
++        pressensorSetActionMessage("No Sensor Found");
++      }
++    } else if (now - pressensorSensorPickerStartedAt >= (PRESSENSOR_SCAN_SECONDS + 1) * 1000UL) {
++      pressensorCancelSensorSelection();
++      pressensorSetActionMessage("Scan Timeout", "Try Again");
++    }
++  }
++  if (pressensorSensorPicker == PressensorSensorPicker::Idle) return false;
++  if (menuFrameDirty) {
++    if (pressensorSensorPicker == PressensorSensorPicker::Choosing) {
++      pressensorDrawSensorList(pressensorSensorPickerIndex);
++    } else {
++      const bool scanning = pressensorSensorPicker == PressensorSensorPicker::Scanning;
++      refreshOLED((char *)(scanning ? "Finding Sensors" : "Waiting for BLE"), (char *)"Square: Cancel");
++    }
++    menuFrameDirty = false;
++  }
++  return true;
++}
++
++static void pressensorConfirmSelectedSensor() {
++  if (pressensorSensorPicker == PressensorSensorPicker::Choosing && pressensorSensorPickerIndex > 0) {
++    PressensorScanEntry entry;
++    if (pressensorCopyScanEntry(pressensorSensorPickerIndex - 1, &entry)) {
++      snprintf(pressensorSettings.selectedMac, sizeof(pressensorSettings.selectedMac), "%s", entry.mac);
++      snprintf(pressensorSettings.selectedName, sizeof(pressensorSettings.selectedName), "%s", entry.name);
++      pressensorSaveSettings();
++      Serial.printf("[pressensor] selected mac=%s name=%s\n", pressensorSettings.selectedMac, pressensorSettings.selectedName);
++      pressensorSetActionMessage("Sensor Saved");
++    }
++  }
++  pressensorCancelSensorSelection();
 +}
 +#endif
 +
  void calibrate() {
    calibrationReturnToMenu = b_menu;
    b_menu = false;
-@@ -1710,6 +1864,11 @@ void refreshMenuRows() {
+@@ -1733,6 +1914,11 @@ void refreshMenuRows() {
    snprintf(menuGrinderZeroLabel, sizeof(menuGrinderZeroLabel),
             "Zero Range: %.1fg", grinderSettings.zeroMaxGrams);
  #endif
@@ -298,7 +325,50 @@ index b3c0569..916909c 100644
  #if HDS_ENABLE_ENERGY_MENU
    refreshEnergyMenuRows();
  #endif
-@@ -1773,6 +1932,11 @@ void selectMenu() {
+@@ -1752,6 +1938,16 @@ void navigateMenu(int direction) {
+     return;
+   }
+ #endif
++#if HDS_ENABLE_PRESSENSOR
++  if (pressensorSensorPicker != PressensorSensorPicker::Idle) {
++    if (pressensorSensorPicker == PressensorSensorPicker::Choosing) {
++      const int count = pressensorScanListCount() + 1;
++      pressensorSensorPickerIndex = (pressensorSensorPickerIndex + direction + count) % count;
++      invalidateMenuFrame();
++    }
++    return;
++  }
++#endif
+   if (currentMenu == connectionsMenu) currentMenuSize = connectionsMenuSize();
+   currentIndex = (currentIndex + direction + currentMenuSize) % currentMenuSize;
+   currentSelection = currentMenu[currentIndex];
+@@ -1767,6 +1963,12 @@ void backMenu() {
+     return;
+   }
+ #endif
++#if HDS_ENABLE_PRESSENSOR
++  if (pressensorSensorPicker != PressensorSensorPicker::Idle) {
++    pressensorCancelSensorSelection();
++    return;
++  }
++#endif
+   if (currentMenu == mainMenu) {
+     exitMenu();
+     return;
+@@ -1803,6 +2005,12 @@ void selectMenu() {
+     return;
+   }
+ #endif
++#if HDS_ENABLE_PRESSENSOR
++  if (pressensorSensorPicker != PressensorSensorPicker::Idle) {
++    pressensorConfirmSelectedSensor();
++    return;
++  }
++#endif
+   invalidateMenuFrame();
+   if (currentSelection->subMenu) {
+     if (currentSelection == &menuScale) {
+@@ -1825,6 +2033,11 @@ void selectMenu() {
        b_grinderMenuDirectEntry = false;
        currentMenu = grinderMenu;
        currentMenuSize = getMenuSize(grinderMenu);
@@ -310,13 +380,23 @@ index b3c0569..916909c 100644
  #endif
      }
      currentIndex = 0;
+@@ -1863,6 +2076,9 @@ void showMenu() {
+ #if HDS_ENABLE_GRINDER
+   if (grinderRenderPlugSelection()) return;
+ #endif
++#if HDS_ENABLE_PRESSENSOR
++  if (pressensorRenderSensorSelection()) return;
++#endif
+   if (renderMenuInfoPage()) return;
+   const unsigned long now = millis();
+   if (!menuFrameNeedsRender(now)) return;
 diff --git a/include/parameter.h b/include/parameter.h
 index 2c2458c..a2e5664 100644
 --- a/include/parameter.h
 +++ b/include/parameter.h
-@@ -450,6 +450,17 @@ extern GrinderRuntime grinderRuntime;
- portMUX_TYPE grinderMdnsMux = portMUX_INITIALIZER_UNLOCKED;
- GrinderMdnsCandidate * volatile grinderMdnsCandidateBuffer = nullptr;
+@@ -460,6 +460,22 @@ GrinderBleTransport grinderBleTransport;
+ unsigned long grinderPlugPickerStartedAt = 0;
+ uint8_t grinderPlugPickerIndex = 0;
  #endif
 +#if HDS_ENABLE_PRESSENSOR
 +struct PressensorLink;
@@ -328,6 +408,11 @@ index 2c2458c..a2e5664 100644
 +extern portMUX_TYPE pressensorMux;
 +extern volatile float pressensorBarShared;
 +extern volatile unsigned long pressensorNotifyAtShared;
++
++enum class PressensorSensorPicker : uint8_t { Idle, Disconnecting, Scanning, Choosing };
++PressensorSensorPicker pressensorSensorPicker = PressensorSensorPicker::Idle;
++unsigned long pressensorSensorPickerStartedAt = 0;
++uint8_t pressensorSensorPickerIndex = 0;
 +#endif
 
  //电子秤参数和计时点
@@ -337,7 +422,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..9d54dfcf9389a04ca30eed5414d8c76087c794f8
 --- /dev/null
 +++ b/include/pressensor_ble.h
-@@ -0,0 +1,740 @@
+@@ -0,0 +1,778 @@
 +#ifndef PRESSENSOR_BLE_H
 +#define PRESSENSOR_BLE_H
 +
@@ -350,6 +435,8 @@ index 0000000000000000000000000000000000000000..9d54dfcf9389a04ca30eed5414d8c760
 +#include <host/ble_gap.h>
 +#include <host/ble_gatt.h>
 +#include <host/ble_hs.h>
++#include <nimble/nimble_npl.h>
++#include <nimble/nimble_port.h>
 +#endif
 +
 +#define PRESSENSOR_NAME_MARKER "PRS"
@@ -380,7 +467,7 @@ index 0000000000000000000000000000000000000000..9d54dfcf9389a04ca30eed5414d8c760
 +};
 +
 +struct PressensorLink {
-+  PressensorLinkState state = PRESSENSOR_LINK_OFF;
++  volatile PressensorLinkState state = PRESSENSOR_LINK_OFF;
 +  PressensorScanEntry scanList[PRESSENSOR_SCAN_LIST_MAX];
 +  uint8_t scanListCount = 0;
 +  char targetMac[18] = { 0 };
@@ -394,8 +481,11 @@ index 0000000000000000000000000000000000000000..9d54dfcf9389a04ca30eed5414d8c760
 +  volatile bool dropped = false;
 +  volatile bool phaseDone = false;
 +  volatile bool phaseFailed = false;
++  volatile bool connectPending = false;
 +  volatile uint32_t generation = 0;
 +  volatile uint16_t connHandle = BLE_HS_CONN_HANDLE_NONE;
++  volatile uint16_t closingHandle = BLE_HS_CONN_HANDLE_NONE;
++  volatile unsigned long closeAttemptAt = 0;
 +  volatile uint16_t svcStartHandle = 0;
 +  volatile uint16_t svcEndHandle = 0;
 +  volatile uint16_t pressureValHandle = 0;
@@ -554,27 +644,90 @@ index 0000000000000000000000000000000000000000..9d54dfcf9389a04ca30eed5414d8c760
 +  portEXIT_CRITICAL(&pressensorMux);
 +}
 +
++static bool pressensorBleIdle() {
++  if (!BLEDevice::getInitialized() || !ble_hs_synced()) return false;
++  portENTER_CRITICAL(&pressensorMux);
++  const bool idle = !pressensorLink.connectPending &&
++                    pressensorLink.closingHandle == BLE_HS_CONN_HANDLE_NONE &&
++                    pressensorLink.connHandle == BLE_HS_CONN_HANDLE_NONE;
++  portEXIT_CRITICAL(&pressensorMux);
++  return idle && !ble_gap_disc_active();
++}
++
++static void pressensorTerminateOnHost(uint16_t handle) {
++  if (ble_gap_terminate(handle, BLE_ERR_REM_USER_CONN_TERM) != BLE_HS_ENOTCONN) return;
++  portENTER_CRITICAL(&pressensorMux);
++  if (pressensorLink.closingHandle == handle) pressensorLink.closingHandle = BLE_HS_CONN_HANDLE_NONE;
++  portEXIT_CRITICAL(&pressensorMux);
++}
++
++static void pressensorCloseOnHost(ble_npl_event *) {
++  portENTER_CRITICAL(&pressensorMux);
++  const bool cancel = pressensorLink.connectPending && pressensorLink.state != PRESSENSOR_LINK_CONNECTING;
++  const uint16_t handle = pressensorLink.closingHandle;
++  portEXIT_CRITICAL(&pressensorMux);
++  if (cancel) ble_gap_conn_cancel();
++  if (handle != BLE_HS_CONN_HANDLE_NONE) pressensorTerminateOnHost(handle);
++}
++
++static void pressensorScheduleClose() {
++  if (!BLEDevice::getInitialized() || !ble_hs_synced()) return;
++  static ble_npl_event event{};
++  if (event.event == nullptr) ble_npl_event_init(&event, pressensorCloseOnHost, nullptr);
++  ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &event);
++}
++
++static void pressensorBleTick() {
++  const unsigned long now = millis();
++  portENTER_CRITICAL(&pressensorMux);
++  const bool retry = (pressensorLink.closingHandle != BLE_HS_CONN_HANDLE_NONE ||
++                     (pressensorLink.connectPending && pressensorLink.state != PRESSENSOR_LINK_CONNECTING)) &&
++                     now - pressensorLink.closeAttemptAt >= 250;
++  if (retry) pressensorLink.closeAttemptAt = now;
++  portEXIT_CRITICAL(&pressensorMux);
++  if (retry) pressensorScheduleClose();
++}
++
 +static int pressensorGapEvent(struct ble_gap_event *event, void *arg) {
 +  const uint32_t generation = pressensorGenerationFromArg(arg);
 +  switch (event->type) {
-+    case BLE_GAP_EVENT_CONNECT:
++    case BLE_GAP_EVENT_CONNECT: {
++      const uint16_t handle = event->connect.conn_handle;
++      const bool connected = event->connect.status == 0;
++      if (connected) {
++        ble_gap_conn_desc peer;
++        if (ble_gap_conn_find(handle, &peer) != 0 || peer.role != BLE_GAP_ROLE_MASTER) return 0;
++      }
++      bool terminate = false;
 +      portENTER_CRITICAL(&pressensorMux);
-+      if (generation == pressensorLink.generation) {
-+        if (event->connect.status == 0) {
-+          pressensorLink.connHandle = event->connect.conn_handle;
++      if (generation == pressensorLink.generation && pressensorLink.connectPending) {
++        pressensorLink.connectPending = false;
++        if (pressensorLink.state != PRESSENSOR_LINK_CONNECTING) {
++          if (connected) {
++            pressensorLink.closingHandle = handle;
++            pressensorLink.closeAttemptAt = millis();
++            terminate = true;
++          }
++        } else if (connected) {
++          pressensorLink.connHandle = handle;
 +          pressensorLink.phaseDone = true;
 +        } else {
 +          pressensorLink.phaseFailed = true;
 +        }
 +      }
 +      portEXIT_CRITICAL(&pressensorMux);
++      if (terminate) pressensorTerminateOnHost(handle);
 +      return 0;
++    }
 +    case BLE_GAP_EVENT_DISCONNECT:
 +      portENTER_CRITICAL(&pressensorMux);
-+      if (generation == pressensorLink.generation &&
-+          event->disconnect.conn.conn_handle == pressensorLink.connHandle) {
-+        pressensorLink.connHandle = BLE_HS_CONN_HANDLE_NONE;
-+        pressensorLink.dropped = true;
++      if (generation == pressensorLink.generation) {
++        const uint16_t handle = event->disconnect.conn.conn_handle;
++        if (handle == pressensorLink.closingHandle) pressensorLink.closingHandle = BLE_HS_CONN_HANDLE_NONE;
++        if (handle == pressensorLink.connHandle) {
++          pressensorLink.connHandle = BLE_HS_CONN_HANDLE_NONE;
++          pressensorLink.dropped = true;
++        }
 +      }
 +      portEXIT_CRITICAL(&pressensorMux);
 +      return 0;
@@ -684,12 +837,11 @@ index 0000000000000000000000000000000000000000..9d54dfcf9389a04ca30eed5414d8c760
 +
 +static inline void pressensorDropLink(unsigned long retryDelayMs) {
 +  const unsigned long now = millis();
-+  bool cancelConnect;
-+  uint16_t handle;
 +  portENTER_CRITICAL(&pressensorMux);
-+  cancelConnect = pressensorLink.state == PRESSENSOR_LINK_CONNECTING;
-+  handle = pressensorLink.connHandle;
-+  pressensorLink.generation = pressensorLink.generation + 1;
++  const uint16_t handle = pressensorLink.connHandle;
++  const bool close = pressensorLink.connectPending || handle != BLE_HS_CONN_HANDLE_NONE;
++  if (handle != BLE_HS_CONN_HANDLE_NONE) pressensorLink.closingHandle = handle;
++  if (close) pressensorLink.closeAttemptAt = now;
 +  pressensorLink.connHandle = BLE_HS_CONN_HANDLE_NONE;
 +  pressensorLink.svcStartHandle = 0;
 +  pressensorLink.svcEndHandle = 0;
@@ -707,12 +859,7 @@ index 0000000000000000000000000000000000000000..9d54dfcf9389a04ca30eed5414d8c760
 +  portEXIT_CRITICAL(&pressensorMux);
 +
 +  pressensorClearBar();
-+  if (cancelConnect) {
-+    ble_gap_conn_cancel();
-+  }
-+  if (handle != BLE_HS_CONN_HANDLE_NONE) {
-+    ble_gap_terminate(handle, BLE_ERR_REM_USER_CONN_TERM);
-+  }
++  if (close) pressensorScheduleClose();
 +}
 +
 +static inline void pressensorLinkStop() {
@@ -742,20 +889,21 @@ index 0000000000000000000000000000000000000000..9d54dfcf9389a04ca30eed5414d8c760
 +  portEXIT_CRITICAL(&pressensorMux);
 +}
 +
-+static inline bool pressensorStartScan() {
++static inline bool pressensorStartScan(bool picker = false) {
 +  if (!BLEDevice::getInitialized()) {
 +    return false;
 +  }
 +  portENTER_CRITICAL(&pressensorMux);
-+  const bool hasTarget = pressensorLink.targetMac[0] != 0;
-+  if (hasTarget) {
++  const bool canScan = picker || pressensorLink.targetMac[0] != 0;
++  if (canScan) {
++    if (picker) pressensorLink.targetMac[0] = 0;
 +    pressensorLink.scanListCount = 0;
 +    pressensorLink.matchFound = false;
 +    pressensorLink.scanEnded = false;
 +    pressensorLink.scanActive = true;
 +  }
 +  portEXIT_CRITICAL(&pressensorMux);
-+  if (!hasTarget) {
++  if (!canScan) {
 +    return false;
 +  }
 +
@@ -788,6 +936,10 @@ index 0000000000000000000000000000000000000000..9d54dfcf9389a04ca30eed5414d8c760
 +}
 +
 +static inline void pressensorStartConnect() {
++  if (!BLEDevice::getInitialized()) {
++    pressensorDropLink(PRESSENSOR_RESCAN_DELAY_MS);
++    return;
++  }
 +  ble_addr_t peerAddr = {};
 +  uint32_t generation;
 +  const unsigned long now = millis();
@@ -797,6 +949,7 @@ index 0000000000000000000000000000000000000000..9d54dfcf9389a04ca30eed5414d8c760
 +  pressensorLink.scanActive = false;
 +  pressensorLink.generation = pressensorLink.generation + 1;
 +  generation = pressensorLink.generation;
++  pressensorLink.connectPending = true;
 +  pressensorLink.connHandle = BLE_HS_CONN_HANDLE_NONE;
 +  pressensorLink.phaseDone = false;
 +  pressensorLink.phaseFailed = false;
@@ -804,10 +957,6 @@ index 0000000000000000000000000000000000000000..9d54dfcf9389a04ca30eed5414d8c760
 +  pressensorLink.state = PRESSENSOR_LINK_CONNECTING;
 +  portEXIT_CRITICAL(&pressensorMux);
 +
-+  if (!BLEDevice::getInitialized()) {
-+    pressensorDropLink(PRESSENSOR_RESCAN_DELAY_MS);
-+    return;
-+  }
 +  char addr[18];
 +  snprintf(addr, sizeof(addr), "%02x:%02x:%02x:%02x:%02x:%02x",
 +           peerAddr.val[5], peerAddr.val[4], peerAddr.val[3], peerAddr.val[2], peerAddr.val[1], peerAddr.val[0]);
@@ -819,6 +968,9 @@ index 0000000000000000000000000000000000000000..9d54dfcf9389a04ca30eed5414d8c760
 +  }
 +  if (rc != 0) {
 +    Serial.printf("[pressensor] connect start failed rc=%d\n", rc);
++    portENTER_CRITICAL(&pressensorMux);
++    pressensorLink.connectPending = false;
++    portEXIT_CRITICAL(&pressensorMux);
 +    pressensorDropLink(PRESSENSOR_RESCAN_DELAY_MS);
 +  }
 +}
@@ -870,6 +1022,10 @@ index 0000000000000000000000000000000000000000..9d54dfcf9389a04ca30eed5414d8c760
 +      waitMs = pressensorLink.scanWaitMs;
 +      portEXIT_CRITICAL(&pressensorMux);
 +      if (millis() - waitStartedAt >= waitMs) {
++#if HDS_ENABLE_GRINDER
++        if (!grinderBleIdle()) return;
++#endif
++        if (!pressensorBleIdle()) return;
 +        if (pressensorStartScan()) {
 +          portENTER_CRITICAL(&pressensorMux);
 +          pressensorLink.state = PRESSENSOR_LINK_SCANNING;
@@ -1042,26 +1198,41 @@ index 0000000000000000000000000000000000000000..9d54dfcf9389a04ca30eed5414d8c760
 +  return notifyAt != 0 && millis() - notifyAt < PRESSENSOR_STALE_MS;
 +}
 +
-+static inline uint8_t pressensorBlockingScan() {
-+  if (!BLEDevice::getInitialized()) {
-+    return 0;
-+  }
-+  pressensorLinkStop();
-+  BLEScan *scan = BLEDevice::getScan();
-+  scan->setAdvertisedDeviceCallbacks(&pressensorScanCallbacks, false);
-+  scan->setActiveScan(true);
-+  scan->setInterval(160);
-+  scan->setWindow(80);
++#include "pressensor_picker_ble.h"
++
++#endif
+diff --git a/include/pressensor_picker_ble.h b/include/pressensor_picker_ble.h
+new file mode 100644
+--- /dev/null
++++ b/include/pressensor_picker_ble.h
+@@ -0,0 +1,43 @@
++#ifndef PRESSENSOR_PICKER_BLE_H
++#define PRESSENSOR_PICKER_BLE_H
++
++static bool pressensorStartPickerScan() {
++#if HDS_ENABLE_GRINDER
++  if (!grinderBleIdle()) return false;
++#endif
++  return pressensorBleIdle() && pressensorStartScan(true);
++}
++
++static bool pressensorPickerScanActive() {
 +  portENTER_CRITICAL(&pressensorMux);
-+  pressensorLink.scanListCount = 0;
-+  pressensorLink.targetMac[0] = 0;
-+  pressensorLink.matchFound = false;
-+  pressensorLink.scanEnded = false;
-+  pressensorLink.scanActive = true;
++  const bool active = pressensorLink.scanActive;
 +  portEXIT_CRITICAL(&pressensorMux);
-+  scan->start(PRESSENSOR_SCAN_SECONDS, false);
++  return active;
++}
++
++static uint8_t pressensorFinishPickerScan() {
 +  portENTER_CRITICAL(&pressensorMux);
++  const bool active = pressensorLink.scanActive;
 +  pressensorLink.scanActive = false;
++  portEXIT_CRITICAL(&pressensorMux);
++  if (!BLEDevice::getInitialized()) return 0;
++  BLEScan *scan = BLEDevice::getScan();
++  if (active) scan->stop();
++
++  portENTER_CRITICAL(&pressensorMux);
 +  for (uint8_t i = 0; i + 1 < pressensorLink.scanListCount; i++) {
 +    for (uint8_t j = i + 1; j < pressensorLink.scanListCount; j++) {
 +      if (pressensorLink.scanList[j].rssi > pressensorLink.scanList[i].rssi) {
@@ -1073,7 +1244,7 @@ index 0000000000000000000000000000000000000000..9d54dfcf9389a04ca30eed5414d8c760
 +  }
 +  const uint8_t count = pressensorLink.scanListCount;
 +  portEXIT_CRITICAL(&pressensorMux);
-+  scan->clearResults();
++  if (!active) scan->clearResults();
 +  return count;
 +}
 +
@@ -1336,7 +1507,7 @@ index 0000000000000000000000000000000000000000..476ec411d17539a1b35bd235faca2162
 +}
 +
 +static inline void pressensorRuntimeTick(float weight, bool shotLogicPaused) {
-+  if (!pressensorSettings.enabled) {
++  if (!pressensorSettings.enabled || pressensorSensorPicker != PressensorSensorPicker::Idle) {
 +    return;
 +  }
 +  if (pressensorGetLinkState() == PRESSENSOR_LINK_OFF && pressensorSettings.selectedMac[0] != 0) {
@@ -1409,7 +1580,18 @@ diff --git a/src/hds.ino b/src/hds.ino
 index 6c2390f..db7841a 100644
 --- a/src/hds.ino
 +++ b/src/hds.ino
-@@ -2369,6 +2369,9 @@ void loop() {
+@@ -2333,6 +2333,10 @@ void loop() {
+     invalidateMenuFrame();
+   }
+ 
++#if HDS_ENABLE_PRESSENSOR
++  pressensorBleTick();
++  if (!b_menu) pressensorCancelSensorSelection();
++#endif
+   processBleStatusResponse();
+   processBleVoltageResponse();
+   serviceFuelGauge();
+@@ -2369,6 +2373,9 @@ void loop() {
  #endif
  #if HDS_ENABLE_GRINDER
        || grinderRuntimeKeepsAwake()
@@ -1419,7 +1601,7 @@ index 6c2390f..db7841a 100644
  #endif
    ) {
      power_off(-1);
-@@ -2431,6 +2434,9 @@ void loop() {
+@@ -2431,6 +2438,9 @@ void loop() {
  #endif
  #if HDS_ENABLE_GRINDER
        grinderRuntimeTick(f_displayedValue);
@@ -1429,8 +1611,7 @@ index 6c2390f..db7841a 100644
  #endif
        showMenu();
      } else if (GPIO_power_on_with == BATTERY_CHARGING && !b_calibration) {
-@@ -2546,7 +2552,16 @@ void loop() {
-         }
+@@ -2708,6 +2718,15 @@ void loop() {
          pureScale();
          tapDetectTick();
 +#if HDS_ENABLE_PRESSENSOR
@@ -1444,9 +1625,9 @@ index 6c2390f..db7841a 100644
          updateOled();
 +#endif
  #if HDS_ENABLE_GRINDER
-         grinderRuntimeTick(f_displayedValue);
+         grinderRuntimeTick(f_displayedValue, grinderFastWeightSequence != priorWeightSequence);
  #endif
-@@ -2899,6 +2914,123 @@ void drawGrinder() {
+@@ -2899,6 +2918,123 @@ void drawGrinder() {
  }
  #endif
 
@@ -1587,7 +1768,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..bc33d30dbd1278860c73cbbac9cfaac145eea652
 --- /dev/null
 +++ b/tools/test_pressensor_ble_contract.py
-@@ -0,0 +1,276 @@
+@@ -0,0 +1,278 @@
 +from pathlib import Path
 +import shutil
 +import subprocess
@@ -1756,6 +1937,8 @@ index 0000000000000000000000000000000000000000..bc33d30dbd1278860c73cbbac9cfaac1
 +  template<class... Args> void printf(const char*, Args...) {}
 +} Serial;
 +enum { PRESSENSOR_LINK_OFF, PRESSENSOR_LINK_STREAMING };
++enum class PressensorSensorPicker { Idle };
++constexpr auto pressensorSensorPicker = PressensorSensorPicker::Idle;
 +int pressensorGetLinkState() { return PRESSENSOR_LINK_STREAMING; }
 +void pressensorApplyLinkTarget() {}
 +void pressensorLinkTick() {}
@@ -1816,7 +1999,7 @@ index 0000000000000000000000000000000000000000..bc33d30dbd1278860c73cbbac9cfaac1
 +    require(
 +        ble,
 +        "generation == pressensorLink.generation",
-+        "event->disconnect.conn.conn_handle == pressensorLink.connHandle",
++        "handle == pressensorLink.connHandle",
 +        "event->notify_rx.conn_handle == pressensorLink.connHandle",
 +        "pressensorLink.generation = pressensorLink.generation + 1;",
 +    )

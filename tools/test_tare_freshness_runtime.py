@@ -41,6 +41,7 @@ bool refreshScaleDatasetAfterDiscontinuity(const char*) {
   scale.bufferedRaw = scale.currentRaw;
   return true;
 }
+void tareScaleFromDataset(bool userRequested) { @DATASET_TARE@ }
 bool tareScaleWhenAdcReady(const char *context, bool userRequested) { @TARE@ }
 void resetScale(int samples, unsigned long sampleAt) {
   scale.info = {samples, samples, false, sampleAt};
@@ -92,7 +93,8 @@ int main() {
   resetScale(1, ULONG_MAX - 300);
   expectTare(1, 500);
 }
-'''.replace("@TARE@", block_after(firmware, "bool tareScaleWhenAdcReady("))
+'''.replace("@DATASET_TARE@", block_after(firmware, "void tareScaleFromDataset("))
+    harness = harness.replace("@TARE@", block_after(firmware, "bool tareScaleWhenAdcReady("))
     with tempfile.TemporaryDirectory() as directory:
         source = Path(directory) / "tare.cpp"
         binary = Path(directory) / "tare.exe"

@@ -830,7 +830,7 @@ index 4a40df7df16b7a06cd52c5d0878f063e6f91ae36..5e36cd31ade2e0b128ae1838c08bb50a
  
  inline bool integrationRestartSafe(bool shutdownUnconfirmed, bool relayOn,
 diff --git a/include/menu.h b/include/menu.h
-index 590311fd020b863b1fa2a35e5707173fae0d0697..72a8ec40ea7eaa3f635d38e1f0132bf411ca3749 100644
+index bd5b6ea0b74d2716a68532a308fdc2032d76eccf..d7e8962e6cefdf36ff337c17c63aeead942729e1 100644
 --- a/include/menu.h
 +++ b/include/menu.h
 @@ -5,6 +5,9 @@
@@ -843,7 +843,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..72a8ec40ea7eaa3f635d38e1f0132bf4
  #if HDS_FEATURE_WIFI
  #include "mdns_name.h"
  #include "wifi_setup.h"
-@@ -281,6 +284,49 @@ int powerMenuSize() {
+@@ -282,6 +285,49 @@ int powerMenuSize() {
  const Menu menuInfoBack = { "Back", NULL, NULL, &menuInfo };
  const Menu *const infoMenu[] = { &menuInfoBack, &menuStatus, &menuAbout, &menuBatInfo };
  
@@ -893,7 +893,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..72a8ec40ea7eaa3f635d38e1f0132bf4
  #if HDS_ENABLE_GRINDER
  const Menu menuGrinderBack = { "Back", NULL, NULL, &menuGrinder };
  char menuGrinderEnabledLabel[] = "Enabled o";
-@@ -301,6 +347,9 @@ const Menu *const mainMenu[] = {
+@@ -302,6 +348,9 @@ const Menu *const mainMenu[] = {
    &menuExit,
    &menuScale,
    &menuConnections,
@@ -903,7 +903,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..72a8ec40ea7eaa3f635d38e1f0132bf4
    &menuDisplay,
    &menuPower,
  #if HDS_ENABLE_GRINDER
-@@ -362,7 +411,7 @@ void toggleAppText() {
+@@ -364,7 +413,7 @@ void toggleAppText() {
    invalidateEnergyOledFrame();
  }
  
@@ -912,7 +912,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..72a8ec40ea7eaa3f635d38e1f0132bf4
  void blockIntegrationChange() {
  #if HDS_ENABLE_GRINDER
    if (grinderRuntime.shutdownUnconfirmed && grinderRuntime.state == GRINDER_STATE_ERROR) {
-@@ -385,6 +434,17 @@ void toggleIntegration(IntegrationMode mode) {
+@@ -387,6 +436,17 @@ void toggleIntegration(IntegrationMode mode) {
      showStoredAction("Integration", next != IntegrationMode::None, false);
      return;
    }
@@ -941,7 +941,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..72a8ec40ea7eaa3f635d38e1f0132bf4
  #endif
    refreshMenuRows();
    showStoredAction("Integration", next != IntegrationMode::None, true);
-@@ -1718,7 +1782,127 @@ void calibrateVoltage() {
+@@ -1695,7 +1759,127 @@ void calibrateVoltage() {
    Serial.println(f_batteryCalibrationFactor);
  }
  
@@ -1069,7 +1069,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..72a8ec40ea7eaa3f635d38e1f0132bf4
    updateToggleLabel(menuAppTextLabel, appTextIsEnabled());
    updateToggleLabel(menuHeartbeatLabel, b_requireHeartBeat);
    updateToggleLabel(menuBleButtonsLabel, b_btnFuncWhileConnected);
-@@ -1812,6 +1996,11 @@ void selectMenu() {
+@@ -1811,6 +1995,11 @@ void selectMenu() {
      } else if (currentSelection == &menuConnections) {
        currentMenu = connectionsMenu;
        currentMenuSize = connectionsMenuSize();
@@ -1082,10 +1082,10 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..72a8ec40ea7eaa3f635d38e1f0132bf4
        currentMenu = displayMenu;
        currentMenuSize = getMenuSize(displayMenu);
 diff --git a/include/parameter.h b/include/parameter.h
-index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..5cc220ffab58cd1020bc98dcb83bfb2fca0d5268 100644
+index 9b82ae506ac0ab551bb387fbb75360c0d3993cfd..3338a3080103a9f68dc45f8a05e440109460fe01 100644
 --- a/include/parameter.h
 +++ b/include/parameter.h
-@@ -184,6 +184,110 @@ inline bool websocketHasClients() {
+@@ -185,6 +185,110 @@ inline bool websocketHasClients() {
  volatile bool g_timerRunning = false;
  volatile unsigned long g_timerElapsed = 0;
  
@@ -1196,7 +1196,7 @@ index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..5cc220ffab58cd1020bc98dcb83bfb2f
  // Websocket pending-command mask. Set on the AsyncTCP task by the WS event
  // callback; drained on the main loop. Defers hardware-touching ops (u8g2,
  // stopWatch, power-rail GPIOs) so they never race the main loop.
-@@ -203,6 +307,20 @@ const uint32_t WSP_RESET       = 1u << 12;
+@@ -204,6 +308,20 @@ const uint32_t WSP_RESET       = 1u << 12;
  const uint32_t WSP_BLE_GYRO    = 1u << 13;
  const uint32_t WSP_OTA_RESET   = 1u << 14;
  const uint32_t WSP_DISPLAY_RESTORE = 1u << 15;
@@ -1530,7 +1530,7 @@ index a36a6949225104a19b84f851e4e6d6811c83e881..c0334d141ed7b8def8f6d436b8b339d6
  extends = env:esp32s3
  custom_sdkconfig = file://sdkconfig.energy-menu.defaults
 diff --git a/src/hds.ino b/src/hds.ino
-index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3e1f2915c 100644
+index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426315415da 100644
 --- a/src/hds.ino
 +++ b/src/hds.ino
 @@ -4,6 +4,9 @@
@@ -1543,7 +1543,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
  #if HDS_ENABLE_ENERGY_MENU
  #include "energy_idle_wake.h"
  void applyEnergyDisplayCommand(bool enabled);
-@@ -623,6 +626,17 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
+@@ -625,6 +628,17 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
  }
  
  void scaleTimer() {
@@ -1561,7 +1561,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
    if (stopWatch.isRunning() == false) {
      if (stopWatch.elapsed() == 0) {
        stopWatch.start();
-@@ -856,6 +870,12 @@ void buttonCircle_LongPressed() {
+@@ -858,6 +872,12 @@ void buttonCircle_LongPressed() {
      if (GPIO_power_on_with == BATTERY_CHARGING) {
        wakeFromChargingUi(BUTTON_CIRCLE);
      }
@@ -1574,7 +1574,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
    }
  }
  
-@@ -868,6 +888,13 @@ void buttonSquare_LongPressed() {
+@@ -870,6 +890,13 @@ void buttonSquare_LongPressed() {
      if (GPIO_power_on_with == BATTERY_CHARGING) {
        wakeFromChargingUi(BUTTON_SQUARE);
      }
@@ -1588,7 +1588,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
    }
  }
  
-@@ -1053,6 +1080,10 @@ void setup() {
+@@ -1055,6 +1082,10 @@ void setup() {
      Serial.println("Integration settings init failed!");
      while (true) delay(1000);
    }
@@ -1599,7 +1599,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
  #endif
  
    b_quickBoot = storageGetBool(KEY_QUICK_BOOT, false);
-@@ -1312,6 +1343,10 @@ void setup() {
+@@ -1314,6 +1345,10 @@ void setup() {
    b_autoSleep = storageGetBool(KEY_AUTO_SLEEP, true);
    b_tapTareEnabled = storageGetBool(KEY_TAP_TARE, false);
    b_tapTimerEnabled = storageGetBool(KEY_TAP_TIMER, false);
@@ -1610,7 +1610,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
    if (b_mode > 1) {
      b_mode = 0;
      storagePutInt(KEY_MODE, b_mode);
-@@ -1699,6 +1734,9 @@ void pureScale() {
+@@ -1718,6 +1753,9 @@ void pureScale() {
  #endif
    static unsigned long t_zeroDisplayMismatch = 0;
  
@@ -1620,7 +1620,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
    if (t_lastScaleData == 0) {
      t_lastScaleData = millis();
    }
-@@ -1732,6 +1770,9 @@ void pureScale() {
+@@ -1751,6 +1789,9 @@ void pureScale() {
      t_lastScaleData = millis();
    }
  
@@ -1630,7 +1630,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
    if (b_newDataReady) {
      float raw_weight = scale.getData();
      updatePressSampling();
-@@ -1809,9 +1850,27 @@ void pureScale() {
+@@ -1828,10 +1869,32 @@ void pureScale() {
        }
      }
  
@@ -1654,21 +1654,16 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
 +    hdsDrsApplyEspressoPrimeTare();
 +    if (hdsDrsIsActive()) hdsDrsServiceContainerCapture(drsFreshSample);
 +  }
-+#endif
-   if (!b_bootFreshTarePending && scale.getTareStatus()) {
-     t_tareStatus = millis();
-     b_weight_quick_zero = false;
-@@ -1819,6 +1878,9 @@ void pureScale() {
-     resetStableOutput();
-     resetDriftCompensation();
-     f_displayedValue = 0.0;
-+#if HDS_ENABLE_HDS_DRS
++  if (completeScaleTare() && hdsDrsIsActive()) {
 +    hdsDrsOnTareComplete(drsEspressoCupTareRequested);
++  }
++#else
+   completeScaleTare();
 +#endif
- #if HDS_ENABLE_GRINDER
-     f_grinder_fast_weight = 0.0f;
-     grinderRuntimeNotifyTareComplete();
-@@ -1843,6 +1905,9 @@ void pureScale() {
+   if (b_weight_quick_zero && millis() - t_quickZeroStart > QUICK_ZERO_HOLD_TIMEOUT) {
+     Serial.println("Quick zero timeout. Releasing display zero hold.");
+     b_weight_quick_zero = false;
+@@ -1848,6 +1911,9 @@ void pureScale() {
      f_displayedValue = 0.0;
      resetDriftCompensation();
    }
@@ -1678,7 +1673,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
  }
  
  float getTemperatureDriftCompensation() {
-@@ -1929,6 +1994,12 @@ void resetScaleOutputAfterAdcDiscontinuity() {
+@@ -1934,6 +2000,12 @@ void resetScaleOutputAfterAdcDiscontinuity() {
    resetStableOutput();
    resetDriftCompensation();
    f_displayedValue = 0.0;
@@ -1691,7 +1686,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
  #if HDS_ENABLE_GRINDER
    f_grinder_fast_weight = 0.0f;
  #endif
-@@ -2648,6 +2719,9 @@ void loop() {
+@@ -2689,6 +2761,9 @@ void loop() {
            }
          } else if (hasRemoteTareRequest()) {
            uint8_t remoteTareRequests = consumeRemoteTareRequests();
@@ -1701,7 +1696,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
            bool tareDone = tareScaleWhenAdcReady("remote tare", true);
            if (tareDone) {
              Serial.print("Tare by remote command");
-@@ -2689,10 +2763,90 @@ void chargingOLED(int perc, float voltage) {
+@@ -2734,10 +2809,90 @@ void chargingOLED(int perc, float voltage) {
  }
  
  
@@ -1793,7 +1788,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
    const bool promptChanged = showPrompt != appPromptScrollState.visible ||
      (showPrompt && promptFrame.displayGeneration != appPromptScrollState.generation);
    if (promptChanged) {
-@@ -2722,6 +2876,10 @@ void updateOled() {
+@@ -2767,6 +2922,10 @@ void updateOled() {
          signature = mixEnergyDisplayText(signature, promptFrame.text);
          signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(promptX));
        }
@@ -1804,7 +1799,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
        if (!energyRuntime.oledFrames.shouldRender(
              true, signature, frameNow, 1000)) {
          return;
-@@ -2737,30 +2895,35 @@ void updateOled() {
+@@ -2782,30 +2941,35 @@ void updateOled() {
          u8g2.setDisplayRotation(U8G2_R2);
        u8g2.setFontMode(1);
        u8g2.setDrawColor(1);
@@ -1854,7 +1849,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
        drawShutdownFail();
        drawAbout();
        drawDebug();
-@@ -2769,6 +2932,186 @@ void updateOled() {
+@@ -2814,6 +2978,186 @@ void updateOled() {
    }
  }
  

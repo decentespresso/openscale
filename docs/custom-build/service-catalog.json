@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "custom_ota_signing_key_generation": 1,
-  "catalog_revision": "274d87ddc1ce58f9d3bc10c533da8254c5f189b085e498c87be36969f73f75af",
+  "catalog_revision": "aab9c72771c39fcc5b1e58f3e421ac523c7a4f2bee35c3e71cd1fa1adb3821b8",
   "firmware_refs": [
     "v3.1.14",
     "v3.1.14-preview.3",
@@ -163,10 +163,6 @@
       ]
     },
     "grinder": {
-      "requires": [
-        "wifi",
-        "mdns"
-      ],
       "firmware_refs": [
         "v3.1.14",
         "v3.1.14-preview.3",
@@ -175,7 +171,34 @@
         "v3.1.15",
         "v3.1.16",
         "v3.1.17"
-      ]
+      ],
+      "requires_by_ref": {
+        "v3.1.14": [
+          "wifi",
+          "mdns"
+        ],
+        "v3.1.14-preview.3": [
+          "wifi",
+          "mdns"
+        ],
+        "v3.1.14-preview.4": [
+          "wifi",
+          "mdns"
+        ],
+        "main": [],
+        "v3.1.15": [
+          "wifi",
+          "mdns"
+        ],
+        "v3.1.16": [
+          "wifi",
+          "mdns"
+        ],
+        "v3.1.17": [
+          "wifi",
+          "mdns"
+        ]
+      }
     },
     "energy-menu": {
       "requires": [],
@@ -394,7 +417,7 @@
       },
       "patches": {
         "main": {
-          "sha256": "48bb16b528ad645481afcd3ed01cafb349e56d6eda38ee55e62c9d903452eb68"
+          "sha256": "e8f25f713a7253dcb0e7135e2591ba1cf81974a49fc463b8020a0555990c76ce"
         },
         "v3.1.17": {
           "sha256": "48bb16b528ad645481afcd3ed01cafb349e56d6eda38ee55e62c9d903452eb68"
@@ -459,7 +482,7 @@
       },
       "patches": {
         "main": {
-          "sha256": "a820251bc97b93cfacf58c42b3ea6c3a9699b5a8cf545cd5493e72908460c16c"
+          "sha256": "81f10e222d7508e7500f6e3290083ad25b31b1cd6e2c7898e7196d35bd4969ac"
         },
         "v3.1.14": {
           "sha256": "4a98719ba31c44ee490d39912a752ce70fb6e270b89eedee1ef90d71d313b378"

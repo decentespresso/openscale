@@ -99,6 +99,35 @@ test("offers stable releases and main with 3.1.17 selected by default", async ()
   }
 });
 
+test("grinder runs on BLE-only main and keeps WiFi on tagged releases", async () => {
+  const shipped = JSON.parse(await readFile(
+    new URL("../../../docs/custom-build/catalog.json", import.meta.url), "utf8",
+  ));
+  const selection = {firmware_ref: "main", features: [], plugins: ["grind-by-weight"]};
+  assert.deepEqual(resolveSelection(shipped, selection).features, ["grinder"]);
+  assert.deepEqual(resolveSelection(shipped, {...selection, firmware_ref: "v3.1.17"}).features,
+    ["grinder", "mdns", "webserver", "wifi"]);
+  const paired = {...selection, plugins: [...selection.plugins, "pressensor"]};
+  assert.deepEqual(resolveSelection(shipped, paired).plugins, paired.plugins);
+  assert.deepEqual(resolveSelection(shipped, paired).features, ["grinder"]);
+  assert.equal(optionReason(shipped, selection, "plugin", "pressensor"), "");
+  assert.equal(optionReason(shipped, {...selection, plugins: ["pressensor"]}, "plugin", "grind-by-weight"), "");
+  assert.doesNotThrow(() => resolveSelection(shipped, {...paired, firmware_ref: "v3.1.17"}));
+  assert.throws(() => resolveSelection(shipped, {...paired, firmware_ref: "v3.1.15"}), /plugin_conflict/);
+});
+
+test("SofronioDRS coexists with the integrations supported by each firmware ref", async () => {
+  const shipped = JSON.parse(await readFile(
+    new URL("../../../docs/custom-build/catalog.json", import.meta.url), "utf8",
+  ));
+  const selected = {
+    firmware_ref: "v3.1.17", features: ["energy-menu"],
+    plugins: ["default-web-apps", "grind-by-weight", "hds-drs", "pressensor"],
+  };
+  assert.deepEqual(resolveSelection(shipped, selected).plugins, selected.plugins);
+  assert.deepEqual(resolveSelection(shipped, {...selected, firmware_ref: "main"}).plugins, selected.plugins);
+});
+
 
 test("main builds require confirmation and cancellation sends no request", async () => {
   const source = await readFile(new URL("../../../docs/custom-build/app.js", import.meta.url), "utf8");
