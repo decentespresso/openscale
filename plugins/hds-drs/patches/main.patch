@@ -2497,7 +2497,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..61f1228361e91cafb00cb9c8ecb30cda8f950d04
 --- /dev/null
 +++ b/tools/test_hds_drs_handoff.py
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,128 @@
 +import os
 +from pathlib import Path
 +import shutil
@@ -2603,8 +2603,10 @@ index 0000000000000000000000000000000000000000..61f1228361e91cafb00cb9c8ecb30cda
 +  assertOwner(Mode::None);
 +  assert(!drsContainerCapture && drsContainerCaptureStableSince == 0 && drsContainerCaptureLast == 0.0f);
 +#else
-+  assertOwner(Mode::None);
++  assert(activeIntegration == Mode::None && selectedIntegration == Mode::None);
++  assert(!grinderSettings.enabled && !pressensorSettings.enabled);
 +  assert(!storeIntegrationMode(Mode::Drs));
++  assert(settingsPreferences.getUChar(KEY_ACTIVE_INTEGRATION, 255) == static_cast<uint8_t>(Mode::Drs));
 +#endif
 +}
 +'''

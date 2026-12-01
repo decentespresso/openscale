@@ -417,7 +417,7 @@
       },
       "patches": {
         "main": {
-          "sha256": "354c66c8af66f3b863f03ad62996af085c19dbbbd44dff4edace0820fa6eb208"
+          "sha256": "5673f2e31d34401929a91ab3469a4eae80b253e307efbccaa2b86744f0afcdce"
         },
         "v3.1.17": {
           "sha256": "48bb16b528ad645481afcd3ed01cafb349e56d6eda38ee55e62c9d903452eb68"
