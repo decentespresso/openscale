@@ -20,6 +20,14 @@ To build and flash the scale from your computer, make sure you have the `pio` co
 After this, one can simply use `$pio run -t upload` and platformio will build and flash the firmware to the connected Esp32s3 chip.
 
 
+# New in 3.1.18
+
+- Standard firmware includes [Grind by Weight over Bluetooth](plugins/grind-by-weight/README.md). Enable it in the scale menu and select your plug. No Custom Build is needed. The plug must run the Bluetooth version of Tasmota Auto Doser; the old WiFi/TCP plug firmware is not compatible.
+- After a dose, the scale automatically tares the next settled cup before restarting the grinder.
+- The WiFi Status screen shows the setup hotspot name and IP address during provisioning. Battery Info now labels battery health `BH` and charge level `CL`.
+- The browser firmware upload verifies the bytes of the selected binary and shows when an update is finished and the scale is restarting.
+- The SofronioDRS custom plugin adds shot timing, charts, and exports. Custom builds can include both Pressensor and the Bluetooth grinder, but only one can run at a time.
+
 # New in 3.1.17
 
 See the [v3.1.17 release notes and downloads](https://github.com/decentespresso/openscale/releases/tag/v3.1.17)
@@ -111,7 +119,7 @@ Development builds require confirmation and are for testing. Download a build
 for USB installation or assign it to linked scales for signed WiFi installation.
 
 Custom builds from the `v3.1.17` release tag use `3.1.17-custom`; builds
-from this version of `main` use `3.1.17-main-custom`. Older tags keep their
+from this version of `main` use `3.1.18-main-custom`. Older tags keep their
 own version numbers. Firmware 3.1.15 does not include App Text or the
 combined Pressensor and Grind by Weight integration.
 

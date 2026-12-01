@@ -2,7 +2,7 @@
 
 HDS support for using a Tasmota smart plug as a grinder power switch.
 
-Match the plug firmware to the HDS firmware ref you selected in the custom build configurator: `main` uses BLE, while tags through `v3.1.17` use WiFi/TCP. The two plug firmwares are not interchangeable.
+Stock HDS 3.1.18 includes Grind by weight over BLE. To include it in a custom build, select the `Grind by weight` plugin. Match the plug firmware to the scale: `main` and HDS 3.1.18 use BLE; tags through `v3.1.17` use WiFi/TCP. The plug firmwares are not interchangeable.
 
 ## What It Does
 
@@ -18,17 +18,17 @@ The grinder itself still needs to be ready to run. This feature controls power t
 
 ## Setup
 
-### Tagged Firmware: WiFi
+### HDS 3.1.17 and Earlier: WiFi
 
 1. Install [Tasmota Auto Doser v1.1.0](https://github.com/decentespresso/tasmota-auto-doser/releases/tag/v1.1.0) for your plug model. Connect the plug to a trusted WiFi network using the [plug setup guide](https://github.com/decentespresso/tasmota-auto-doser/blob/v1.1.0/docs/plug-setup.md).
 2. Build the chosen HDS tag with the `Grind by weight` plugin, flash it to the scale, and connect the scale to the same WiFi network. The network must allow local connections and mDNS discovery between the devices.
 3. Open `Grind by weight` in the HDS OLED menu, enable it, and use `Select Plug` to choose the plug by its factory MAC address.
 4. Adjust the dosing settings as needed and leave the menu with `Back`.
 
-### Main Firmware: BLE
+### HDS 3.1.18 and Main: BLE
 
-1. Back up the plug settings and keep both previous firmware images for rollback. Install the [matching BLE grinder firmware](https://github.com/decentespresso/tasmota-auto-doser/pull/20) for your plug model. The plug's WiFi remains available for settings and updates; this grinder connection does not need WiFi on either device.
-2. Build `main` with the `Grind by weight` plugin and flash it to the HDS scale. Power on with the circle button to enable BLE.
+1. Back up the plug settings and keep both previous firmware images for rollback. Install the [Bluetooth-only Tasmota Auto Doser v2.0.0 prerelease](https://github.com/decentespresso/tasmota-auto-doser/releases/tag/v2.0.0) for your plug model. The plug's WiFi remains available for settings and updates; grinder control does not need WiFi on either device.
+2. Install stock HDS 3.1.18, or flash a Custom Build with the `Grind by weight` plugin on `main` or `v3.1.18`. Power on with the circle button to enable BLE.
 3. Open `Grind by weight` in the HDS OLED menu, enable it, and use `Select Plug` to choose the plug by its factory MAC address.
 4. Adjust the dosing settings as needed and leave the menu with `Back`.
 
@@ -43,9 +43,9 @@ Disconnect the grinder. Use a lamp so you can see whether the outlet is energize
 3. Put the empty dosing cup in its normal position and tare the scale.
 4. Wait for `Ready` and confirm that the plug relay switches on.
 5. Add weight gradually until the cutoff is reached and confirm that the plug switches off.
-6. Remove the weight and return the empty cup. On `main`, verify the scale tares the settled cup before the plug switches on again and the display returns to `Ready`.
+6. Remove the weight and return the empty cup. On BLE firmware, verify the scale tares the settled cup before the plug switches on again and the display returns to `Ready`.
 
-On `main`, repeat with Windows Decaid connected to the physical scale over BLE and WiFi unavailable to both devices. Confirm Decaid reports weight during dosing and automatic plug reconnection, and remains connected while the scale scans for plugs. This test does not qualify a tablet with a real DE1 connected.
+On BLE firmware, repeat with Windows Decaid connected to the physical scale over BLE and WiFi unavailable to both devices. Confirm Decaid reports weight during dosing and automatic plug reconnection, and remains connected while the scale scans for plugs. This test does not qualify a tablet with a real DE1 connected.
 
 ## Settings
 
@@ -62,7 +62,7 @@ Zero hold: 1000 ms
 Target tolerance: 0.5 g
 ```
 
-Tagged firmware keeps WiFi on at boot when the grinder is enabled; `main` does not change your WiFi setting. Entering the grinder menu while the plug is armed sends OFF first. The plug connection stays open where possible, and leaving the menu rearms only after stable zero.
+Older WiFi grinder firmware keeps WiFi on at boot when the grinder is enabled; BLE grinder firmware does not change your WiFi setting. Entering the grinder menu while the plug is armed sends OFF first. The plug connection stays open where possible, and leaving the menu rearms only after stable zero.
 
 The cutoff threshold is:
 
@@ -95,7 +95,7 @@ The earlier cutoff allows for grounds that continue falling after power is remov
 9. The scale sends fast OFF when cutoff is reached.
 10. Remove the filled cup.
 11. Put the empty cup back.
-12. After the empty cup settles inside the zero range for the configured hold time, `main` automatically tares it before switching the plug back on. Tags through `v3.1.17` rearm without auto-tare.
+12. After the empty cup settles inside the zero range for the configured hold time, BLE firmware automatically tares it before switching the plug back on. Tags through `v3.1.17` rearm without auto-tare.
 
 After a reconnect, the relay stays off. Remove and return the cup to resume without another manual tare. Automatic startup, charging-wake, and ADC-recovery tares do not arm the grinder.
 
@@ -107,8 +107,8 @@ After `Ready` appears, only ground coffee should add weight. Slowly placing anot
 
 | Display | Meaning | What to do |
 | --- | --- | --- |
-| `WiFi wait` (tags) | Scale is waiting for WiFi | Check the scale's saved network |
-| `BLE off` (`main`) | Scale started without BLE | Restart the scale with the circle button |
+| `WiFi wait` (3.1.17 and earlier) | Scale is waiting for WiFi | Check the scale's saved network |
+| `BLE off` (3.1.18 and main) | Scale started without BLE | Restart the scale with the circle button |
 | `Plug wait` | Selected plug is not reachable | Power the plug or use `Select Plug` |
 | `Tare to arm` | Plug is connected but safely OFF | Put down the empty cup and tare |
 | `Zero wait` | Waiting for a stable zero reading | Leave the empty cup untouched |
@@ -165,11 +165,11 @@ Adaptive changes are saved before deep sleep instead of on every loop.
 
 ## Technical Details
 
-### Tagged Firmware: WiFi
+### HDS 3.1.17 and Earlier: WiFi
 
 The scale discovers `_grinderplug._tcp.local` over mDNS and connects on TCP port `31980`. It stores the plug MAC and caches its hostname and last IP for lookup. See the [TCP protocol guide](https://github.com/decentespresso/tasmota-auto-doser/blob/v1.1.0/docs/grinder-tcp.md).
 
-### Main Firmware: BLE
+### HDS 3.1.18 and Main: BLE
 
 The plug advertises a dedicated BLE service. Manufacturer data starts with the little-endian company ID `FF FF`, followed by six bytes of its factory WiFi STA MAC in display order. HDS uses the MAC as an identity label and does not use the plug's current BLE address as its saved identity.
 
@@ -189,7 +189,7 @@ The plug starts with its relay off. It turns off if the owning connection drops 
 
 ### Select Plug Finds Nothing
 
-On tags, check that both devices are on the same WiFi network and that the plug advertises `_grinderplug._tcp.local` with its MAC and protocol version `1`. On `main`, check that the plug has the BLE firmware and is within range. A BLE scanner should show the grinder service UUID and the factory MAC in manufacturer data.
+For WiFi control, check that both devices are on the same network and that the plug advertises `_grinderplug._tcp.local` with its MAC and protocol version `1`. For BLE control, check that the plug has the BLE firmware and is within range. A BLE scanner should show the grinder service UUID and the factory MAC in manufacturer data.
 
 ### Scale Shows Plug Wait
 
@@ -199,8 +199,8 @@ Check:
 
 - plug is powered
 - the saved MAC in `Select Plug` matches the intended plug
-- on tags, the plug is on the same network and listens on TCP port `31980`
-- on `main`, the plug is within BLE range
+- for WiFi control, the plug is on the same network and listens on TCP port `31980`
+- for BLE control, the plug is within range
 
 ### Scale Shows Busy
 
@@ -231,7 +231,7 @@ The plug connection is valid, but the grinder remains OFF until a user-requested
 
 ### Plug Is Offline And Weighing Must Stay Responsive
 
-During normal weighing, the scale looks for the saved plug. Use `Select Plug` for a fresh mDNS lookup on tags or to list nearby BLE plugs on `main`.
+During normal weighing, the scale looks for the saved plug. Use `Select Plug` for a fresh mDNS lookup on WiFi firmware or to list nearby plugs on BLE firmware.
 
 ### The Scale Does Not Rearm
 
@@ -258,4 +258,4 @@ Grind by weight debug logs are printed on USB serial. The internal prefix remain
 
 ## Security Notes
 
-Neither transport authenticates the plug or the controller. On tags, keep both devices on a trusted local WiFi network. On `main`, the first BLE client to connect owns the plug until it disconnects or times out. There is no PIN or bond. A device within Bluetooth range can claim an idle plug and turn its relay on, even without access to your WiFi. Use the BLE build only where you trust nearby devices.
+Neither transport authenticates the plug or the controller. For WiFi control, keep both devices on a trusted local network. For BLE control, the first client to connect owns the plug until it disconnects or times out. There is no PIN or bond. A device within Bluetooth range can claim an idle plug and turn its relay on, even without access to your WiFi. Use the BLE build only where you trust nearby devices.

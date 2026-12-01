@@ -248,7 +248,7 @@
       "id": "grind-by-weight",
       "name": "Grind by weight",
       "description": "Stop a supported grinder automatically at the target dose.",
-      "tooltip": "Uses BLE on main and WiFi on tagged releases. WiFi Pull OTA and the default web apps are optional on main.",
+      "tooltip": "Adds BLE grinder control to custom builds of main and HDS 3.1.18 or later. Older tags use WiFi. Pull OTA and the default web apps are optional with BLE.",
       "version": "1.0.0",
       "firmware_refs": [
         "v3.1.14",
@@ -282,7 +282,7 @@
       },
       "asset_targets": [],
       "presentation": {
-        "handbook": "plugin-media/grind-by-weight/0c5c792020d66cbcc7d5ec859051173cf805155bbb09937da4a36bf53940955a.md"
+        "handbook": "plugin-media/grind-by-weight/d218489d442226a385d05be9aa4699d233f52bf0fa30f02896dfa63878407b61.md"
       }
     },
     {
