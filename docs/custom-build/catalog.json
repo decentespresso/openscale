@@ -2,6 +2,7 @@
   "catalog_revision": "4290cd36b10e75c9cf79f8a8dcb6d253cd72c93d023a95e762bc5e937e1a774d",
   "custom_ota_signing_key_generation": 1,
   "firmware_refs": [
+    "v3.1.18",
     "v3.1.17",
     "v3.1.16",
     "v3.1.15",

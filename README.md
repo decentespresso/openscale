@@ -22,6 +22,9 @@ After this, one can simply use `$pio run -t upload` and platformio will build an
 
 # New in 3.1.18
 
+See the [v3.1.18 release notes and downloads](https://github.com/decentespresso/openscale/releases/tag/v3.1.18)
+for the standard firmware and matching filesystem.
+
 - Standard firmware includes [Grind by Weight over Bluetooth](plugins/grind-by-weight/README.md). Enable it in the scale menu and select your plug. No Custom Build is needed. The plug must run the Bluetooth version of Tasmota Auto Doser; the old WiFi/TCP plug firmware is not compatible.
 - After a dose, the scale automatically tares the next settled cup before restarting the grinder.
 - The WiFi Status screen shows the setup hotspot name and IP address during provisioning. Battery Info now labels battery health `BH` and charge level `CL`.
@@ -84,12 +87,12 @@ See the [protocol and browser example](examples/ble-app-text/README.md).
 
 ## Combined Integrations
 
-Custom builds from `v3.1.16`, `v3.1.17`, and `main` can include both Pressensor
+Custom builds from `v3.1.16`, `v3.1.17`, `v3.1.18`, and `main` can include both Pressensor
 and Grind by Weight. Their Enabled controls switch between them in the HDS menu
 without losing saved sensor, plug, or tuning settings. Only one integration
 can be active at a time, and switching is blocked while grinder shutdown is
 unconfirmed. App Text has its own setting and does not select a mode.
-Grind by Weight uses Bluetooth on `main` and WiFi on those tagged releases.
+Grind by Weight uses Bluetooth on `v3.1.18` and `main`, and WiFi on `v3.1.16` and `v3.1.17`.
 Older firmware refs still cannot include both plugins.
 
 ## Weighing, WiFi, And Web Apps
@@ -113,12 +116,12 @@ Older firmware refs still cannot include both plugins.
 
 The [custom build configurator](https://decentespresso.github.io/openscale/custom-build/)
 builds approved feature and plugin combinations. The release catalog
-selects `3.1.17 (stable)` by default, retaining `3.1.16 (stable)`,
+selects `3.1.18 (stable)` by default, retaining `3.1.17 (stable)`, `3.1.16 (stable)`,
 `3.1.15 (stable)`, `3.1.14 (stable)`, and `main (development)`.
 Development builds require confirmation and are for testing. Download a build
 for USB installation or assign it to linked scales for signed WiFi installation.
 
-Custom builds from the `v3.1.17` release tag use `3.1.17-custom`; builds
+Custom builds from the `v3.1.18` release tag use `3.1.18-custom`; builds
 from this version of `main` use `3.1.18-main-custom`. Older tags keep their
 own version numbers. Firmware 3.1.15 does not include App Text or the
 combined Pressensor and Grind by Weight integration.
