@@ -61,16 +61,16 @@ Do not make every plugin patch edit the `esp32s3-custom` block. The `HDS_CUSTOM_
 
 ## Grind by weight Reference
 
-Grind by weight is a built-in, repository-owned compile-time feature and is not a patch plugin. Its catalog package requires the existing internal `grinder` feature and contains no patch or asset. Keep the implementation in the source tree as the reference for a well-contained optional integration:
+Grind by weight ships in stock firmware and is disabled by default on a scale without saved integration settings. Its optional Custom Build catalog package requires the internal `grinder` feature and contains no patch or asset. Keep the implementation in the source tree:
 
 - `include/hds_features.h` owns its default, dependency checks, and compatibility alias.
-- `platformio.ini` provides `esp32s3-grinder` as a direct validation environment.
+- `platformio.ini` provides `esp32s3-no-grinder` to validate compiling out the stock feature.
 - `#if HDS_ENABLE_GRINDER` guards all firmware integration points.
 - global state lives in `include/parameter.h`.
 - menu, setup, loop, power, and storage behavior remain inside the same gate.
 - `tools/test_grinder_feature_flag_contract.py` prevents unguarded integration and stale dependencies.
 
-On `main`, the grinder uses BLE and has no WiFi feature dependencies. Tagged builds through 3.1.17 still need WiFi and mDNS. Copy the containment pattern, not the feature mapping. Patch plugin dependencies belong in `plugin.json`. Add a plugin to the core feature graph only when it is intentionally becoming a built-in firmware feature.
+Starting with 3.1.18, the grinder uses BLE and has no WiFi feature dependencies. Older tagged builds still need WiFi and mDNS for the grinder. Copy the containment pattern, not the feature mapping. Patch plugin dependencies belong in `plugin.json`. Add a plugin to the core feature graph only when it is intentionally becoming a built-in firmware feature.
 
 ## Dependencies
 

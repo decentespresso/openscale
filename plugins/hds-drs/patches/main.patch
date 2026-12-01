@@ -1518,7 +1518,7 @@ index a36a6949225104a19b84f851e4e6d6811c83e881..c0334d141ed7b8def8f6d436b8b339d6
 +++ b/platformio.ini
 @@ -102,6 +102,12 @@ build_flags =
    ${env:esp32s3.build_flags}
-   -DHDS_ENABLE_GRINDER=1
+   -DHDS_ENABLE_GRINDER=0
  
 +[env:esp32s3-hds-drs]
 +extends = env:esp32s3

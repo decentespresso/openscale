@@ -19,10 +19,10 @@ Firmware-only flashing does not update `plugins/default-web-apps/assets/`. Flash
 Build only the environments affected by the change:
 
 - Use `esp32s3` for changes limited to core firmware, weighing, or ADS communication, including an ADS1232 dependency-pin update.
-- Add `esp32s3-grinder` only for grinder-specific code, feature flags, or build configuration.
+- Stock `esp32s3` includes BLE Grind by Weight. Add `esp32s3-no-grinder` only to validate compiling that integration out.
 - Add `esp32s3-custom` only for custom-build composition, patches, generated inputs, or shared feature-selection changes.
 
-Do not add an environment merely because it exists. Changes limited to ADS1232 behavior or its dependency pin do not require the grinder or custom environments; those environments do not alter the weighing or ADS communication path.
+Do not add an environment merely because it exists. Changes limited to ADS1232 behavior or its dependency pin do not require the no-grinder or custom environments; those environments do not alter the weighing or ADS communication path.
 
 ## PlatformIO Details
 

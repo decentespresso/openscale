@@ -42,11 +42,11 @@ def main():
     stockBuild = firmwareWorkflow.split("\n  build:\n", 1)[1].split("\n  energy-build:\n", 1)[0]
     energyBuild = firmwareWorkflow.split("\n  energy-build:\n", 1)[1]
     assert firmwareWorkflow.count("pio run -e esp32s3\n") == 1
-    assert stockBuild.count("pio run -e esp32s3-grinder\n") == 1
+    assert stockBuild.count("pio run -e esp32s3-no-grinder\n") == 1
     assert "pio run -e esp32s3-energy-menu" not in stockBuild
     assert energyBuild.count("pio run -e esp32s3-energy-menu") == 1
     assert "pio run -e esp32s3 -t buildfs" in firmwareWorkflow
-    assert "name: firmware (esp32s3, esp32s3-grinder)" in stockBuild
+    assert "name: firmware (esp32s3, esp32s3-no-grinder)" in stockBuild
     assert "name: firmware (esp32s3-energy-menu)" in energyBuild
     assert read("constraints-pioarduino.txt").splitlines() == ["pioarduino==6.1.19"]
     nestedCoreConstraint = "UV_CONSTRAINT: ${{ github.workspace }}/constraints-pioarduino.txt"
@@ -133,7 +133,7 @@ def main():
     assert "dependency-build:" not in otaWorkflow
     assert "pio run -e" not in otaWorkflow
 
-    assert "[env:esp32s3-grinder]" in platformio
+    assert "[env:esp32s3-no-grinder]" in platformio
     assert "[env:esp32s3-pressensor]" in patch
     assert "#if HDS_CUSTOM_BUILD" in patch
     assert "#ifdef HDS_CUSTOM_BUILD" not in patch

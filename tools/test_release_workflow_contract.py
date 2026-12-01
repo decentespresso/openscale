@@ -291,7 +291,7 @@ def main():
     assert_contains(snapshotArtifact, "if-no-files-found: error")
     firmwareCopy = "cp .pio.nosync/build/esp32s3/{firmware.bin,bootloader.bin,partitions.bin} .pio.nosync/artifacts/esp32s3/"
     assert_before(nightly, "pio run -e esp32s3\n", firmwareCopy)
-    assert_before(nightly, firmwareCopy, "pio run -e esp32s3-grinder")
+    assert_before(nightly, firmwareCopy, "pio run -e esp32s3-no-grinder")
     assert_before(nightly, "pio run -e esp32s3 -t buildfs", "cp .pio.nosync/build/esp32s3/littlefs.bin .pio.nosync/artifacts/esp32s3/")
     assert_not_contains(snapshotArtifact, "dependencies.txt")
     assert_contains(nightly, "name: HDS-dependencies-")

@@ -72,7 +72,7 @@ jobs:
         run: pio test -e native
 
   build:
-    name: firmware (esp32s3, esp32s3-grinder)
+    name: firmware (esp32s3, esp32s3-no-grinder)
     runs-on: ubuntu-latest
     env:
       UV_CONSTRAINT: ${{ github.workspace }}/constraints-pioarduino.txt
@@ -109,7 +109,7 @@ jobs:
           pio run -e esp32s3
           mkdir -p .pio.nosync/artifacts/esp32s3
           cp .pio.nosync/build/esp32s3/{firmware.bin,bootloader.bin,partitions.bin} .pio.nosync/artifacts/esp32s3/
-          pio run -e esp32s3-grinder
+          pio run -e esp32s3-no-grinder
           pio run -e esp32s3 -t buildfs
           cp .pio.nosync/build/esp32s3/littlefs.bin .pio.nosync/artifacts/esp32s3/
           pio --version > .pio.nosync/build/esp32s3/dependencies.txt

@@ -391,7 +391,7 @@ class EnergyLightSleepContractTests(unittest.TestCase):
     def test_compile_time_pm_environments_and_custom_build(self):
         self.assertIn("#define HDS_FEATURE_ENERGY_MENU 0", HDS_FEATURES)
         self.assertIn("#define HDS_ENABLE_ENERGY_MENU HDS_FEATURE_ENERGY_MENU", HDS_FEATURES)
-        normal = PLATFORMIO.split("[env:esp32s3]", 1)[1].split("[env:esp32s3-grinder]", 1)[0]
+        normal = PLATFORMIO.split("[env:esp32s3]", 1)[1].split("[env:esp32s3-no-grinder]", 1)[0]
         pm_capable = PLATFORMIO.split("[env:esp32s3-pm-capable]", 1)[1].split("[env:esp32s3-energy-menu]", 1)[0]
         energy = PLATFORMIO.split("[env:esp32s3-energy-menu]", 1)[1].split("[env:esp32s3-custom]", 1)[0]
         custom = PLATFORMIO.split("[env:esp32s3-custom]", 1)[1].split("[env:esp32s3-energy-menu-custom]", 1)[0]
