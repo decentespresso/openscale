@@ -242,7 +242,8 @@ def main():
         "v3.1.17", "v3.1.16", "v3.1.15", "v3.1.14", "main",
     )
     assert customBuild.FIRMWARE_REFS == (
-        "v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4", "main", "v3.1.15", "v3.1.16", "v3.1.17",
+        "v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4", "main",
+        "v3.1.15", "v3.1.16", "v3.1.17", "v3.1.18",
     )
     assert serviceCatalog["firmware_refs"] == list(customBuild.FIRMWARE_REFS)
     assert pageCatalog["firmware_refs"][0] == "v3.1.17"
@@ -252,6 +253,7 @@ def main():
     assert customBuild.customFirmwareVersion("v3.1.16", "") == "3.1.16-custom"
     assert serviceCatalog["firmware"]["v3.1.17"]["custom_version"] == "3.1.17-custom"
     assert customBuild.customFirmwareVersion("v3.1.17", "") == "3.1.17-custom"
+    assert serviceCatalog["firmware"]["v3.1.18"]["custom_version"] == "3.1.18-custom"
     assert pageCatalog["custom_ota_signing_key_generation"] == 1
     assert serviceCatalog["custom_ota_signing_key_generation"] == 1
     assert all(
@@ -306,11 +308,12 @@ def main():
     pressensor = next(plugin for plugin in generatedCatalog["plugins"] if plugin["id"] == "pressensor")
     assert grinderFeature["name"] == "Grind by weight core"
     assert grinderFeature["hidden"] is True
-    assert grinderFeature["requires_by_ref"] == {"main": []}
+    bleGrinderRefs = ("main", "v3.1.18")
+    assert grinderFeature["requires_by_ref"] == {ref: [] for ref in bleGrinderRefs}
     assert serviceCatalog["features"]["grinder"] == {
         "firmware_refs": list(customBuild.FIRMWARE_REFS),
         "requires_by_ref": {
-            ref: [] if ref == "main" else grinderFeature["requires"]
+            ref: [] if ref in bleGrinderRefs else grinderFeature["requires"]
             for ref in customBuild.FIRMWARE_REFS
         },
     }
@@ -367,7 +370,7 @@ def main():
         assert all(not target.is_absolute() and ".." not in target.parts for _, target in configuration["assets"])
     with tempfile.TemporaryDirectory() as temporaryDirectory:
         root = Path(temporaryDirectory)
-        for ref in ("v3.1.15", "v3.1.16", "v3.1.17"):
+        for ref in ("v3.1.15", "v3.1.16", "v3.1.17", "v3.1.18"):
             for features, plugins in (
                 ([], []), (["wifi"], []), (["pull-ota"], []),
                 (["elegant-ota", "pull-ota"], ["default-web-apps"]),
@@ -396,7 +399,7 @@ def main():
         assert {"littlefs", "wifi", "webserver", "websocket"}.issubset(resolved["features"])
         for ref in customBuild.FIRMWARE_REFS:
             grindByWeight = customBuild.resolveConfiguration(writeConfig(root, [], ["grind-by-weight"], ref))
-            expected = ["grinder"] if ref == "main" else ["grinder", "mdns", "webserver", "wifi"]
+            expected = ["grinder"] if ref in bleGrinderRefs else ["grinder", "mdns", "webserver", "wifi"]
             assert grindByWeight["features"] == expected
         bleGrinder = customBuild.resolveConfiguration(writeConfig(root, [], ["grind-by-weight"], "main"))
         customBuild.writeHeader(bleGrinder, root)
@@ -404,12 +407,12 @@ def main():
         for macro, enabled in (("GRINDER", 1), ("WIFI", 0), ("MDNS", 0)):
             assert f"#define HDS_FEATURE_{macro} {enabled}" in generatedHeader
         integrations = ["grind-by-weight", "pressensor"]
-        for ref in ("main", "v3.1.16", "v3.1.17"):
+        for ref in ("main", "v3.1.16", "v3.1.17", "v3.1.18"):
             combined = customBuild.resolveConfiguration(writeConfig(root, [], integrations, ref))
             assert [plugin["id"] for plugin in combined["plugins"]] == integrations
-            expected = ["grinder"] if ref == "main" else ["grinder", "mdns", "webserver", "wifi"]
+            expected = ["grinder"] if ref in bleGrinderRefs else ["grinder", "mdns", "webserver", "wifi"]
             assert combined["features"] == expected
-        for ref in ("main", "v3.1.17"):
+        for ref in ("main", "v3.1.17", "v3.1.18"):
             plugins = [*integrations, "hds-drs", "default-web-apps"]
             combined = customBuild.resolveConfiguration(writeConfig(root, ["energy-menu"], plugins, ref))
             assert {plugin["id"] for plugin in combined["plugins"]} == set(plugins)

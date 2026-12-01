@@ -21,7 +21,10 @@ DEFAULT_FIRMWARE_VERSION_PATTERN = re.compile(
     r'^\s*#define\s+HDS_FIRMWARE_VERSION\s+"([0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?)"\s*$',
     re.MULTILINE,
 )
-FIRMWARE_REFS = ("v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4", "main", "v3.1.15", "v3.1.16", "v3.1.17")
+FIRMWARE_REFS = (
+    "v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4", "main",
+    "v3.1.15", "v3.1.16", "v3.1.17", "v3.1.18",
+)
 BROWSER_FIRMWARE_REFS = ("v3.1.17", "v3.1.16", "v3.1.15", "v3.1.14", "main")
 FEATURES = {
     "wifi": ("HDS_FEATURE_WIFI", ("webserver",), FIRMWARE_REFS),
@@ -34,7 +37,7 @@ FEATURES = {
     "grinder": ("HDS_FEATURE_GRINDER", ("wifi", "mdns"), FIRMWARE_REFS),
     "energy-menu": ("HDS_FEATURE_ENERGY_MENU", (), FIRMWARE_REFS),
 }
-FEATURE_REQUIRES_BY_REF = {"grinder": {"main": ()}}
+FEATURE_REQUIRES_BY_REF = {"grinder": {"main": (), "v3.1.18": ()}}
 FEATURE_PRESENTATION = {
     "wifi": (
         "WiFi",
