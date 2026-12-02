@@ -597,14 +597,6 @@ button:disabled {
   white-space: nowrap;
 }
 
-.chart-first-drop::before {
-  content: "";
-  display: inline-block;
-  height: 0.75em;
-  margin-right: 4px;
-  border-left: 1px dashed currentColor;
-}
-
 .chart svg {
   display: block;
   width: 100%;
