@@ -52,7 +52,7 @@ const document = {
   },
 };
 const sources = ['recording.js', 'trace-file.js', 'history-panel.js', 'app.js'].map(readAsset);
-const traceFile = runInNewContext([...sources, '({ readDrsTraceFile, drsTraceJson })'].join('\n'), {
+const traceFile = runInNewContext([...sources, '({ readDrsTraceFile, drsExportCsv })'].join('\n'), {
   document,
   crypto: webcrypto,
   makeDrsHistory() {
@@ -179,6 +179,16 @@ assert.equal(record.weight_g, '30');
 assert.equal(record.first_drop_ms, '316');
 assert.equal(record.timer_elapsed_ms, '500');
 assert.ok(!header.includes('elapsed_ms'));
+assert.equal(header.at(-1), 'trace_id');
+assert.equal(record.trace_id, saved.trace_id);
+const importedCsv = traceFile.readDrsTraceFile(downloads[1].body);
+assert.equal(importedCsv.traceId, imported.traceId);
+assert.deepEqual(JSON.parse(JSON.stringify(importedCsv.shot)), JSON.parse(JSON.stringify(imported.shot)));
+const legacyCsv = traceFile.drsExportCsv(legacyTrace);
+assert.equal(traceFile.readDrsTraceFile(legacyCsv).traceId, legacyId);
+assert.equal(traceFile.readDrsTraceFile('\uFEFF' + legacyCsv.replaceAll('\r\n', '\n')).traceId, legacyId);
+assert.throws(() => traceFile.readDrsTraceFile('name,value\r\nexample,42\r\n'));
+assert.throws(() => traceFile.readDrsTraceFile([head, rows[0], rows[1].replace(/^12,/, '13,')].join('\r\n')));
 
 sample(0, 0, null);
 sample(13, 1, 1700, 0);

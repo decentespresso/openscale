@@ -158,7 +158,7 @@ function makeDrsHistoryPanel(getLiveShot, onTraceChange) {
       if (file.size > drsTraceFileLimit) throw new Error('Shot file too large');
       imported = readDrsTraceFile(await file.text());
     } catch {
-      notice('Not a valid SofronioDRS JSON trace.');
+      notice('Not a valid SofronioDRS trace.');
       return;
     }
     try {

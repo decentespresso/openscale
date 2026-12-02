@@ -18,6 +18,6 @@
   "budget": {
     "firmware_flash_bytes": 24576,
     "static_ram_bytes": 1024,
-    "littlefs_bytes": 81920
+    "littlefs_bytes": 86016
   }
 }

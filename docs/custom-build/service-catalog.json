@@ -451,7 +451,7 @@
       "assets": [
         {
           "target": "apps/hds-drs/app.js",
-          "sha256": "94d7c6b199735ce2458fdf4a6b50d5df65105631e33b0c3aa99ffee114c9194b"
+          "sha256": "d47fccd10b1ffdffe06bed66df1564a292b8a792b7193de66094f83f07aff625"
         },
         {
           "target": "apps/hds-drs/chart.js",
@@ -459,7 +459,7 @@
         },
         {
           "target": "apps/hds-drs/history-panel.js",
-          "sha256": "8e0d978a328f99256330e8d0465866b8e69e7637b315b1def1a19515cd60bfb2"
+          "sha256": "693d7420d3bee46b94d86ed9b27f9434ca539a9470215536094f0957ddffa1f9"
         },
         {
           "target": "apps/hds-drs/history.js",
@@ -467,11 +467,11 @@
         },
         {
           "target": "apps/hds-drs/index.html",
-          "sha256": "4de1a3afd083d9af807084304920c8e5ab83102336bbc9d08ac2610fc0108a00"
+          "sha256": "2bd6328b808fc5bda568b31d3afc6ea39e7c50c081e491ffb8c219844e3f8595"
         },
         {
           "target": "apps/hds-drs/recording.js",
-          "sha256": "594e8ca7f97cd1c8bdb6fb3dc1d3a384d5fa853429da101369aa518ed590648e"
+          "sha256": "0361aa527674be17bc71dd9005ab0534e95d89a1f1cba683edc21c6c195c5377"
         },
         {
           "target": "apps/hds-drs/style.css",
@@ -483,7 +483,7 @@
         },
         {
           "target": "apps/hds-drs/trace-file.js",
-          "sha256": "356ae75f2be46c6c0d25bb4469a5322c1301533087f05cb92ac50e357c2d393c"
+          "sha256": "3ea0fde605c527a2d273dff60581ee7ee7920b48a734d6719c6223e1fdba8e03"
         }
       ],
       "webapp": {

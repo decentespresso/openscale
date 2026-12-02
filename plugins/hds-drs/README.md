@@ -65,11 +65,12 @@ oldest when it saves or imports another one. It is specific to the browser
 and scale address; clearing site data removes it.
 
 CSV and JSON downloads use `timer_elapsed_ms` for samples and keep the event
-offsets, dose, and final result. **Import JSON** opens a SofronioDRS export
-(`openscale.drs-shot/v2`). Importing a trace that is already saved opens the
-local copy without changing its name or position in the list. Late arrivals
-and dropped connections during a shot can leave a partial recording with
-gaps. Closing the page during a shot can lose unsaved samples. No curve is
+offsets, dose, and final result. **Import** recognizes SofronioDRS JSON and
+CSV exports by their contents. JSON also preserves saved names and target
+details. Importing a trace that is already saved opens the local copy
+without changing its name or position in the list. Late arrivals and
+dropped connections during a shot can leave a partial recording with gaps.
+Closing the page during a shot can lose unsaved samples. No curve is
 stored on the scale.
 
 Use **Target: On/Off** in the DRS settings to enable or disable warnings.
@@ -133,7 +134,7 @@ The firmware does not change the WebSocket rate to record a trace.
 
 On the main firmware base, PlatformIO reports 23,212 additional bytes of
 program flash and 624 additional bytes of static RAM for the DRS build.
-The dashboard uses 80,431 bytes of staged LittleFS assets, including both
+The dashboard uses 83,289 bytes of staged LittleFS assets, including both
 the originals and their gzip copies.
 
 Run `node plugins/hds-drs/test_web.cjs` for dashboard status and control checks

@@ -232,8 +232,8 @@ function downloadShot(format) {
   const shot = historyPanel.displayed(recorder.visible());
   if (!shot?.result || !shot.samples.length) return;
   const csv = format === 'csv';
-  const body = csv ? drsExportCsv(drsExportData(shot)) :
-    JSON.stringify(drsTraceJson(shot, historyPanel.metadata(shot)), null, 2);
+  const data = drsTraceJson(shot, historyPanel.metadata(shot));
+  const body = csv ? drsExportCsv(data) : JSON.stringify(data, null, 2);
   const file = new Blob([body], { type: csv ? 'text/csv;charset=utf-8' : 'application/json' });
   const url = URL.createObjectURL(file);
   const link = document.createElement('a');
