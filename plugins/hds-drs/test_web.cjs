@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { webcrypto } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
@@ -6,7 +7,7 @@ const { runInNewContext } = require('node:vm');
 const readAsset = name => readFileSync(join(__dirname, 'assets', name), 'utf8');
 const html = readAsset('index.html');
 assert.deepEqual([...html.matchAll(/<script defer src="\.\/([^"]+)"/g)].map(([, name]) => name),
-  ['chart.js', 'recording.js', 'app.js']);
+  ['chart.js', 'recording.js', 'history.js', 'trace-file.js', 'history-panel.js', 'app.js']);
 assert.match(html, /<script src="\.\/theme\.js"><\/script>\s*<link rel="stylesheet"/);
 assert.doesNotMatch(html, /(?:src|href)="[^"]*\/shared\//);
 assert.match(html, /<button type="button" id="theme-toggle"/);
@@ -18,6 +19,7 @@ const elements = Object.fromEntries(Array.from(html.matchAll(/id="([^"]+)"/g),
     removeAttribute(name) { this.attributes.delete(name); },
     getAttribute(name) { return this.attributes.get(name) ?? null; },
     addEventListener(type, handler) { this[type] = handler; },
+    hidePopover() {},
   }]));
 const buttons = Array.from(html.matchAll(/data-command="([^"]+)"/g), ([, command]) => ({
   dataset: { command },
@@ -28,6 +30,7 @@ let socket;
 let chart;
 const scheduled = [];
 const downloads = [];
+const historyWrites = [];
 let file;
 class WebSocket {
   static OPEN = 1;
@@ -48,8 +51,18 @@ const document = {
     return { click() { downloads.push({ name: this.download, ...file }); }, remove() {} };
   },
 };
-runInNewContext(`${readAsset('recording.js')}\n${readAsset('app.js')}`, {
+const sources = ['recording.js', 'trace-file.js', 'history-panel.js', 'app.js'].map(readAsset);
+const traceFile = runInNewContext([...sources, '({ readDrsTraceFile, drsTraceJson })'].join('\n'), {
   document,
+  crypto: webcrypto,
+  makeDrsHistory() {
+    return {
+      async save(shot, traceId) {
+        historyWrites.push({ shot, traceId });
+        return { traceId };
+      },
+    };
+  },
   window: { renderDrsCharts(shot) { chart = shot; } },
   location: { protocol: 'http:', host: 'hds.local' },
   WebSocket,
@@ -130,6 +143,21 @@ assert.equal(downloads[0].name, 'drs-shot-12.json');
 assert.equal(downloads[0].type, 'application/json');
 const saved = JSON.parse(downloads[0].body);
 assert.equal(saved.format, 'openscale.drs-shot/v2');
+assert.match(saved.trace_id, /^[0-9a-f]{32}$/);
+assert.equal(historyWrites[0].traceId, saved.trace_id);
+status({ ...brewing, phase: 3, result: finished });
+assert.equal(historyWrites.length, 1);
+const imported = traceFile.readDrsTraceFile(downloads[0].body);
+assert.equal(imported.traceId, saved.trace_id);
+assert.equal(imported.shot.samples.at(-1).weight_g, 30);
+assert.equal(imported.shot.result.weight_g, finished.weight_g);
+const { trace_id: unusedTraceId, ...legacyTrace } = saved;
+const legacyId = traceFile.readDrsTraceFile(JSON.stringify(legacyTrace)).traceId;
+assert.match(legacyId, /^legacy-[0-9a-f]{16}$/);
+assert.equal(traceFile.readDrsTraceFile(JSON.stringify(legacyTrace, null, 2)).traceId, legacyId);
+assert.throws(() => traceFile.readDrsTraceFile(JSON.stringify({ ...legacyTrace, samples: [] })));
+assert.throws(() => traceFile.readDrsTraceFile(JSON.stringify({ ...legacyTrace, trace_id: 'broken' })));
+assert.throws(() => traceFile.readDrsTraceFile(JSON.stringify({ ...legacyTrace, samples: [...legacyTrace.samples, null] })));
 assert.equal(saved.timer_start_ms, 0);
 assert.equal(saved.first_drop_ms, 316);
 assert.equal(saved.partial, false);
@@ -228,6 +256,7 @@ assert.equal(elements['export-json'].disabled, false);
 const targetShot = { ...brewing, id: 18, origin_ms: 7000, target_g: 36, target_min_g: 34 };
 const liveWeight = elements['weight-value'];
 const liveTarget = elements['target-status'];
+const liveProgress = elements['target-progress'];
 const heldWeight = elements['shot-result-weight'];
 const heldTarget = elements['shot-result-target'];
 const heldRange = elements['shot-result-range'];
@@ -236,18 +265,25 @@ status(targetShot);
 assert.equal(liveWeight.textContent, '33.99');
 assert.equal(liveWeight.getAttribute('data-target'), 'below');
 assert.equal(liveTarget.textContent, 'Target 36.00 g | 2.01 g under');
+assert.equal(liveProgress.hidden, false);
+assert.equal(liveProgress.value, 33.99 / 36);
+assert.equal(liveProgress.getAttribute('data-target'), 'below');
 sample(18, 2, 7200, 34);
 assert.equal(liveWeight.getAttribute('data-target'), 'in-range');
 assert.equal(liveTarget.textContent, 'Target 36.00 g | In range');
+assert.equal(liveProgress.getAttribute('data-target'), 'in-range');
 sample(18, 2, 7300, 36);
 assert.equal(liveWeight.getAttribute('data-target'), 'in-range');
 sample(18, 2, 7400, 36.01);
 assert.equal(liveWeight.getAttribute('data-target'), 'above');
 assert.equal(liveTarget.textContent, 'Target 36.00 g | 0.01 g over');
+assert.equal(liveProgress.value, 1);
+assert.equal(liveProgress.getAttribute('data-target'), 'above');
 sample(18, 3, null, -60, 0, 7500);
 status({ ...targetShot, phase: 3, result: finished });
 assert.equal(liveWeight.getAttribute('data-target'), null);
 assert.equal(liveTarget.textContent, '');
+assert.equal(liveProgress.hidden, true);
 assert.equal(heldWeight.getAttribute('data-target'), 'above');
 assert.equal(heldTarget.textContent, 'Target 36.00 g');
 assert.equal(heldTarget.hidden, false);
