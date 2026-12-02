@@ -1851,12 +1851,12 @@ bool renderMenuInfoPage() {
   return true;
 }
 
-void drawMenuButtonIndicators() {
+void drawMenuButtonIndicators(int width) {
   u8g2.setDrawColor(2);
   if (digitalRead(BUTTON_CIRCLE) == LOW)
-    u8g2.drawBox(0, 0, 12, LCDHeight);
+    u8g2.drawBox(0, 0, width, LCDHeight);
   if (digitalRead(BUTTON_SQUARE) == LOW)
-    u8g2.drawBox(LCDWidth - 13, 0, 12, LCDHeight);
+    u8g2.drawBox(LCDWidth - width - 1, 0, width, LCDHeight);
   u8g2.setDrawColor(1);
 }
 
@@ -1876,6 +1876,7 @@ void showMenu() {
     u8g2.setDisplayRotation(U8G2_R2);
 
   u8g2.setFont(FONT_S);
+  const int buttonIndicatorWidth = u8g2.getStrWidth(">");
   invalidateEnergyOledFrame();
   u8g2.firstPage();
   do {
@@ -1894,22 +1895,28 @@ void showMenu() {
     } else {
       currentPage = currentIndex / linesPerPage + 1;
       totalPages = (currentMenuSize + linesPerPage - 1) / linesPerPage;
+      const int firstMenuIndex = (currentPage - 1) * linesPerPage;
+      const int lineHeight = u8g2.getMaxCharHeight();
+      const int labelX = 10;
       char pageInfo[10];
       snprintf(pageInfo, sizeof(pageInfo), "%d/%d", currentPage, totalPages);
-      if (totalPages > 1)
-        u8g2.drawStr(AR(pageInfo), u8g2.getMaxCharHeight(),
-                     pageInfo);
-      for (int i = 0; i < currentMenuSize; i++) {
-        if (currentMenu[i] == currentSelection) {
-          u8g2.drawStr(0, u8g2.getMaxCharHeight() * (i % linesPerPage + 1),
-                       ">");
+      bool pageInfoPending = totalPages > 1;
+      const int pageInfoX = pageInfoPending ? AR(pageInfo) - buttonIndicatorWidth - 1 : 0;
+      for (int row = 0; row < linesPerPage; row++) {
+        const int index = firstMenuIndex + row;
+        const Menu *entry = index < currentMenuSize ? currentMenu[index] : nullptr;
+        const int baseline = lineHeight * (row + 1);
+        if (pageInfoPending && (!entry || labelX + u8g2.getStrWidth(entry->name) < pageInfoX)) {
+          u8g2.drawStr(pageInfoX, baseline, pageInfo);
+          pageInfoPending = false;
         }
-        if (i >= (currentPage - 1) * linesPerPage && i < currentPage * linesPerPage)
-          u8g2.drawStr(10, u8g2.getMaxCharHeight() * (i % linesPerPage + 1),
-                       currentMenu[i]->name);
+        if (!entry) break;
+        if (entry == currentSelection)
+          u8g2.drawStr(0, baseline - 1, ">");
+        u8g2.drawStr(labelX, baseline, entry->name);
       }
     }
-    drawMenuButtonIndicators();
+    drawMenuButtonIndicators(buttonIndicatorWidth);
   } while (u8g2.nextPage());
   lastMenuFrameRender = now;
   menuFrameShowsActionMessage = actionMessageVisible;

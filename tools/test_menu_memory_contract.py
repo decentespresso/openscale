@@ -156,12 +156,13 @@ const unsigned char image_battery_4[] = {0}, image_ble_enabled[] = {0};
 #define LINE3 "2026-10-17"
 #define GIT_REV "test"
 #define AC(value) 0
-#define AR(value) 0
+#define AR(value) (LCDWidth - u8g2.getUTF8Width(value))
 #define AM() 32
 #define AT() 0
 char *trim(char *value) { return value; }
 struct {
   int frames = 0;
+  int pageInfoDraws = 0, pageInfoBaseline = 0;
   bool inFrame = false;
   String wifiStatus, wifiSsid, wifiIp;
   void firstPage() { assert(!inFrame); inFrame = true; ++frames; }
@@ -169,12 +170,23 @@ struct {
   void setFont(int) {}
   void setDisplayRotation(int) {}
   int getUTF8Width(const char *value) { return std::strlen(value) * 6; }
+  int getStrWidth(const char *value) {
+    if (std::strcmp(value, ">") == 0) return 8;
+    if (std::strcmp(value, "3x Tap Timer o") == 0) return 96;
+    if (std::strcmp(value, "OLED Redraw o") == 0) return 103;
+    return getUTF8Width(value);
+  }
   int getMaxCharHeight() { return 12; }
   void drawStr(int x, int y, const char *text) {
     assert(inFrame);
     if (x == 72 && y == 10) wifiStatus = text;
     if (x == 40 && y == 22) wifiSsid = text;
     if (x == 40 && y == 34) wifiIp = text;
+    if (std::strcmp(text, "1/2") == 0 || std::strcmp(text, "2/2") == 0) {
+      assert(x == 101);
+      ++pageInfoDraws;
+      pageInfoBaseline = y;
+    }
   }
   void drawBox(int, int, int, int) { assert(inFrame); }
   void drawXBM(int, int, int, int, const unsigned char *) { assert(inFrame); }
@@ -235,7 +247,7 @@ void showStatus() { @STATUS@ }
 void showAbout() { @ABOUT@ }
 void showLogo() { @LOGO@ }
 bool renderMenuInfoPage() { @RENDER@ }
-void drawMenuButtonIndicators() { assert(u8g2.inFrame); }
+void drawMenuButtonIndicators(int width) { assert(u8g2.inFrame && width == 8); }
 void showMenu() { @MENU@ }
 void navigateMenu(int direction) { @NAVIGATE@ }
 void selectMenu() { @SELECT@ }
@@ -325,6 +337,24 @@ void checkOtaFailure(void (*open)()) {
     clearMenuInfoPage();
   }
 }
+void checkPageCounter() {
+  const Menu tapTimer{"3x Tap Timer o"}, oledRedraw{"OLED Redraw o"}, oledIdle{"OLED Idle o"};
+  const Menu *const scaleRows[] = {&item, &item, &item, &item, &tapTimer};
+  const Menu *const powerRows[] = {&item, &item, &item, &item, &oledRedraw, &oledIdle};
+  const auto check = [](const Menu *const *rows, int size, int index, int baseline) {
+    currentMenu = rows;
+    currentMenuSize = size;
+    currentIndex = index;
+    currentSelection = rows[index];
+    const int draws = u8g2.pageInfoDraws;
+    invalidateMenuFrame();
+    showMenu();
+    assert(u8g2.pageInfoDraws == draws + 1 && u8g2.pageInfoBaseline == baseline);
+  };
+  check(scaleRows, getMenuSize(scaleRows), 0, 12);
+  check(scaleRows, getMenuSize(scaleRows), 4, 24);
+  check(powerRows, getMenuSize(powerRows), 4, 24);
+}
 #if HDS_FEATURE_WIFI
 void checkWifiStatus(int mode, bool connected, const char *status, const char *ssid, const char *ip) {
   WiFi.mode = mode;
@@ -399,6 +429,8 @@ int main() {
   b_menu = false;
   if (!b_menu && menuInfoPageActive()) clearMenuInfoPage();
   assert(!menuInfoPageActive());
+  b_menu = true;
+  checkPageCounter();
 }
 '''
     replacements = {
