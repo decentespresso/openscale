@@ -5,8 +5,9 @@ const { runInNewContext } = require('node:vm');
 
 const readAsset = name => readFileSync(join(__dirname, 'assets', name), 'utf8');
 const html = readAsset('index.html');
-assert.ok(html.indexOf('./recording.js') > 0 && html.indexOf('./recording.js') < html.indexOf('./app.js'));
-assert.ok(html.indexOf('./theme.js') > 0 && html.indexOf('./theme.js') < html.indexOf('./style.css'));
+assert.deepEqual([...html.matchAll(/<script defer src="\.\/([^"]+)"/g)].map(([, name]) => name),
+  ['chart.js', 'recording.js', 'app.js']);
+assert.match(html, /<script src="\.\/theme\.js"><\/script>\s*<link rel="stylesheet"/);
 assert.doesNotMatch(html, /(?:src|href)="[^"]*\/shared\//);
 assert.match(html, /<button type="button" id="theme-toggle"/);
 const elements = Object.fromEntries(Array.from(html.matchAll(/id="([^"]+)"/g),
@@ -118,7 +119,8 @@ assert.equal(elements['export-csv'].disabled, true);
 status({ ...brewing, phase: 3, result: finished });
 assert.equal(elements['shot-status'].textContent, 'Shot complete');
 assert.equal(elements['shot-result-weight'].textContent, '37.10 g');
-assert.match(elements['shot-result-detail'].textContent, /^ \| 29s \| 1:2\.06/);
+assert.equal(elements['shot-result-detail'].textContent, ' | 29s | 1:2.06');
+assert.equal(elements['shot-result-flow'].textContent, 'Avg 1.28 g/s | Peak 2.10 g/s');
 assert.equal(elements['shot-result-weight'].getAttribute('data-target'), null);
 assert.equal(elements['shot-result-target'].hidden, true);
 assert.equal(chart.samples.at(-1).weight_g, 30);
@@ -192,7 +194,7 @@ status({ ...wrapped, id: 15, phase: 3, result: { ...finished, timer_seconds: 67 
 assert.equal(chart.id, 15);
 assert.equal(chart.samples.length, 0);
 assert.equal(elements['shot-status'].textContent, 'No curve recorded');
-assert.match(elements['shot-result-detail'].textContent, /\| 1:07 \|/);
+assert.equal(elements['shot-result-detail'].textContent, ' | 1:07 | 1:2.06');
 assert.equal(elements['export-csv'].disabled, true);
 assert.equal(elements['export-json'].disabled, true);
 
@@ -228,6 +230,7 @@ const liveWeight = elements['weight-value'];
 const liveTarget = elements['target-status'];
 const heldWeight = elements['shot-result-weight'];
 const heldTarget = elements['shot-result-target'];
+const heldRange = elements['shot-result-range'];
 sample(18, 2, 7100, 33.99);
 status(targetShot);
 assert.equal(liveWeight.textContent, '33.99');
@@ -246,8 +249,10 @@ status({ ...targetShot, phase: 3, result: finished });
 assert.equal(liveWeight.getAttribute('data-target'), null);
 assert.equal(liveTarget.textContent, '');
 assert.equal(heldWeight.getAttribute('data-target'), 'above');
-assert.equal(heldTarget.textContent, 'Target 36.00 g | 1.10 g over');
+assert.equal(heldTarget.textContent, 'Target 36.00 g');
 assert.equal(heldTarget.hidden, false);
+assert.equal(heldRange.textContent, '1.10 g over');
+assert.equal(heldRange.hidden, false);
 sample(18, 3, null, 0, 0, 7600);
 assert.equal(heldWeight.textContent, '37.10 g');
 assert.equal(heldWeight.getAttribute('data-target'), 'above');
@@ -269,6 +274,7 @@ status({ ...noTargetShot, phase: 3, result: { ...finished, weight_g: 23.7 } });
 assert.equal(heldWeight.getAttribute('data-target'), null);
 assert.equal(heldTarget.textContent, 'No target set');
 assert.equal(heldTarget.hidden, false);
+assert.equal(heldRange.hidden, true);
 
 socket.handlers.close();
 scheduled.findLast(task => task.delay === 2000).callback();

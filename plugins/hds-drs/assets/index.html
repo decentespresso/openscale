@@ -3,9 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Track live weight, time, flow, and brew ratio, and export shot traces from OpenScale.">
   <title>SofronioDRS</title>
   <script src="./theme.js"></script>
   <link rel="stylesheet" href="./style.css">
+  <script defer src="./chart.js"></script>
+  <script defer src="./recording.js"></script>
+  <script defer src="./app.js"></script>
 </head>
 <body>
   <main class="panel">
@@ -76,32 +80,44 @@
         <span id="shot-status" role="status">No shot recorded</span>
       </header>
       <figure class="chart">
-        <figcaption id="weight-caption">Net weight <span>g</span></figcaption>
+        <figcaption id="weight-caption">
+          <span>Net weight <span class="chart-unit">g</span></span>
+          <span class="chart-first-drop" hidden>First drop</span>
+        </figcaption>
         <svg id="weight-chart" role="img" aria-labelledby="weight-caption">
           <path class="chart-grid"></path>
           <g class="chart-scales"></g>
           <path class="chart-trace"></path>
-          <g class="chart-marker" visibility="hidden"><line></line><text>First drop</text></g>
+          <g class="chart-marker" visibility="hidden"><line></line></g>
         </svg>
       </figure>
       <figure class="chart chart-flow">
-        <figcaption id="flow-caption">Flow <span>g/s</span></figcaption>
+        <figcaption id="flow-caption">
+          <span>Flow <span class="chart-unit">g/s</span></span>
+          <span class="chart-first-drop" hidden>First drop</span>
+        </figcaption>
         <svg id="flow-chart" role="img" aria-labelledby="flow-caption">
           <path class="chart-grid"></path>
           <g class="chart-scales"></g>
           <path class="chart-trace"></path>
-          <g class="chart-marker" visibility="hidden"><line></line><text>First drop</text></g>
+          <g class="chart-marker" visibility="hidden"><line></line></g>
         </svg>
       </figure>
-      <p id="shot-result" class="shot-result" hidden><span id="shot-result-weight"></span><span id="shot-result-detail"></span><span id="shot-result-target" class="shot-result-target" hidden></span></p>
+      <p id="shot-result" class="shot-result" hidden>
+        <span class="shot-result-line">
+          <span><span id="shot-result-weight"></span><span id="shot-result-detail"></span></span>
+          <span id="shot-result-target" hidden></span>
+        </span>
+        <span class="shot-result-line">
+          <span id="shot-result-flow"></span>
+          <span id="shot-result-range" hidden></span>
+        </span>
+      </p>
       <div class="exports">
         <button type="button" id="export-csv" disabled>Export CSV</button>
         <button type="button" id="export-json" disabled>Export JSON</button>
       </div>
     </section>
   </main>
-  <script src="./chart.js"></script>
-  <script src="./recording.js"></script>
-  <script src="./app.js"></script>
 </body>
 </html>

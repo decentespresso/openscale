@@ -14,7 +14,9 @@ const elements = {
   shotResult: document.getElementById('shot-result'),
   shotResultWeight: document.getElementById('shot-result-weight'),
   shotResultDetail: document.getElementById('shot-result-detail'),
+  shotResultFlow: document.getElementById('shot-result-flow'),
   shotResultTarget: document.getElementById('shot-result-target'),
+  shotResultRange: document.getElementById('shot-result-range'),
   exportCsv: document.getElementById('export-csv'),
   exportJson: document.getElementById('export-json'),
 };
@@ -47,20 +49,26 @@ function formatHeldTimer(seconds) {
   return seconds < 60 ? `${seconds}s` : formatMinutes(seconds, 1);
 }
 
-function showTarget(weight, status, shot, formattedWeight) {
+function showTarget(weight, status, shot, formattedWeight, rangeStatus) {
   if (!Number.isFinite(shot?.target_g)) {
     const text = shot?.target_g === null ? 'No target set' : '';
     weight.removeAttribute('data-target');
     if (status.textContent !== text) status.textContent = text;
+    if (rangeStatus) rangeStatus.hidden = true;
     return Boolean(text);
   }
   const value = Number(formattedWeight);
   const kind = value < shot.target_min_g ? 'below' : value > shot.target_g ? 'above' : 'in-range';
   const difference = Math.abs(value - shot.target_g).toFixed(shot.precision);
   const label = kind === 'in-range' ? 'In range' : `${difference} g ${kind === 'below' ? 'under' : 'over'}`;
-  const text = `Target ${shot.target_g.toFixed(shot.precision)} g | ${label}`;
+  const target = `Target ${shot.target_g.toFixed(shot.precision)} g`;
+  const text = rangeStatus ? target : `${target} | ${label}`;
   weight.setAttribute('data-target', kind);
   if (status.textContent !== text) status.textContent = text;
+  if (rangeStatus) {
+    if (rangeStatus.textContent !== label) rangeStatus.textContent = label;
+    rangeStatus.hidden = false;
+  }
   return true;
 }
 
@@ -88,12 +96,14 @@ function showShot() {
   if (elements.shotStatus.textContent !== status) elements.shotStatus.textContent = status;
   const finalWeight = result ? result.weight_g.toFixed(shot.precision) : '';
   const detail = result ? ` | ${formatHeldTimer(result.timer_seconds)} | ` +
-    `1:${result.ratio.toFixed(shot.precision)} | Avg ${result.average_flow_g_s.toFixed(2)} g/s | ` +
+    `1:${result.ratio.toFixed(shot.precision)}` : '';
+  const flow = result ? `Avg ${result.average_flow_g_s.toFixed(2)} g/s | ` +
     `Peak ${result.peak_flow_g_s.toFixed(2)} g/s` : '';
   elements.shotResultWeight.textContent = result ? `${finalWeight} g` : '';
   elements.shotResultDetail.textContent = detail;
+  elements.shotResultFlow.textContent = flow;
   elements.shotResultTarget.hidden = !showTarget(
-    elements.shotResultWeight, elements.shotResultTarget, result ? shot : null, finalWeight);
+    elements.shotResultWeight, elements.shotResultTarget, result ? shot : null, finalWeight, elements.shotResultRange);
   elements.shotResult.hidden = !result;
 }
 

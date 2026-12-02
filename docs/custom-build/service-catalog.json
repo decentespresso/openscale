@@ -451,15 +451,15 @@
       "assets": [
         {
           "target": "apps/hds-drs/app.js",
-          "sha256": "95aabf44079401557a632f53c19fd3cae0e781627f267282131ec291fa0336b8"
+          "sha256": "b18ebf7b4ca32ce6cd7727d21a3de70e2ef46554cae4856bed151873fbe3647e"
         },
         {
           "target": "apps/hds-drs/chart.js",
-          "sha256": "05ac70fbe58c56215e86a670b5a26c21dc673f2024c62d6012ff957242c7dd89"
+          "sha256": "98b8c06ff01d51d3ab9891ebb942382d66b1e9be77b7d6a6329d944a0e5a998e"
         },
         {
           "target": "apps/hds-drs/index.html",
-          "sha256": "0a435627e7a39edbaec3cb1f5c14ce68c5756241afd7010bffc0351b98702462"
+          "sha256": "5cfdff592ddf051cbaf29a9e28d4e00fb64c063986a6657fb76271c60cd66b16"
         },
         {
           "target": "apps/hds-drs/recording.js",
@@ -467,7 +467,7 @@
         },
         {
           "target": "apps/hds-drs/style.css",
-          "sha256": "f1178416b133d44e2a89d84519ccf897eaacde4e3f312dd5ee06e232b50f46fb"
+          "sha256": "4c561754ffaacb71f65c55cbad63473f4ee1e58f4270d2b47e204c19601a4f34"
         },
         {
           "target": "apps/hds-drs/theme.js",

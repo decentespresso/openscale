@@ -165,14 +165,16 @@ body {
 }
 
 .weight {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
   font-size: 3.5rem;
   font-weight: 700;
   line-height: 1;
 }
 
 .weight .unit {
-  font-size: 0.35em;
-  margin-left: 6px;
+  font-size: 0.45em;
   color: var(--muted);
 }
 
@@ -305,8 +307,16 @@ button:disabled {
   font-size: 0.85rem;
 }
 
-.shot-result-target:not([hidden]) {
-  display: block;
+.shot-result-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 8px;
+}
+
+.shot-result-line > span {
+  white-space: nowrap;
 }
 
 .chart {
@@ -319,16 +329,33 @@ button:disabled {
 }
 
 .chart figcaption {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
   margin-bottom: 2px;
   color: var(--trace);
   font-size: 0.875rem;
   font-weight: 600;
 }
 
-.chart figcaption span {
-  margin-left: 4px;
+.chart-unit,
+.chart-first-drop {
   font-weight: 400;
   color: var(--muted);
+}
+
+.chart-first-drop {
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.chart-first-drop::before {
+  content: "";
+  display: inline-block;
+  height: 0.75em;
+  margin-right: 4px;
+  border-left: 1px dashed currentColor;
 }
 
 .chart svg {
@@ -353,10 +380,6 @@ button:disabled {
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-.chart-marker {
-  fill: var(--text);
 }
 
 .chart-marker line {
@@ -385,6 +408,19 @@ button:disabled {
 @media (max-width: 760px) {
   body {
     align-items: flex-start;
+  }
+
+  button {
+    min-height: 44px;
+  }
+
+  .theme-toggle {
+    display: grid;
+    place-items: center;
+  }
+
+  .theme-toggle svg {
+    height: 32px;
   }
 
   .panel {
