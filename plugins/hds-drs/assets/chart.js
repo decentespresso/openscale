@@ -1,6 +1,6 @@
 (() => {
   const svgNamespace = 'http://www.w3.org/2000/svg';
-  const layout = { left: 38, right: 20, top: 17, bottom: 107, height: 132 };
+  const layout = { left: 38, right: 20, top: 10, bottom: 107, height: 132 };
 
   function makeChart(id, field, minimumMax) {
     const svg = document.getElementById(id);
@@ -13,7 +13,7 @@
       trace: svg.querySelector('.chart-trace'),
       marker: svg.querySelector('.chart-marker'),
       markerLine: svg.querySelector('.chart-marker line'),
-      markerLabel: svg.querySelector('.chart-marker text'),
+      markerLabel: svg.closest('figure').querySelector('.chart-first-drop'),
     };
   }
 
@@ -94,14 +94,13 @@
     chart.grid.setAttribute('d', grid);
     chart.trace.setAttribute('d', tracePath(samples, chart.field, xAt, yAt));
     chart.marker.setAttribute('visibility', firstDrop === null ? 'hidden' : 'visible');
+    chart.markerLabel.hidden = firstDrop === null;
     if (firstDrop === null) return;
     const x = xAt(firstDrop);
     chart.markerLine.setAttribute('x1', x);
     chart.markerLine.setAttribute('x2', x);
     chart.markerLine.setAttribute('y1', top);
     chart.markerLine.setAttribute('y2', bottom);
-    const alignRight = x <= right - 62;
-    label(chart.markerLabel, x + (alignRight ? 4 : -4), top - 5, 'First drop', alignRight ? 'start' : 'end');
   }
 
   function scheduleRender() {
