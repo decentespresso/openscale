@@ -12,11 +12,15 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     menu = (ROOT / "include/menu.h").read_text(encoding="utf-8")
     sketch = (ROOT / "src/hds.ino").read_text(encoding="utf-8")
-    helper = block_after(menu, "void drawMenuButtonIndicators() {")
+    helper = block_after(menu, "void drawMenuButtonIndicators(int width) {")
     showMenu = block_after(menu, "void showMenu() {")
     page = block_after(showMenu, "do {")
-    assert showMenu.count("drawMenuButtonIndicators();") == 1
-    assert re.search(r"\}\s*drawMenuButtonIndicators\(\);\s*$", page)
+    assert showMenu.count("drawMenuButtonIndicators(buttonIndicatorWidth);") == 1
+    assert re.search(r"\}\s*drawMenuButtonIndicators\(buttonIndicatorWidth\);\s*$", page)
+    assert re.search(r'u8g2\.setFont\(FONT_S\);\s*const int buttonIndicatorWidth = u8g2\.getStrWidth\(">"\);', showMenu)
+    assert 'u8g2.drawStr(0, baseline - 1, ">");' in page
+    assert "u8g2.drawStr(labelX, baseline, entry->name);" in page
+    assert "AR(pageInfo) - buttonIndicatorWidth - 1" in page
     assert "if (renderMenuInfoPage()) return;" in showMenu
     assert not re.search(r"\b(?:firstPage|nextPage)\s*\(", helper)
     assert "setBitmapMode" not in helper
@@ -28,6 +32,7 @@ def main():
 #include <initializer_list>
 constexpr int BUTTON_CIRCLE = 1, BUTTON_SQUARE = 2, LOW = 0;
 constexpr int LCDWidth = 128, LCDHeight = 64;
+constexpr int indicatorWidth = 8, rightIndicatorX = 119;
 bool b_screenFlipped = false;
 unsigned heldButtons = 0;
 int digitalRead(int pin) {
@@ -59,7 +64,7 @@ struct PixelDisplay {
     }
   }
 } u8g2;
-void drawMenuButtonIndicators() { @HELPER@ }
+void drawMenuButtonIndicators(int width) { @HELPER@ }
 int main() {
   unsigned preservedText = 0, invertedText = 0;
   for (const bool flipped : {false, true}) {
@@ -76,7 +81,8 @@ int main() {
         auto expected = original;
         for (unsigned pixel = 0; pixel < expected.size(); ++pixel) {
           const int x = flipped ? pixel % 128 : 127 - pixel % 128;
-          const bool active = ((held & 1) && x < 12) || ((held & 2) && x >= 115 && x < 127);
+          const bool active = ((held & 1) && x < indicatorWidth) ||
+                              ((held & 2) && x >= rightIndicatorX && x < 127);
           expected[pixel] ^= active;
           if (active) invertedText += original[pixel] != 0;
           else preservedText += original[pixel] != 0;
@@ -84,14 +90,14 @@ int main() {
         for (int repetition = 0; repetition < 2; ++repetition) {
           u8g2.pixels = original;
           u8g2.callCount = 0;
-          drawMenuButtonIndicators();
+          drawMenuButtonIndicators(indicatorWidth);
           assert(u8g2.color == 1 && u8g2.mode == initialMode && u8g2.modeWrites == 0);
           assert(u8g2.callCount == ((held & 1) != 0) + ((held & 2) != 0));
           unsigned callIndex = 0;
-          for (const int x : {0, 115}) {
+          for (const int x : {0, rightIndicatorX}) {
             if (!(held & (x == 0 ? 1u : 2u))) continue;
             const auto &call = u8g2.calls[callIndex++];
-            assert(call.x == x && call.y == 0 && call.width == 12 && call.height == 64);
+            assert(call.x == x && call.y == 0 && call.width == indicatorWidth && call.height == 64);
             assert(call.color == 2 && call.mode == initialMode);
           }
           assert(u8g2.pixels == expected);
@@ -100,7 +106,7 @@ int main() {
             assert(u8g2.pixels[index] == original[index]);
           }
           for (int y = 62; y < 64; ++y) {
-            for (int x = 12; x < 115; ++x) {
+            for (int x = indicatorWidth; x < rightIndicatorX; ++x) {
               const int index = u8g2.pixelIndex(x, y);
               assert(u8g2.pixels[index] == original[index]);
             }
@@ -109,7 +115,7 @@ int main() {
         heldButtons = 0;
         u8g2.pixels = original;
         u8g2.callCount = 0;
-        drawMenuButtonIndicators();
+        drawMenuButtonIndicators(indicatorWidth);
         assert(u8g2.pixels == original && u8g2.callCount == 0);
         assert(u8g2.color == 1 && u8g2.mode == initialMode && u8g2.modeWrites == 0);
         u8g2.pixels[u8g2.pixelIndex(40, 40)] = 1;
