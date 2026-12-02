@@ -88,7 +88,7 @@ Use `conflicts` for plugin IDs and optional `conflicts_features` for feature IDs
 Optional `conflicts_by_ref` replaces `conflicts` for an explicit supported firmware
 ref. Its values must be unique known plugin IDs without self-conflicts. Omitted
 refs keep the default conflicts. The catalog permits selecting both Pressensor and
-Grind by Weight on `v3.1.16`, `v3.1.17`, and `main`. The HDS menu permits only one
+Grind by Weight on `v3.1.16`, `v3.1.17`, `v3.1.18`, and `main`. The HDS menu permits only one
 active integration at a time. Older release/preview mappings retain their original
 patches and conflicts. Freeze the release patch separately from the moving `main`
 patch. Regenerate both catalogs after changing mappings.

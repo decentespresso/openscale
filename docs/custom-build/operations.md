@@ -138,9 +138,9 @@ Deploy the Worker that supports `requires_by_ref` before merging the BLE grinder
 publishing the configurator. It still accepts the previous catalog's shared `requires` lists.
 Ref-specific service features omit the shared list so an older Worker rejects affected selections
 with `503 invalid_service_catalog` instead of silently adding Wi-Fi to a grinder build on `main`.
-After the merge, verify a hosted grinder-only `main` build has no Wi-Fi features and a tagged
-grinder build still includes them. To roll back the Worker, first restore the compatible builder
-and configurator catalogs.
+After the merge, verify hosted grinder-only builds from `main` and `v3.1.18` have no Wi-Fi
+features. A grinder build from `v3.1.17` still includes Wi-Fi. To roll back the Worker, first
+restore the compatible builder and configurator catalogs.
 
 Before deploying lookup changes, verify the configured App can resolve `main` and every public
 stable tag with its existing repository-scoped token. GitHub permits public commit reads without

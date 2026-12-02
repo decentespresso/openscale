@@ -3077,8 +3077,8 @@ index 0000000000000000000000000000000000000000..3148577649d6f948e667e9d67bc4189e
 +    require(re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", manifest["id"]) is not None,
 +            "plugin id must be lowercase kebab-case")
 +    require(manifest["id"] == "hds-drs", "plugin id must stay hds-drs")
-+    require(set(manifest["firmware_refs"]) == {"main", "v3.1.17"},
-+            "firmware_refs must list main and v3.1.17")
++    require("main" in manifest["firmware_refs"],
++            "firmware_refs must list main")
 +    require(set(manifest["patches"]) == set(manifest["firmware_refs"]),
 +            "each firmware ref needs a patch mapping")
 +    for reference, relative in manifest["patches"].items():

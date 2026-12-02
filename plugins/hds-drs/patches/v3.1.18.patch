@@ -1,0 +1,3343 @@
+diff --git a/include/config.h b/include/config.h
+index 45f432f4a6b74ced903f6226b58cbc7e90f4155e..85f4e79985152617b1b5403cc905e50a97c44be4 100644
+--- a/include/config.h
++++ b/include/config.h
+@@ -34,6 +34,14 @@
+ 
+ #define OVER_WEIGHT 1500
+ 
++#ifndef HDS_ENABLE_HDS_DRS
++#if HDS_CUSTOM_BUILD
++#define HDS_ENABLE_HDS_DRS 1
++#else
++#define HDS_ENABLE_HDS_DRS 0
++#endif
++#endif
++
+ #define PositiveTolerance 25  // positive tolerance range in grams
+ #define NegativeTolerance 5   // negative tolerance range in grams
+ #define OledTolerance 0.09
+diff --git a/include/finger_detection.h b/include/finger_detection.h
+index 91a43cd8bc0b23285f246fb2f77acceeaa5702d2..a5b2bc53294ec2c3cfec873d49f203f1ca79fa37 100644
+--- a/include/finger_detection.h
++++ b/include/finger_detection.h
+@@ -4,6 +4,9 @@
+ #include "declare.h"
+ #include "config.h"
+ #include "parameter.h"
++#if HDS_ENABLE_HDS_DRS
++#include "hds_drs.h"
++#endif
+ #include "ble.h"
+ #include "usbcomm.h"
+ #if HDS_FEATURE_WEBSOCKET
+@@ -88,6 +91,9 @@ void runRecognizedButtonAction(int button) {
+   if (bleClientLive) sendBleButton(buttonNumber, 1);
+ 
+   if (button == BUTTON_CIRCLE) {
++#if HDS_ENABLE_HDS_DRS
++    hdsDrsPrepareManualTare();
++#endif
+     b_weight_quick_zero = true;
+     t_quickZeroStart = millis();
+     t_tareByButton = millis();
+diff --git a/include/hds_drs.h b/include/hds_drs.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..5cc8c92dd679326eae62f4643884d5bd12d7115a
+--- /dev/null
++++ b/include/hds_drs.h
+@@ -0,0 +1,622 @@
++#ifndef HDS_DRS_H
++#define HDS_DRS_H
++
++#include "config.h"
++
++#if HDS_ENABLE_HDS_DRS
++
++#include "declare.h"
++#include "hds_drs_storage.h"
++#include "parameter.h"
++
++inline bool hdsDrsIsActive() {
++  return activeIntegration == IntegrationMode::Drs;
++}
++
++constexpr float HDS_DRS_POUR_START_MIN_G = 1.0f;
++constexpr unsigned long HDS_DRS_POUR_START_DELAY_MS = 3000;
++constexpr float HDS_DRS_POUR_STABLE_G = 0.2f;
++constexpr unsigned long HDS_DRS_POUR_STABLE_MS = 1000;
++constexpr float HDS_DRS_POUR_CUP_REMOVED_G = 50.0f;
++constexpr float HDS_DRS_MIN_MEASURED_DOSE_G = 3.0f;
++constexpr float HDS_DRS_ESPRESSO_CUP_MIN_G = 30.0f;
++constexpr float HDS_DRS_ESPRESSO_STABLE_G = 0.5f;
++constexpr float HDS_DRS_ESPRESSO_FLOW_STABLE_G = 0.2f;
++constexpr float HDS_DRS_ESPRESSO_NEGATIVE_TARE_G = -0.5f;
++constexpr unsigned long HDS_DRS_ESPRESSO_SETTLED_MS = 1000;
++constexpr unsigned long HDS_DRS_FLOW_WINDOW_MS = 700;
++constexpr unsigned long HDS_DRS_FLOW_MIN_SPAN_MS = 200;
++constexpr unsigned long HDS_DRS_FLOW_GAP_MS = 350;
++constexpr float HDS_DRS_MIN_BREW_GAIN_G = 0.5f;
++constexpr float HDS_DRS_FLOW_GAIN_STEP_G = 0.1f;
++constexpr float HDS_DRS_BREW_FALL_TOLERANCE_G = 0.5f;
++constexpr unsigned long HDS_DRS_BREW_FALL_SETTLE_MS = 350;
++constexpr float HDS_DRS_ESPRESSO_LIFT_FALL_G = 15.0f;
++constexpr float HDS_DRS_ESPRESSO_LIFT_NEGATIVE_G = -5.0f;
++constexpr float HDS_DRS_ESPRESSO_EMPTY_TOLERANCE_G = 2.0f;
++constexpr float HDS_DRS_TARGET_WARNING_G = 2.0f;
++
++inline void hdsDrsResetPourDetection() {
++  drsPourLastWeight = 0.0f;
++  drsPourStableWeight = 0.0f;
++  drsPourStableSince = 0;
++  drsPourStable = false;
++}
++
++inline void hdsDrsResetExtractionStamps() {
++  drsEspressoCupTaredAt = 0;
++  t_extraction_begin = 0;
++  t_extraction_first_drop = 0;
++  t_extraction_last_drop = 0;
++  t_scale_stable = millis();
++  aWeight = drsExtractionWeight;
++}
++
++inline bool hdsDrsContainerApplies(float gross) {
++  return drsContainerEnabled && drsContainerWeight >= 1.0f &&
++         gross >= drsContainerWeight - NegativeTolerance &&
++         gross <= drsContainerWeight + PositiveTolerance;
++}
++
++inline float hdsDrsPureWeight(float gross) {
++  if (!hdsDrsContainerApplies(gross)) return gross;
++  const float net = gross - drsContainerWeight;
++  return fabsf(net) < 0.05f ? 0.0f : net;
++}
++
++inline float hdsDrsBrewRatio() {
++  return b_extraction && f_weight_dose > 0.1f && drsExtractionWeight > 0.0f
++             ? drsExtractionWeight / f_weight_dose : 0.0f;
++}
++
++inline float hdsDrsDefaultDose() {
++  return drsBrewMode ? drsEspressoDose : drsPourDose;
++}
++
++inline bool hdsDrsAdjustModeDose(int mode, float delta) {
++  float &dose = mode ? drsEspressoDose : drsPourDose;
++  const float updated = fminf(100.0f, fmaxf(1.0f, dose + delta));
++  if (updated != dose && !hdsDrsStoreDose(mode, updated)) return false;
++  dose = updated;
++  if (b_extraction && drsUseDefaultDose && drsBrewMode == mode) {
++    f_weight_dose = updated;
++  }
++  return true;
++}
++
++inline bool hdsDrsAdjustTargetRatio(int delta) {
++  const uint8_t ratio = drsEspressoTargetRatio;
++  uint8_t next = ratio;
++  if (delta > 0 && ratio < drsTargetRatioMax) ++next;
++  if (delta < 0 && ratio > drsTargetRatioMin) --next;
++  if (next == ratio) return true;
++  if (!hdsDrsStoreEspressoTarget(next, drsEspressoTargetEnabled)) return false;
++  drsEspressoTargetRatio = next;
++  return true;
++}
++
++inline DrsTargetState hdsDrsTargetState() {
++  const float target = drsBrewCapture.targetWeight;
++  if (!drsBrewMode || !stopWatch.isRunning() || target <= 0.0f) return DrsTargetState::None;
++  if (drsExtractionWeight >= target) return DrsTargetState::Reached;
++  if (drsExtractionWeight >= target - HDS_DRS_TARGET_WARNING_G) return DrsTargetState::Near;
++  return DrsTargetState::None;
++}
++
++inline DrsShotPhase hdsDrsShotPhase(bool extraction) {
++  if (!extraction) return DrsShotPhase::Idle;
++  if (drsBrewResult.valid) return DrsShotPhase::Finished;
++  if (!stopWatch.isRunning() && !drsEspressoAwaitingDrop) return DrsShotPhase::Idle;
++  if (drsBrewMode && !drsBrewCapture.hasDrink) return DrsShotPhase::Waiting;
++  return DrsShotPhase::Brewing;
++}
++
++inline void hdsDrsRefreshSnapshots() {
++  const bool enabled = hdsDrsIsActive();
++  const bool extraction = enabled && b_extraction;
++  const float pureWeight = enabled ? hdsDrsPureWeight(f_displayedValue) : f_displayedValue;
++  const float weight = extraction ? drsExtractionWeight : pureWeight;
++  const float flow = extraction ? f_flow_rate : 0.0f;
++  const float ratio = extraction ? hdsDrsBrewRatio() : 0.0f;
++  const float dose = extraction ? f_weight_dose : hdsDrsDefaultDose();
++  const auto shotPhase = hdsDrsShotPhase(extraction);
++  const bool hasShot = shotPhase != DrsShotPhase::Idle;
++  const auto shot = hasShot ? drsShotTiming : DrsShotTiming{};
++  const bool firstDropSeen = hasShot && drsBrewMode && drsBrewCapture.hasDrink;
++  const DrsStatusSnapshot snapshot{
++    enabled,
++    extraction,
++    drsBrewMode,
++    isfinite(weight) ? weight : 0.0f,
++    isfinite(flow) ? flow : 0.0f,
++    isfinite(ratio) ? ratio : 0.0f,
++    isfinite(dose) ? dose : 0.0f,
++    stopWatch.elapsed(),
++    stopWatch.isRunning(),
++    shotPhase,
++    shot,
++    firstDropSeen ? static_cast<uint32_t>(t_extraction_first_drop) - shot.originMs : 0,
++    firstDropSeen,
++    hasShot && isfinite(drsBrewCapture.dose) ? drsBrewCapture.dose : 0.0f,
++    hasShot && isfinite(drsBrewCapture.targetWeight) ? drsBrewCapture.targetWeight : 0.0f,
++    static_cast<uint8_t>(i_decimal_precision == 2 ? 2 : 1),
++    hasShot ? drsBrewResult : DrsBrewResult{}
++  };
++  portENTER_CRITICAL(&drsStatusMux);
++  drsStatusSnapshot.enabled = snapshot.enabled;
++  drsStatusSnapshot.extraction = snapshot.extraction;
++  drsStatusSnapshot.mode = snapshot.mode;
++  drsStatusSnapshot.weight = snapshot.weight;
++  drsStatusSnapshot.flow = snapshot.flow;
++  drsStatusSnapshot.ratio = snapshot.ratio;
++  drsStatusSnapshot.dose = snapshot.dose;
++  drsStatusSnapshot.timer = snapshot.timer;
++  drsStatusSnapshot.timerRunning = snapshot.timerRunning;
++  drsStatusSnapshot.shotPhase = snapshot.shotPhase;
++  drsStatusSnapshot.shotTiming.id = snapshot.shotTiming.id;
++  drsStatusSnapshot.shotTiming.originMs = snapshot.shotTiming.originMs;
++  drsStatusSnapshot.shotTiming.sampleMs = snapshot.shotTiming.sampleMs;
++  drsStatusSnapshot.shotTiming.timerStartMs = snapshot.shotTiming.timerStartMs;
++  drsStatusSnapshot.shotTiming.sampleValid = snapshot.shotTiming.sampleValid;
++  drsStatusSnapshot.shotTiming.timerStarted = snapshot.shotTiming.timerStarted;
++  drsStatusSnapshot.firstDropMs = snapshot.firstDropMs;
++  drsStatusSnapshot.firstDropSeen = snapshot.firstDropSeen;
++  drsStatusSnapshot.shotDose = snapshot.shotDose;
++  drsStatusSnapshot.shotTarget = snapshot.shotTarget;
++  drsStatusSnapshot.precision = snapshot.precision;
++  drsStatusSnapshot.result.weight = snapshot.result.weight;
++  drsStatusSnapshot.result.ratio = snapshot.result.ratio;
++  drsStatusSnapshot.result.averageFlow = snapshot.result.averageFlow;
++  drsStatusSnapshot.result.peakFlow = snapshot.result.peakFlow;
++  drsStatusSnapshot.result.seconds = snapshot.result.seconds;
++  drsStatusSnapshot.result.valid = snapshot.result.valid;
++  portEXIT_CRITICAL(&drsStatusMux);
++}
++
++inline DrsStatusSnapshot hdsDrsReadSnapshot() {
++  portENTER_CRITICAL(&drsStatusMux);
++  const DrsStatusSnapshot snapshot{
++    drsStatusSnapshot.enabled, drsStatusSnapshot.extraction,
++    drsStatusSnapshot.mode, drsStatusSnapshot.weight, drsStatusSnapshot.flow,
++    drsStatusSnapshot.ratio, drsStatusSnapshot.dose, drsStatusSnapshot.timer,
++    drsStatusSnapshot.timerRunning,
++    drsStatusSnapshot.shotPhase,
++    {drsStatusSnapshot.shotTiming.id, drsStatusSnapshot.shotTiming.originMs,
++     drsStatusSnapshot.shotTiming.sampleMs, drsStatusSnapshot.shotTiming.timerStartMs,
++     drsStatusSnapshot.shotTiming.sampleValid, drsStatusSnapshot.shotTiming.timerStarted},
++    drsStatusSnapshot.firstDropMs,
++    drsStatusSnapshot.firstDropSeen,
++    drsStatusSnapshot.shotDose,
++    drsStatusSnapshot.shotTarget,
++    drsStatusSnapshot.precision,
++    {drsStatusSnapshot.result.weight, drsStatusSnapshot.result.ratio,
++     drsStatusSnapshot.result.averageFlow, drsStatusSnapshot.result.peakFlow,
++     drsStatusSnapshot.result.seconds, drsStatusSnapshot.result.valid}
++  };
++  portEXIT_CRITICAL(&drsStatusMux);
++  return snapshot;
++}
++
++inline void hdsDrsResetFlow() {
++  f_flow_rate = 0.0f;
++  drsFlowWindow.count = 0;
++  drsShotTiming.sampleValid = false;
++}
++
++inline void hdsDrsStopTimer() {
++  stopWatch.stop();
++  b_ready_to_brew = false;
++  drsEspressoAwaitingDrop = false;
++  drsEspressoRearm.waiting = false;
++  drsEspressoRearm.settling = false;
++  hdsDrsResetPourDetection();
++  hdsDrsResetFlow();
++  recordEnergyActivity();
++}
++
++inline void hdsDrsTimerStop() {
++  if (stopWatch.isRunning() && drsBrewCapture.hasDrink) {
++    const float weight = drsBrewCapture.lastWeight;
++    const unsigned long flowMs = drsBrewCapture.lastFlowAt - drsBrewCapture.firstFlowAt;
++    const float gain = drsBrewCapture.lastFlowWeight - drsBrewCapture.firstFlowWeight;
++    const float dose = drsBrewCapture.dose;
++    drsBrewResult = {weight, dose > 0.1f ? weight / dose : 0.0f,
++                    flowMs ? gain * (1000.0f / flowMs) : 0.0f, drsBrewCapture.peakFlow,
++                    stopWatch.elapsed(), true};
++  }
++  hdsDrsStopTimer();
++}
++
++inline void hdsDrsTimerReset() {
++  hdsDrsStopTimer();
++  stopWatch.reset();
++  hdsDrsResetExtractionStamps();
++  drsBrewCapture = {};
++  drsBrewResult = {};
++  drsShotTiming = {};
++}
++
++inline void hdsDrsResetForNextShot() {
++  const bool wasReady = b_ready_to_brew;
++  hdsDrsTimerReset();
++  if (!drsBrewMode) return;
++  b_ready_to_brew = wasReady;
++  drsEspressoRearm.waiting = drsEspressoRearm.cupWeight > 0.0f;
++}
++
++inline void hdsDrsPrepareBrew() {
++  hdsDrsTimerReset();
++  if (++drsShotSequence == 0) ++drsShotSequence;
++  drsShotTiming.id = drsShotSequence;
++  drsShotTiming.originMs = t_scale_stable;
++  drsBrewCapture.startWeight = drsExtractionWeight;
++  drsBrewCapture.lastWeight = drsExtractionWeight;
++  drsBrewCapture.dose = f_weight_dose;
++  drsBrewCapture.targetWeight =
++    drsBrewMode && drsEspressoTargetEnabled ? f_weight_dose * drsEspressoTargetRatio / 10.0f : 0.0f;
++}
++
++inline void hdsDrsTimerStart(uint32_t now = millis()) {
++  if (!drsEspressoAwaitingDrop) {
++    hdsDrsPrepareBrew();
++    if (drsBrewMode) drsEspressoCupTaredAt = t_scale_stable;
++  }
++  drsEspressoAwaitingDrop = false;
++  drsShotTiming.timerStartMs = now - drsShotTiming.originMs;
++  drsShotTiming.timerStarted = true;
++
++  if (drsBrewMode) t_extraction_begin = now;
++  stopWatch.start();
++}
++
++inline void hdsDrsPrepareManualTare() {
++  if (!b_extraction) return;
++  drsEspressoPrimeTarePending = false;
++  drsEspressoRearm = {};
++  hdsDrsTimerReset();
++}
++
++inline void hdsDrsApplyEspressoPrimeTare() {
++  if (!drsEspressoPrimeTarePending) return;
++  drsEspressoPrimeTarePending = false;
++  tareScaleWhenAdcReady("DRS espresso setup tare");
++}
++
++inline void hdsDrsEnterExtraction() {
++  if (!hdsDrsIsActive() || b_extraction || drsContainerCapture || b_menu ||
++      b_calibration || b_ota || b_softSleep || chargingUiActive() || b_bootTare ||
++      b_adc_recovery_active || !isfinite(f_displayedValue) || f_displayedValue > OVER_WEIGHT) return;
++  b_extraction = true;
++  const float dose = hdsDrsPureWeight(f_displayedValue);
++  drsUseDefaultDose = dose < HDS_DRS_MIN_MEASURED_DOSE_G;
++  f_weight_dose = drsUseDefaultDose ? hdsDrsDefaultDose() : dose;
++  drsEspressoPrimeTarePending = drsBrewMode != 0;
++  drsExtractionWeight = drsEspressoPrimeTarePending ? 0.0f : f_displayedValue;
++  hdsDrsTimerReset();
++  hdsDrsRefreshSnapshots();
++}
++
++inline void hdsDrsExitExtraction() {
++  if (!b_extraction) return;
++  b_extraction = false;
++  drsExtractionWeight = 0.0f;
++  drsUseDefaultDose = true;
++  drsEspressoPrimeTarePending = false;
++  drsEspressoRearm = {};
++  f_weight_dose = hdsDrsDefaultDose();
++  hdsDrsTimerReset();
++  hdsDrsRefreshSnapshots();
++}
++
++inline void hdsDrsToggleExtraction() {
++  if (b_extraction) {
++    hdsDrsExitExtraction();
++  } else {
++    hdsDrsEnterExtraction();
++  }
++}
++
++inline void hdsDrsCancelContainerCapture() {
++  drsContainerCapture = false;
++  drsContainerCaptureStableSince = 0;
++  drsContainerCaptureLast = 0.0f;
++}
++
++inline void hdsDrsStartContainerCapture() {
++  if (!hdsDrsIsActive()) return;
++  if (b_extraction) hdsDrsExitExtraction();
++  drsContainerCapture = true;
++  drsContainerCaptureAt = millis();
++  drsContainerCaptureStableSince = 0;
++  drsContainerCaptureLast = 0.0f;
++  drsContainerCapturedAt = 0;
++  drsContainerSaveFailedAt = 0;
++}
++
++inline void hdsDrsServiceContainerCapture(bool freshSample) {
++  if (!drsContainerCapture) return;
++  const unsigned long now = millis();
++  if (now - drsContainerCaptureAt > 60000) {
++    hdsDrsCancelContainerCapture();
++    return;
++  }
++  if (!freshSample || b_tareByButton || b_weight_quick_zero || b_bootTare || b_adc_recovery_active) return;
++  const float weight = f_displayedValue;
++  if (fabsf(weight - drsContainerCaptureLast) <= 0.2f) {
++    if (drsContainerCaptureStableSince == 0) {
++      drsContainerCaptureStableSince = now;
++      return;
++    }
++    if (now - drsContainerCaptureStableSince < 1000) return;
++    if (weight < -0.5f) {
++      tareScaleWhenAdcReady("DRS container zero");
++      drsContainerCaptureStableSince = 0;
++      drsContainerCaptureLast = 0.0f;
++      return;
++    }
++    if (hdsDrsContainerValid(weight)) {
++      hdsDrsCancelContainerCapture();
++      if (hdsDrsStoreContainer(weight)) {
++        drsContainerWeight = weight;
++        drsContainerCapturedAt = now;
++      } else {
++        drsContainerSaveFailedAt = now;
++      }
++      return;
++    }
++    drsContainerCaptureStableSince = 0;
++  } else {
++    drsContainerCaptureLast = weight;
++    drsContainerCaptureStableSince = 0;
++  }
++}
++
++inline bool hdsDrsSetMode(int mode, bool persist = true) {
++  if (!hdsDrsIsActive()) return false;
++  mode = mode ? 1 : 0;
++  if (persist && !hdsDrsStoreMode(mode)) return false;
++  if (drsBrewMode == mode) return true;
++  drsBrewMode = mode;
++  if (!b_extraction || drsUseDefaultDose) f_weight_dose = hdsDrsDefaultDose();
++  if (b_extraction) {
++    drsEspressoRearm = {};
++    drsEspressoPrimeTarePending = drsBrewMode != 0;
++    if (drsEspressoPrimeTarePending) drsExtractionWeight = 0.0f;
++    hdsDrsTimerReset();
++  }
++  hdsDrsRefreshSnapshots();
++  return true;
++}
++
++inline bool hdsDrsToggleMode() {
++  return hdsDrsSetMode(drsBrewMode ? 0 : 1);
++}
++
++inline void hdsDrsOnTareComplete(bool espressoCupTared) {
++  if (!b_extraction) return;
++  drsEspressoRearm = {};
++  if (espressoCupTared && drsExtractionWeight > HDS_DRS_ESPRESSO_CUP_MIN_G &&
++      drsExtractionWeight <= OVER_WEIGHT) {
++    drsEspressoRearm.cupWeight = drsExtractionWeight;
++  }
++  drsExtractionWeight = 0.0f;
++  aWeight = 0.0f;
++  if (espressoCupTared) {
++    if (drsEspressoStartOnDrop) {
++      hdsDrsPrepareBrew();
++      drsEspressoCupTaredAt = t_scale_stable;
++      drsEspressoAwaitingDrop = true;
++      return;
++    }
++    hdsDrsTimerStart();
++  } else {
++    hdsDrsTimerReset();
++    b_ready_to_brew = true;
++    t_ready_to_brew = millis();
++    t_scale_stable = t_ready_to_brew;
++  }
++}
++
++inline void hdsDrsUpdateFlow(unsigned long now) {
++  constexpr auto capacity = DrsFlowWindow::capacity;
++  auto &window = drsFlowWindow;
++  if (window.count) {
++    const auto last = window.samples[(window.next + capacity - 1) % capacity];
++    const unsigned long elapsed = now - last.at;
++    if (!elapsed) return;
++    if (elapsed > HDS_DRS_FLOW_GAP_MS) hdsDrsResetFlow();
++  }
++  window.samples[window.next] = {now, drsExtractionWeight};
++  window.next = (window.next + 1) % capacity;
++  if (window.count < capacity) ++window.count;
++  while (now - window.samples[(window.next + capacity - window.count) % capacity].at >
++         HDS_DRS_FLOW_WINDOW_MS) {
++    --window.count;
++  }
++  const auto oldest = window.samples[(window.next + capacity - window.count) % capacity];
++  if (now - oldest.at < HDS_DRS_FLOW_MIN_SPAN_MS) {
++    f_flow_rate = 0.0f;
++    return;
++  }
++  float sumX = 0.0f, sumY = 0.0f, sumXX = 0.0f, sumXY = 0.0f;
++  for (unsigned int i = 0; i < window.count; ++i) {
++    const auto sample = window.samples[(window.next + capacity - window.count + i) % capacity];
++    const float x = sample.at - oldest.at;
++    const float y = sample.weight - oldest.weight;
++    sumX += x;
++    sumY += y;
++    sumXX += x * x;
++    sumXY += x * y;
++  }
++  const float count = window.count;
++  f_flow_rate = fmaxf(0.0f, 1000.0f * (count * sumXY - sumX * sumY) /
++                             (count * sumXX - sumX * sumX));
++}
++
++inline void hdsDrsRecordBrewSample(unsigned long now) {
++  auto &brew = drsBrewCapture;
++  brew.lastWeight = drsExtractionWeight;
++  if (!brew.hasDrink) {
++    if (brew.lastWeight - brew.startWeight < HDS_DRS_MIN_BREW_GAIN_G) return;
++    brew.hasDrink = true;
++    brew.firstFlowAt = brew.lastFlowAt = now;
++    brew.firstFlowWeight = brew.lastFlowWeight = brew.lastWeight;
++    if (drsBrewMode) {
++      t_extraction_first_drop = now;
++      aWeight = brew.lastWeight;
++    }
++  } else if (brew.lastWeight - brew.lastFlowWeight >= HDS_DRS_FLOW_GAIN_STEP_G) {
++    brew.lastFlowWeight = brew.lastWeight;
++    brew.lastFlowAt = now;
++  }
++  brew.peakFlow = fmaxf(brew.peakFlow, f_flow_rate);
++}
++
++inline bool hdsDrsBrewWeightSettled(float fall, unsigned long now) {
++  auto &brew = drsBrewCapture;
++  if (fall <= HDS_DRS_BREW_FALL_TOLERANCE_G) {
++    brew.falling = false;
++    return true;
++  }
++  hdsDrsResetFlow();
++  if (drsExtractionWeight < 0.0f) return false;
++  if (!brew.falling || fabsf(drsExtractionWeight - brew.fallingWeight) >
++                       HDS_DRS_POUR_STABLE_G) {
++    brew.falling = true;
++    brew.fallingWeight = drsExtractionWeight;
++    brew.fallStableSince = now;
++    return false;
++  }
++  if (now - brew.fallStableSince < HDS_DRS_BREW_FALL_SETTLE_MS) return false;
++  brew.lastWeight = drsExtractionWeight;
++  brew.falling = false;
++  return true;
++}
++
++inline void hdsDrsUpdatePour(unsigned long now) {
++  if (!stopWatch.isRunning()) {
++    if (b_ready_to_brew && drsExtractionWeight > HDS_DRS_POUR_START_MIN_G &&
++        now - t_ready_to_brew >= HDS_DRS_POUR_START_DELAY_MS) {
++      hdsDrsTimerStart();
++      drsBrewCapture.startWeight = 0.0f;
++    } else {
++      return;
++    }
++  }
++  if (drsPourStable && drsPourStableWeight - drsExtractionWeight >= HDS_DRS_POUR_CUP_REMOVED_G) {
++    hdsDrsTimerStop();
++    return;
++  }
++  if (drsPourStableSince == 0 ||
++      fabsf(drsExtractionWeight - drsPourLastWeight) > HDS_DRS_POUR_STABLE_G) {
++    drsPourLastWeight = drsExtractionWeight;
++    drsPourStableSince = now;
++  } else if (now - drsPourStableSince >= HDS_DRS_POUR_STABLE_MS) {
++    drsPourStable = true;
++    drsPourStableWeight = drsPourLastWeight;
++  }
++}
++
++inline void hdsDrsTrackEspressoFlow(unsigned long now) {
++  if (!drsBrewCapture.hasDrink) return;
++  const float change = drsExtractionWeight - aWeight;
++  if (fabsf(change) >= HDS_DRS_ESPRESSO_FLOW_STABLE_G || f_flow_rate >= 0.05f) {
++    aWeight = drsExtractionWeight;
++    t_extraction_last_drop = 0;
++  } else if (t_extraction_last_drop == 0) {
++    t_extraction_last_drop = now;
++  } else if (now - t_extraction_last_drop >= HDS_DRS_ESPRESSO_SETTLED_MS &&
++             now - t_extraction_first_drop >= (unsigned long)i_extraction_minimium_timer * 1000UL) {
++    hdsDrsTimerStop();
++  }
++}
++
++inline bool hdsDrsUpdateEspresso(unsigned long now) {
++  if (now - t_scale_stable < (unsigned long)scaleStableInterval) return false;
++  t_scale_stable = now;
++  if (stopWatch.isRunning()) {
++    hdsDrsTrackEspressoFlow(now);
++    return false;
++  }
++  if (!b_ready_to_brew) return false;
++  const bool stable = fabsf(drsExtractionWeight - aWeight) < HDS_DRS_ESPRESSO_STABLE_G;
++  aWeight = drsExtractionWeight;
++  if (!stable) return false;
++  if (drsExtractionWeight > HDS_DRS_ESPRESSO_CUP_MIN_G && drsExtractionWeight <= OVER_WEIGHT) {
++    return tareScaleWhenAdcReady("DRS espresso cup tare");
++  }
++  if (drsExtractionWeight < HDS_DRS_ESPRESSO_NEGATIVE_TARE_G) {
++    tareScaleWhenAdcReady("DRS espresso negative tare");
++  }
++  return false;
++}
++
++inline void hdsDrsCheckEspressoRearm(unsigned long now) {
++  auto &rearm = drsEspressoRearm;
++  if (fabsf(drsExtractionWeight + rearm.cupWeight) > HDS_DRS_ESPRESSO_EMPTY_TOLERANCE_G) {
++    rearm.settling = false;
++    return;
++  }
++  if (!rearm.settling || now - rearm.lastSampleAt > HDS_DRS_FLOW_GAP_MS) {
++    rearm.settling = true;
++    rearm.settledSince = now;
++  }
++  rearm.lastSampleAt = now;
++  if (now - rearm.settledSince < (unsigned long)scaleStableInterval) return;
++  const auto info = scale.getDebugInfo();
++  if (info.signalTimeout || now - info.lastConversionTimestamp > HDS_DRS_FLOW_GAP_MS ||
++      info.validSamples == 0 || info.validSamples < info.samplesInUse) return;
++  rearm.settling = false;
++  scale.tareNoDelay();
++}
++
++inline bool hdsDrsSample(float driftCorrectedWeight) {
++  drsShotTiming.sampleValid = false;
++  if (drsEspressoPrimeTarePending || b_weight_quick_zero || b_bootTare) {
++    drsExtractionWeight = 0.0f;
++    drsEspressoRearm.settling = false;
++    hdsDrsResetFlow();
++    return false;
++  }
++  if (b_adc_recovery_active || !isfinite(driftCorrectedWeight)) {
++    drsEspressoRearm.settling = false;
++    hdsDrsResetFlow();
++    return false;
++  }
++  drsExtractionWeight = fabsf(driftCorrectedWeight) < 0.1f ? 0.0f : driftCorrectedWeight;
++  const unsigned long now = millis();
++  if (fabsf(drsExtractionWeight) > OVER_WEIGHT) {
++    drsEspressoRearm.settling = false;
++    hdsDrsResetFlow();
++    return false;
++  }
++  if (drsEspressoRearm.waiting) {
++    hdsDrsCheckEspressoRearm(now);
++    return false;
++  }
++  if (!drsBrewMode) hdsDrsUpdatePour(now);
++  if (stopWatch.isRunning() || drsEspressoAwaitingDrop) {
++    const float fall = drsBrewCapture.lastWeight - drsExtractionWeight;
++    if (fall >= HDS_DRS_ESPRESSO_LIFT_FALL_G ||
++        (fall > HDS_DRS_BREW_FALL_TOLERANCE_G &&
++         drsExtractionWeight <= HDS_DRS_ESPRESSO_LIFT_NEGATIVE_G)) {
++      if (drsBrewMode) hdsDrsTimerStop();
++      else hdsDrsResetFlow();
++      return false;
++    }
++    if (!hdsDrsBrewWeightSettled(fall, now)) return false;
++    hdsDrsUpdateFlow(now);
++    if (drsEspressoAwaitingDrop &&
++        drsExtractionWeight - drsBrewCapture.startWeight >= HDS_DRS_MIN_BREW_GAIN_G) {
++      hdsDrsTimerStart(now);
++    }
++    if (stopWatch.isRunning()) hdsDrsRecordBrewSample(now);
++    drsShotTiming.sampleMs = now;
++    drsShotTiming.sampleValid = true;
++  }
++  return drsBrewMode && hdsDrsUpdateEspresso(now);
++}
++
++#endif
++
++#endif
+diff --git a/include/hds_drs_storage.h b/include/hds_drs_storage.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..84253077258c5d6044cb6661f349f18fc03cd9b9
+--- /dev/null
++++ b/include/hds_drs_storage.h
+@@ -0,0 +1,97 @@
++#ifndef HDS_DRS_STORAGE_H
++#define HDS_DRS_STORAGE_H
++
++#include "config.h"
++
++#if HDS_ENABLE_HDS_DRS
++#include <Preferences.h>
++#include "parameter.h"
++
++constexpr const char *drsStorageNamespace = "hds-drs";
++constexpr const char *drsPourDoseKey = "pour_dose";
++constexpr const char *drsEspressoDoseKey = "esp_dose";
++constexpr const char *drsEspressoTargetRatioKey = "esp_ratio";
++constexpr const char *drsEspressoStartOnDropKey = "esp_drop";
++constexpr const char *drsContainerKey = "container";
++constexpr const char *drsContainerEnabledKey = "container_on";
++constexpr const char *drsModeKey = "mode";
++constexpr uint8_t drsTargetRatioMin = 10;
++constexpr uint8_t drsTargetRatioMax = 40;
++constexpr uint8_t drsTargetOffFlag = 0x80;
++
++inline bool hdsDrsDoseValid(float dose) {
++  return dose >= 1.0f && dose <= 100.0f;
++}
++
++inline bool hdsDrsTargetRatioValid(uint8_t ratio) {
++  return ratio >= drsTargetRatioMin && ratio <= drsTargetRatioMax;
++}
++
++inline bool hdsDrsContainerValid(float weight) {
++  return weight >= 1.0f && weight <= OVER_WEIGHT;
++}
++
++inline void hdsDrsLoadSettings() {
++  Preferences preferences;
++  if (!preferences.begin(drsStorageNamespace, true)) return;
++  const auto mode = preferences.getUChar(drsModeKey, 0);
++  const float pour = preferences.getFloat(drsPourDoseKey, drsPourDose);
++  const float espresso = preferences.getFloat(drsEspressoDoseKey, drsEspressoDose);
++  const auto target = preferences.getUChar(drsEspressoTargetRatioKey, 0);
++  const uint8_t targetRatio = target & ~drsTargetOffFlag;
++  const bool targetValid = hdsDrsTargetRatioValid(targetRatio);
++  const float container = preferences.getFloat(drsContainerKey, 0.0f);
++  drsBrewMode = mode == 1 ? 1 : 0;
++  if (hdsDrsDoseValid(pour)) drsPourDose = pour;
++  if (hdsDrsDoseValid(espresso)) drsEspressoDose = espresso;
++  drsEspressoTargetRatio = targetValid ? targetRatio : drsTargetRatioDefault;
++  drsEspressoTargetEnabled = targetValid && (target & drsTargetOffFlag) == 0;
++  drsEspressoStartOnDrop = preferences.getUChar(drsEspressoStartOnDropKey, 0) == 1;
++  if (hdsDrsContainerValid(container)) {
++    drsContainerWeight = container;
++    drsContainerEnabled = preferences.getBool(drsContainerEnabledKey, false);
++  }
++}
++
++inline bool hdsDrsStoreMode(int mode) {
++  Preferences preferences;
++  return preferences.begin(drsStorageNamespace, false) &&
++    preferences.putUChar(drsModeKey, mode == 1 ? 1 : 0) == sizeof(uint8_t);
++}
++
++inline bool hdsDrsStoreDose(int mode, float dose) {
++  if (!hdsDrsDoseValid(dose)) return false;
++  Preferences preferences;
++  return preferences.begin(drsStorageNamespace, false) &&
++    preferences.putFloat(mode ? drsEspressoDoseKey : drsPourDoseKey, dose) == sizeof(float);
++}
++
++inline bool hdsDrsStoreEspressoTarget(uint8_t ratio, bool enabled) {
++  if (!hdsDrsTargetRatioValid(ratio)) return false;
++  const uint8_t setting = enabled ? ratio : ratio | drsTargetOffFlag;
++  Preferences preferences;
++  return preferences.begin(drsStorageNamespace, false) &&
++    preferences.putUChar(drsEspressoTargetRatioKey, setting) == sizeof(uint8_t);
++}
++
++inline bool hdsDrsStoreEspressoStartOnDrop(bool enabled) {
++  Preferences preferences;
++  return preferences.begin(drsStorageNamespace, false) &&
++    preferences.putUChar(drsEspressoStartOnDropKey, enabled ? 1 : 0) == sizeof(uint8_t);
++}
++
++inline bool hdsDrsStoreContainer(float weight) {
++  if (!hdsDrsContainerValid(weight)) return false;
++  Preferences preferences;
++  return preferences.begin(drsStorageNamespace, false) &&
++    preferences.putFloat(drsContainerKey, weight) == sizeof(float);
++}
++
++inline bool hdsDrsStoreContainerEnabled(bool enabled) {
++  Preferences preferences;
++  return preferences.begin(drsStorageNamespace, false) &&
++    preferences.putBool(drsContainerEnabledKey, enabled) == sizeof(bool);
++}
++
++#endif
++#endif
+diff --git a/include/integration_settings.h b/include/integration_settings.h
+index 8e648953f1d3433a88e7edac1ee30160c840c6d1..4308eda579164c7e1c170341f38a1edc6ba41526 100644
+--- a/include/integration_settings.h
++++ b/include/integration_settings.h
+@@ -13,6 +13,11 @@ inline bool integrationAvailable(IntegrationMode mode) {
+     false,
+ #endif
+ #if HDS_ENABLE_GRINDER
++    true,
++#else
++    false,
++#endif
++#if HDS_ENABLE_HDS_DRS
+     true);
+ #else
+     false);
+@@ -42,7 +47,8 @@ inline bool loadIntegrationSelection() {
+   const bool legacyPressensor = !stored && legacyIntegrationEnabled("pressensor");
+   const bool legacyGrinder = !stored && legacyIntegrationEnabled("grinder");
+   const IntegrationMode mode = resolveIntegrationMode(stored, value, legacyPressensor, legacyGrinder,
+-    integrationAvailable(IntegrationMode::Pressensor), integrationAvailable(IntegrationMode::Grinder));
++    integrationAvailable(IntegrationMode::Pressensor), integrationAvailable(IntegrationMode::Grinder),
++    integrationAvailable(IntegrationMode::Drs));
+ #if HDS_ENABLE_GRINDER
+   if (!stored && grinderSettings.enabled && grinderSettings.previousWifiOnBootSaved &&
+       !storagePutBool(KEY_WIFI_BOOT, grinderSettings.previousWifiOnBoot)) return false;
+diff --git a/include/integration_state.h b/include/integration_state.h
+index 4a40df7df16b7a06cd52c5d0878f063e6f91ae36..5e36cd31ade2e0b128ae1838c08bb50a5cce69fb 100644
+--- a/include/integration_state.h
++++ b/include/integration_state.h
+@@ -3,20 +3,21 @@
+ 
+ #include <stdint.h>
+ 
+-enum class IntegrationMode : uint8_t { None, Pressensor, Grinder };
++enum class IntegrationMode : uint8_t { None, Pressensor, Grinder, Drs };
+ 
+-inline bool integrationModeAvailable(IntegrationMode mode, bool pressensor, bool grinder) {
++inline bool integrationModeAvailable(IntegrationMode mode, bool pressensor, bool grinder, bool drs = false) {
+   return mode == IntegrationMode::None ||
+     (mode == IntegrationMode::Pressensor && pressensor) ||
+-    (mode == IntegrationMode::Grinder && grinder);
++    (mode == IntegrationMode::Grinder && grinder) ||
++    (mode == IntegrationMode::Drs && drs);
+ }
+ 
+ inline IntegrationMode resolveIntegrationMode(bool stored, uint8_t value,
+-    bool legacyPressensor, bool legacyGrinder, bool pressensor, bool grinder) {
++    bool legacyPressensor, bool legacyGrinder, bool pressensor, bool grinder, bool drs = false) {
+   const IntegrationMode mode = stored ? static_cast<IntegrationMode>(value) :
+     legacyPressensor == legacyGrinder ? IntegrationMode::None :
+     legacyPressensor ? IntegrationMode::Pressensor : IntegrationMode::Grinder;
+-  return integrationModeAvailable(mode, pressensor, grinder) ? mode : IntegrationMode::None;
++  return integrationModeAvailable(mode, pressensor, grinder, drs) ? mode : IntegrationMode::None;
+ }
+ 
+ inline bool integrationRestartSafe(bool shutdownUnconfirmed, bool relayOn,
+diff --git a/include/menu.h b/include/menu.h
+index bd5b6ea0b74d2716a68532a308fdc2032d76eccf..d7e8962e6cefdf36ff337c17c63aeead942729e1 100644
+--- a/include/menu.h
++++ b/include/menu.h
+@@ -5,6 +5,9 @@
+ #include "parameter.h"
+ #include "timing.h"
+ #include "fuel_gauge_menu.h"
++#if HDS_ENABLE_HDS_DRS
++#include "hds_drs.h"
++#endif
+ #if HDS_FEATURE_WIFI
+ #include "mdns_name.h"
+ #include "wifi_setup.h"
+@@ -282,6 +285,49 @@ int powerMenuSize() {
+ const Menu menuInfoBack = { "Back", NULL, NULL, &menuInfo };
+ const Menu *const infoMenu[] = { &menuInfoBack, &menuStatus, &menuAbout, &menuBatInfo };
+ 
++#if HDS_ENABLE_HDS_DRS
++extern const Menu menuDrsBack;
++void toggleDrsEnabled();
++void increasePourDose();
++void decreasePourDose();
++void increaseEspressoDose();
++void decreaseEspressoDose();
++void toggleDrsEspressoTarget();
++void increaseDrsTargetRatio();
++void decreaseDrsTargetRatio();
++void toggleDrsEspressoStart();
++void setDrsContainer();
++void toggleDrsContainer();
++
++char menuDrsEnabledLabel[] = "DRS o";
++char menuDrsPourUpLabel[20] = "Pour 16.0 +";
++char menuDrsPourDownLabel[20] = "Pour 16.0 -";
++char menuDrsEspUpLabel[20] = "Esp 18.0 +";
++char menuDrsEspDownLabel[20] = "Esp 18.0 -";
++char menuDrsTargetEnabledLabel[] = "Target: Off";
++char menuDrsTargetUpLabel[16] = "Ratio 1:2.0 +";
++char menuDrsTargetDownLabel[16] = "Ratio 1:2.0 -";
++char menuDrsEspressoStartLabel[] = "Start Cup tare";
++char menuDrsContainerLabel[24] = "Cont off 0.0g";
++const Menu menuDrs = { "SofronioDRS", NULL, &menuDrsBack, NULL };
++const Menu menuDrsBack = { "Back", NULL, NULL, &menuDrs };
++const Menu menuDrsEnabled = { menuDrsEnabledLabel, toggleDrsEnabled, NULL, &menuDrs };
++const Menu menuDrsPourUp = { menuDrsPourUpLabel, increasePourDose, NULL, &menuDrs };
++const Menu menuDrsPourDown = { menuDrsPourDownLabel, decreasePourDose, NULL, &menuDrs };
++const Menu menuDrsEspUp = { menuDrsEspUpLabel, increaseEspressoDose, NULL, &menuDrs };
++const Menu menuDrsEspDown = { menuDrsEspDownLabel, decreaseEspressoDose, NULL, &menuDrs };
++const Menu menuDrsTargetEnabled = { menuDrsTargetEnabledLabel, toggleDrsEspressoTarget, NULL, &menuDrs };
++const Menu menuDrsTargetUp = { menuDrsTargetUpLabel, increaseDrsTargetRatio, NULL, &menuDrs };
++const Menu menuDrsTargetDown = { menuDrsTargetDownLabel, decreaseDrsTargetRatio, NULL, &menuDrs };
++const Menu menuDrsEspressoStart = { menuDrsEspressoStartLabel, toggleDrsEspressoStart, NULL, &menuDrs };
++const Menu menuDrsContainerSet = { "Set Container", setDrsContainer, NULL, &menuDrs };
++const Menu menuDrsContainerOn = { menuDrsContainerLabel, toggleDrsContainer, NULL, &menuDrs };
++const Menu *const drsMenu[] = { &menuDrsBack, &menuDrsEnabled, &menuDrsPourUp,
++                                &menuDrsPourDown, &menuDrsEspUp, &menuDrsEspDown,
++                                &menuDrsTargetEnabled, &menuDrsTargetUp, &menuDrsTargetDown, &menuDrsEspressoStart,
++                                &menuDrsContainerSet, &menuDrsContainerOn };
++#endif
++
+ #if HDS_ENABLE_GRINDER
+ const Menu menuGrinderBack = { "Back", NULL, NULL, &menuGrinder };
+ char menuGrinderEnabledLabel[] = "Enabled o";
+@@ -302,6 +348,9 @@ const Menu *const mainMenu[] = {
+   &menuExit,
+   &menuScale,
+   &menuConnections,
++#if HDS_ENABLE_HDS_DRS
++  &menuDrs,
++#endif
+   &menuDisplay,
+   &menuPower,
+ #if HDS_ENABLE_GRINDER
+@@ -364,7 +413,7 @@ void toggleAppText() {
+   invalidateEnergyOledFrame();
+ }
+ 
+-#if HDS_ENABLE_GRINDER || HDS_ENABLE_PRESSENSOR
++#if HDS_ENABLE_GRINDER || HDS_ENABLE_PRESSENSOR || HDS_ENABLE_HDS_DRS
+ void blockIntegrationChange() {
+ #if HDS_ENABLE_GRINDER
+   if (grinderRuntime.shutdownUnconfirmed && grinderRuntime.state == GRINDER_STATE_ERROR) {
+@@ -387,6 +436,17 @@ void toggleIntegration(IntegrationMode mode) {
+     showStoredAction("Integration", next != IntegrationMode::None, false);
+     return;
+   }
++#if HDS_ENABLE_HDS_DRS
++  if (hdsDrsIsActive()) {
++    drsWebTarePending = false;
++    b_tareByButton = false;
++    b_weight_quick_zero = false;
++    hdsDrsExitExtraction();
++    hdsDrsCancelContainerCapture();
++    drsContainerCapturedAt = 0;
++    drsContainerSaveFailedAt = 0;
++  }
++#endif
+ #if HDS_ENABLE_GRINDER
+   grinderFlushSettingsIfDirty();
+   grinderSettings.enabled = false;
+@@ -410,6 +470,10 @@ void toggleIntegration(IntegrationMode mode) {
+   pressensorSettings.enabled = next == IntegrationMode::Pressensor;
+   pressensorShot.pressureReady = true;
+   if (pressensorSettings.enabled) pressensorApplyLinkTarget();
++#endif
++#if HDS_ENABLE_HDS_DRS
++  hdsDrsRefreshSnapshots();
++  invalidateEnergyOledFrame();
+ #endif
+   refreshMenuRows();
+   showStoredAction("Integration", next != IntegrationMode::None, true);
+@@ -1695,7 +1759,127 @@ void calibrateVoltage() {
+   Serial.println(f_batteryCalibrationFactor);
+ }
+ 
++#if HDS_ENABLE_HDS_DRS
++void toggleDrsEnabled() {
++  toggleIntegration(IntegrationMode::Drs);
++}
++
++void setDrsContainer() {
++  if (!hdsDrsIsActive()) {
++    actionMessage = "Enable DRS first";
++    actionMessage2 = "Default";
++    menuActionMessageChanged();
++    return;
++  }
++  hdsDrsStartContainerCapture();
++  leaveMenu();
++}
++
++void toggleDrsContainer() {
++  if (drsContainerWeight < 1.0f) {
++    actionMessage = "Set container first";
++    actionMessage2 = "Default";
++    menuActionMessageChanged();
++    return;
++  }
++  const bool enabled = !drsContainerEnabled;
++  const bool stored = hdsDrsStoreContainerEnabled(enabled);
++  if (stored) drsContainerEnabled = enabled;
++  showStoredAction("Container", enabled, stored);
++}
++
++void adjustDrsDose(int mode, float delta) {
++  if (!hdsDrsAdjustModeDose(mode, delta)) {
++    showStoredAction("Dose", false, false);
++    return;
++  }
++  actionMessage = mode ? "Esp dose" : "Pour dose";
++  actionMessage2 = String(mode ? drsEspressoDose : drsPourDose, 1) + "g";
++  t_actionMessageDelay = 1000;
++  menuActionMessageChanged();
++}
++
++void increasePourDose() {
++  adjustDrsDose(0, 0.5f);
++}
++
++void decreasePourDose() {
++  adjustDrsDose(0, -0.5f);
++}
++
++void increaseEspressoDose() {
++  adjustDrsDose(1, 0.5f);
++}
++
++void decreaseEspressoDose() {
++  adjustDrsDose(1, -0.5f);
++}
++
++void formatDrsTargetRatio(char *text, size_t size) {
++  const unsigned int ratio = drsEspressoTargetRatio;
++  snprintf(text, size, "1:%u.%u", ratio / 10, ratio % 10);
++}
++
++void toggleDrsEspressoTarget() {
++  const bool enabled = !drsEspressoTargetEnabled;
++  const bool stored = hdsDrsStoreEspressoTarget(drsEspressoTargetRatio, enabled);
++  if (stored) drsEspressoTargetEnabled = enabled;
++  showStoredAction("Target", enabled, stored);
++}
++
++void adjustDrsTargetRatio(int delta) {
++  if (!hdsDrsAdjustTargetRatio(delta)) {
++    showStoredAction("Target ratio", false, false);
++    return;
++  }
++  char target[8];
++  formatDrsTargetRatio(target, sizeof(target));
++  actionMessage = "Target ratio";
++  actionMessage2 = target;
++  t_actionMessageDelay = 1000;
++  menuActionMessageChanged();
++}
++
++void increaseDrsTargetRatio() {
++  adjustDrsTargetRatio(1);
++}
++
++void decreaseDrsTargetRatio() {
++  adjustDrsTargetRatio(-1);
++}
++
++void toggleDrsEspressoStart() {
++  const bool onDrop = !drsEspressoStartOnDrop;
++  if (!hdsDrsStoreEspressoStartOnDrop(onDrop)) {
++    showStoredAction("Timer start", false, false);
++    return;
++  }
++  drsEspressoStartOnDrop = onDrop;
++  actionMessage = "Timer start";
++  actionMessage2 = onDrop ? "1st drop" : "Cup tare";
++  t_actionMessageDelay = 1000;
++  menuActionMessageChanged();
++}
++#endif
++
+ void refreshMenuRows() {
++#if HDS_ENABLE_HDS_DRS
++  updateToggleLabel(menuDrsEnabledLabel, selectedIntegration == IntegrationMode::Drs);
++  snprintf(menuDrsPourUpLabel, sizeof(menuDrsPourUpLabel), "Pour %.1f +", drsPourDose);
++  snprintf(menuDrsPourDownLabel, sizeof(menuDrsPourDownLabel), "Pour %.1f -", drsPourDose);
++  snprintf(menuDrsEspUpLabel, sizeof(menuDrsEspUpLabel), "Esp %.1f +", drsEspressoDose);
++  snprintf(menuDrsEspDownLabel, sizeof(menuDrsEspDownLabel), "Esp %.1f -", drsEspressoDose);
++  snprintf(menuDrsTargetEnabledLabel, sizeof(menuDrsTargetEnabledLabel), "Target: %s",
++           drsEspressoTargetEnabled ? "On" : "Off");
++  char target[8];
++  formatDrsTargetRatio(target, sizeof(target));
++  snprintf(menuDrsTargetUpLabel, sizeof(menuDrsTargetUpLabel), "Ratio %s +", target);
++  snprintf(menuDrsTargetDownLabel, sizeof(menuDrsTargetDownLabel), "Ratio %s -", target);
++  snprintf(menuDrsEspressoStartLabel, sizeof(menuDrsEspressoStartLabel), "Start %s",
++           drsEspressoStartOnDrop ? "1st drop" : "Cup tare");
++  snprintf(menuDrsContainerLabel, sizeof(menuDrsContainerLabel), "Cont %s %.1fg",
++           drsContainerEnabled ? "on" : "off", drsContainerWeight);
++#endif
+   updateToggleLabel(menuAppTextLabel, appTextIsEnabled());
+   updateToggleLabel(menuHeartbeatLabel, b_requireHeartBeat);
+   updateToggleLabel(menuBleButtonsLabel, b_btnFuncWhileConnected);
+@@ -1811,6 +1995,11 @@ void selectMenu() {
+     } else if (currentSelection == &menuConnections) {
+       currentMenu = connectionsMenu;
+       currentMenuSize = connectionsMenuSize();
++#if HDS_ENABLE_HDS_DRS
++    } else if (currentSelection == &menuDrs) {
++      currentMenu = drsMenu;
++      currentMenuSize = getMenuSize(drsMenu);
++#endif
+     } else if (currentSelection == &menuDisplay) {
+       currentMenu = displayMenu;
+       currentMenuSize = getMenuSize(displayMenu);
+diff --git a/include/parameter.h b/include/parameter.h
+index 9b82ae506ac0ab551bb387fbb75360c0d3993cfd..3338a3080103a9f68dc45f8a05e440109460fe01 100644
+--- a/include/parameter.h
++++ b/include/parameter.h
+@@ -185,6 +185,110 @@ inline bool websocketHasClients() {
+ volatile bool g_timerRunning = false;
+ volatile unsigned long g_timerElapsed = 0;
+ 
++#if HDS_ENABLE_HDS_DRS
++enum class DrsShotPhase : uint8_t { Idle, Waiting, Brewing, Finished };
++
++struct DrsBrewResult {
++  float weight, ratio, averageFlow, peakFlow;
++  unsigned long seconds;
++  bool valid;
++};
++
++struct DrsShotTiming {
++  uint32_t id;
++  uint32_t originMs;
++  uint32_t sampleMs;
++  uint32_t timerStartMs;
++  bool sampleValid;
++  bool timerStarted;
++};
++
++struct DrsStatusSnapshot {
++  bool enabled;
++  bool extraction;
++  int mode;
++  float weight;
++  float flow;
++  float ratio;
++  float dose;
++  unsigned long timer;
++  bool timerRunning;
++  DrsShotPhase shotPhase;
++  DrsShotTiming shotTiming;
++  uint32_t firstDropMs;
++  bool firstDropSeen;
++  float shotDose;
++  float shotTarget;
++  uint8_t precision;
++  DrsBrewResult result;
++};
++volatile DrsStatusSnapshot drsStatusSnapshot{};
++portMUX_TYPE drsStatusMux = portMUX_INITIALIZER_UNLOCKED;
++bool drsWebTarePending = false;
++float drsPourLastWeight = 0.0f;
++float drsPourStableWeight = 0.0f;
++unsigned long drsPourStableSince = 0;
++bool drsPourStable = false;
++float drsExtractionWeight = 0.0f;
++struct DrsFlowWindow {
++  struct Sample {
++    unsigned long at;
++    float weight;
++  };
++  static constexpr unsigned int capacity = 12;
++  Sample samples[capacity];
++  unsigned int next;
++  unsigned int count;
++};
++struct DrsBrewCapture {
++  float startWeight;
++  float lastWeight;
++  float dose;
++  float targetWeight;
++  float firstFlowWeight;
++  float lastFlowWeight;
++  float peakFlow;
++  float fallingWeight;
++  unsigned long firstFlowAt;
++  unsigned long lastFlowAt;
++  unsigned long fallStableSince;
++  bool hasDrink;
++  bool falling;
++};
++enum class DrsTargetState { None, Near, Reached };
++DrsFlowWindow drsFlowWindow{};
++DrsBrewCapture drsBrewCapture{};
++DrsBrewResult drsBrewResult{};
++DrsShotTiming drsShotTiming{};
++struct {
++  float cupWeight;
++  unsigned long settledSince;
++  unsigned long lastSampleAt;
++  bool waiting;
++  bool settling;
++} drsEspressoRearm{};
++uint32_t drsShotSequence = 0;
++bool drsUseDefaultDose = true;
++bool drsEspressoPrimeTarePending = false;
++bool drsEspressoAwaitingDrop = false;
++unsigned long drsEspressoCupTaredAt = 0;
++int drsBrewMode = 0;
++float drsPourDose = 16.0f;
++float drsEspressoDose = 18.0f;
++constexpr uint8_t drsTargetRatioDefault = 20;
++uint8_t drsEspressoTargetRatio = drsTargetRatioDefault;
++bool drsEspressoTargetEnabled = false;
++bool drsEspressoStartOnDrop = false;
++float drsContainerWeight = 0.0f;
++bool drsContainerEnabled = false;
++bool drsContainerCapture = false;
++unsigned long drsContainerCaptureAt = 0;
++unsigned long drsContainerCaptureStableSince = 0;
++float drsContainerCaptureLast = 0.0f;
++unsigned long drsContainerCapturedAt = 0;
++unsigned long drsContainerSaveFailedAt = 0;
++#endif
++
+ // Websocket pending-command mask. Set on the AsyncTCP task by the WS event
+ // callback; drained on the main loop. Defers hardware-touching ops (u8g2,
+ // stopWatch, power-rail GPIOs) so they never race the main loop.
+@@ -204,6 +308,20 @@ const uint32_t WSP_RESET       = 1u << 12;
+ const uint32_t WSP_BLE_GYRO    = 1u << 13;
+ const uint32_t WSP_OTA_RESET   = 1u << 14;
+ const uint32_t WSP_DISPLAY_RESTORE = 1u << 15;
++#if HDS_ENABLE_HDS_DRS
++const uint32_t WSP_DRS_EXTRACT_ON     = 1u << 16;
++const uint32_t WSP_DRS_EXTRACT_OFF    = 1u << 17;
++const uint32_t WSP_DRS_EXTRACT_TOGGLE = 1u << 18;
++const uint32_t WSP_DRS_MODE_POUR      = 1u << 19;
++const uint32_t WSP_DRS_MODE_ESPRESSO  = 1u << 20;
++const uint32_t WSP_DRS_TIMER_START    = 1u << 21;
++const uint32_t WSP_DRS_TIMER_STOP     = 1u << 22;
++const uint32_t WSP_DRS_TIMER_ZERO     = 1u << 23;
++const uint32_t WSP_DRS_TARE           = 1u << 24;
++constexpr uint32_t WSP_DRS_EXTRACTION = WSP_DRS_EXTRACT_ON | WSP_DRS_EXTRACT_OFF | WSP_DRS_EXTRACT_TOGGLE;
++constexpr uint32_t WSP_DRS_MODE = WSP_DRS_MODE_POUR | WSP_DRS_MODE_ESPRESSO;
++constexpr uint32_t WSP_DRS_TIMER = WSP_DRS_TIMER_START | WSP_DRS_TIMER_STOP | WSP_DRS_TIMER_ZERO;
++#endif
+ portMUX_TYPE wsPendingMux = portMUX_INITIALIZER_UNLOCKED;
+ volatile uint32_t wsPendingMask = 0;
+ volatile uint8_t pendingSamplesInUse = 0;
+diff --git a/include/tap_detection.h b/include/tap_detection.h
+index 05ec99b52d6cdae919a6e0d94693a319413a5965..018d3cad76d9b4e33529f9daca0ddf3557b7ad13 100644
+--- a/include/tap_detection.h
++++ b/include/tap_detection.h
+@@ -15,6 +15,9 @@ static inline void runTapLocalAction(bool tripleTap) {
+     return;
+   }
+ 
++#if HDS_ENABLE_HDS_DRS
++  hdsDrsPrepareManualTare();
++#endif
+   b_weight_quick_zero = true;
+   t_quickZeroStart = millis();
+   t_tareByButton = millis();
+diff --git a/include/usbcomm.h b/include/usbcomm.h
+index 7f737899aa59885651cdd4df36fd9dcfc6c05afe..10c56a04d841e0e14dd5d86617738217507714ac 100644
+--- a/include/usbcomm.h
++++ b/include/usbcomm.h
+@@ -3,6 +3,9 @@
+ 
+ #include "ADS1232_ADC.h"
+ #include "decent_protocol.h"
++#if HDS_ENABLE_HDS_DRS
++#include "hds_drs.h"
++#endif
+ #include <math.h>
+ #include <string.h>
+ 
+@@ -90,6 +93,9 @@ struct UsbDecentCommandSink {
+   }
+ 
+   void timerStart() {
++#if HDS_ENABLE_HDS_DRS
++    if (b_extraction) return hdsDrsTimerStart();
++#endif
+     stopWatch.reset();
+     stopWatch.start();
+ #if HDS_ENABLE_ENERGY_MENU
+@@ -98,6 +104,9 @@ struct UsbDecentCommandSink {
+   }
+ 
+   void timerStop() {
++#if HDS_ENABLE_HDS_DRS
++    if (b_extraction) return hdsDrsTimerStop();
++#endif
+     stopWatch.stop();
+ #if HDS_ENABLE_ENERGY_MENU
+     recordEnergyActivity();
+@@ -105,6 +114,9 @@ struct UsbDecentCommandSink {
+   }
+ 
+   void timerZero() {
++#if HDS_ENABLE_HDS_DRS
++    if (b_extraction) return hdsDrsTimerReset();
++#endif
+     stopWatch.reset();
+ #if HDS_ENABLE_ENERGY_MENU
+     recordEnergyActivity();
+diff --git a/include/websocket.h b/include/websocket.h
+index 78e3c234a16cb8792929842efb256016f3f92929..e43a86559bf9a4d338ba30a663f08ec79b2526b9 100644
+--- a/include/websocket.h
++++ b/include/websocket.h
+@@ -5,6 +5,9 @@
+ #include "parameter.h"
+ #include "power.h"
+ #include "display.h"
++#if HDS_ENABLE_HDS_DRS
++#include "hds_drs.h"
++#endif
+ #if HDS_FEATURE_WEBSOCKET
+ #include "wifi_setup.h"
+ #include "webserver.h"
+@@ -238,6 +241,11 @@ inline void remoteRestoreDeferredPendingLocked(uint32_t deferredMask,
+     WSP_LOWPWR_ON | WSP_LOWPWR_OFF,
+     WSP_SLEEP_ON | WSP_SLEEP_OFF,
+     WSP_TIMER_START | WSP_TIMER_STOP | WSP_TIMER_ZERO,
++#if HDS_ENABLE_HDS_DRS
++    WSP_DRS_EXTRACTION,
++    WSP_DRS_MODE,
++    WSP_DRS_TIMER,
++#endif
+   };
+   for (const uint32_t group : replacementGroups) {
+     if (wsPendingMask & group) {
+@@ -413,24 +421,51 @@ void processWsPendingCmds() {
+     refreshEnergyIdleWakeForRuntimeState();
+ #endif
+   }
+-  if (mask & WSP_TIMER_START) {
+-    stopWatch.reset();
+-    stopWatch.start();
++#if HDS_ENABLE_HDS_DRS
++  if ((mask & (WSP_DRS_MODE | WSP_DRS_EXTRACTION | WSP_DRS_TIMER | WSP_DRS_TARE)) &&
++      hdsDrsIsActive() && !b_menu && !b_calibration && !b_softSleep && !chargingUiActive()) {
++    if (!drsContainerCapture) {
++      if (mask & WSP_DRS_MODE_POUR)     hdsDrsSetMode(0, false);
++      if (mask & WSP_DRS_MODE_ESPRESSO) hdsDrsSetMode(1, false);
++    }
++    if (mask & WSP_DRS_EXTRACT_ON)     hdsDrsEnterExtraction();
++    if (mask & WSP_DRS_EXTRACT_OFF)    hdsDrsExitExtraction();
++    if (mask & WSP_DRS_EXTRACT_TOGGLE) hdsDrsToggleExtraction();
++    if (b_extraction) {
++      if (mask & WSP_DRS_TIMER_START) hdsDrsTimerStart();
++      if (mask & WSP_DRS_TIMER_STOP)  hdsDrsTimerStop();
++      if (mask & WSP_DRS_TIMER_ZERO)  hdsDrsResetForNextShot();
++    }
++    if ((mask & WSP_DRS_TARE) && !b_bootTare && !b_adc_recovery_active) {
++      drsWebTarePending = true;
++    }
++  }
++  if (b_extraction && hdsDrsIsActive()) {
++    if (mask & WSP_TIMER_START) hdsDrsTimerStart();
++    if (mask & WSP_TIMER_STOP)  hdsDrsTimerStop();
++    if (mask & WSP_TIMER_ZERO)  hdsDrsTimerReset();
++  } else
++#endif
++  {
++    if (mask & WSP_TIMER_START) {
++      stopWatch.reset();
++      stopWatch.start();
+ #if HDS_ENABLE_ENERGY_MENU
+-    recordEnergyActivity();
++      recordEnergyActivity();
+ #endif
+-  }
+-  if (mask & WSP_TIMER_STOP)  {
+-    stopWatch.stop();
++    }
++    if (mask & WSP_TIMER_STOP)  {
++      stopWatch.stop();
+ #if HDS_ENABLE_ENERGY_MENU
+-    recordEnergyActivity();
++      recordEnergyActivity();
+ #endif
+-  }
+-  if (mask & WSP_TIMER_ZERO)  {
+-    stopWatch.reset();
++    }
++    if (mask & WSP_TIMER_ZERO)  {
++      stopWatch.reset();
+ #if HDS_ENABLE_ENERGY_MENU
+-    recordEnergyActivity();
++      recordEnergyActivity();
+ #endif
++    }
+   }
+   if (mask & WSP_SET_SAMPLES) {
+     if (setScaleSamplesInUseWhenReady(samplesInUse, "remote samples")) {
+@@ -527,9 +562,52 @@ const char *websocketWifiModeName() {
+   return "off";
+ }
+ 
++#if HDS_ENABLE_HDS_DRS
++inline const char *websocketDrsMillis(char (&buffer)[11], bool valid, uint32_t value) {
++  if (!valid) return "null";
++  snprintf(buffer, sizeof(buffer), "%lu", static_cast<unsigned long>(value));
++  return buffer;
++}
++
++inline const char *websocketDrsResult(char (&buffer)[192], const DrsBrewResult &result, int precision) {
++  if (!result.valid) return "null";
++  const int length = snprintf(buffer, sizeof(buffer),
++                              "{\"weight_g\":%.*f,\"timer_seconds\":%lu,\"ratio\":%.*f,"
++                              "\"average_flow_g_s\":%.2f,\"peak_flow_g_s\":%.2f}",
++                              precision, result.weight, result.seconds, precision, result.ratio,
++                              result.averageFlow, result.peakFlow);
++  return length > 0 && static_cast<size_t>(length) < sizeof(buffer) ? buffer : "null";
++}
++
++inline const char *websocketDrsTarget(char (&buffer)[72], const DrsStatusSnapshot &drs) {
++  constexpr const char *noTarget = ",\"target_g\":null,\"target_min_g\":null";
++  if (drs.shotTarget <= 0.0f) return noTarget;
++  const float minimum = fmaxf(0.0f, drs.shotTarget - HDS_DRS_TARGET_WARNING_G);
++  const int length = snprintf(buffer, sizeof(buffer), ",\"target_g\":%.*f,\"target_min_g\":%.*f",
++                              drs.precision, drs.shotTarget, drs.precision, minimum);
++  return length > 0 && static_cast<size_t>(length) < sizeof(buffer) ? buffer : noTarget;
++}
++
++#define HDS_DRS_WS_STATUS_JSON ",\"drs_enabled\":%s,\"drs_mode\":%d,\"drs_extraction\":%s,\"drs_weight\":%.2f,\"drs_flow\":%.2f,\"drs_ratio\":%.2f,\"drs_dose\":%.1f" \
++  ",\"drs_shot\":{\"id\":%lu,\"phase\":%d,\"mode\":%d,\"dose_g\":%.9g,\"precision\":%d,\"origin_ms\":%lu,\"timer_start_ms\":%s,\"first_drop_ms\":%s,\"result\":%s%s}"
++#define HDS_DRS_WS_STATUS_ARGS , (drs.enabled ? "true" : "false"), drs.mode, (drs.extraction ? "true" : "false"), drs.weight, drs.flow, drs.ratio, drs.dose, \
++  static_cast<unsigned long>(drs.shotTiming.id), static_cast<int>(drs.shotPhase), drs.mode, drs.shotDose, drs.precision, \
++  static_cast<unsigned long>(drs.shotTiming.originMs), \
++  websocketDrsMillis(timerStart, drs.shotTiming.timerStarted, drs.shotTiming.timerStartMs), \
++  websocketDrsMillis(firstDrop, drs.firstDropSeen, drs.firstDropMs), \
++  websocketDrsResult(result, drs.result, drs.precision), websocketDrsTarget(target, drs)
++#else
++#define HDS_DRS_WS_STATUS_JSON ""
++#define HDS_DRS_WS_STATUS_ARGS
++#endif
++
+ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+   if (!wsClientHeapOk()) return;
+-  client->printf("{\"type\":\"status\",\"status\":\"%s\",\"protocol_version\":1,\"firmware_version\":\"%s\",\"grams\":%.2f,\"ms\":%lu,\"battery_percent\":%d,\"battery_voltage\":%.2f,\"charging\":%s,\"timer_running\":%s,\"timer_seconds\":%lu,\"display_on\":%s,\"low_power\":%s,\"soft_sleep\":%s,\"events_enabled\":%s,\"rate_hz\":%lu,\"interval_ms\":%lu,\"wifi_on_boot\":%s,\"wifi_active\":%s,\"wifi_connected\":%s,\"wifi_mode\":\"%s\",\"wifi_credentials_saved\":%s,\"mdns_name\":\"%s\",\"ble_enabled\":%s,\"ble_connected\":%s,\"ble_buttons_enabled\":%s,\"ble_heartbeat_required\":%s,\"auto_sleep_enabled\":%s,\"auto_sleep_minutes\":15,\"quick_boot_enabled\":%s,\"time_on_top\":%s,\"drift_compensation_max_grams\":%.3f}",
++#if HDS_ENABLE_HDS_DRS
++  const DrsStatusSnapshot drs = hdsDrsReadSnapshot();
++  char timerStart[11], firstDrop[11], result[192], target[72];
++#endif
++  client->printf("{\"type\":\"status\",\"status\":\"%s\",\"protocol_version\":1,\"firmware_version\":\"%s\",\"grams\":%.2f,\"ms\":%lu,\"battery_percent\":%d,\"battery_voltage\":%.2f,\"charging\":%s,\"timer_running\":%s,\"timer_seconds\":%lu,\"display_on\":%s,\"low_power\":%s,\"soft_sleep\":%s,\"events_enabled\":%s,\"rate_hz\":%lu,\"interval_ms\":%lu,\"wifi_on_boot\":%s,\"wifi_active\":%s,\"wifi_connected\":%s,\"wifi_mode\":\"%s\",\"wifi_credentials_saved\":%s,\"mdns_name\":\"%s\",\"ble_enabled\":%s,\"ble_connected\":%s,\"ble_buttons_enabled\":%s,\"ble_heartbeat_required\":%s,\"auto_sleep_enabled\":%s,\"auto_sleep_minutes\":15,\"quick_boot_enabled\":%s,\"time_on_top\":%s,\"drift_compensation_max_grams\":%.3f" HDS_DRS_WS_STATUS_JSON "}",
+                  status,
+                  FIRMWARE_VER,
+                  f_displayedValue,
+@@ -537,8 +615,13 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+                  websocketBatteryPercent(),
+                  f_batteryVoltage,
+                  websocketIsCharging() ? "true" : "false",
++#if HDS_ENABLE_HDS_DRS
++                 (drs.enabled ? drs.timerRunning : g_timerRunning) ? "true" : "false",
++                 drs.enabled ? drs.timer : g_timerElapsed,
++#else
+                  g_timerRunning ? "true" : "false",
+                  g_timerElapsed,
++#endif
+                  b_u8g2Sleep ? "false" : "true",
+                  b_websocketLowPowerEnabled ? "true" : "false",
+                  b_softSleep ? "true" : "false",
+@@ -558,15 +641,29 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+                  b_autoSleep ? "true" : "false",
+                  b_quickBoot ? "true" : "false",
+                  b_timeOnTop ? "true" : "false",
+-                 f_maxDriftCompensation);
++                 f_maxDriftCompensation HDS_DRS_WS_STATUS_ARGS);
+ }
+ 
+ void sendWebsocketWeightAll(float grams, unsigned long ms) {
+   if (!b_wifiEnabled || !websocketHasClients()) return;
+   if (!wsBroadcastHeapOk()) return;
++#if HDS_ENABLE_HDS_DRS
++  char message[288], sampleTime[11];
++  const DrsStatusSnapshot drs = hdsDrsReadSnapshot();
++  int messageLength = snprintf(message, sizeof(message),
++                               "{\"grams\":%.2f,\"ms\":%lu,\"drs\":{\"enabled\":%d,\"extract\":%d,\"mode\":%d,"
++                               "\"weight\":%.2f,\"flow\":%.2f,\"ratio\":%.2f,\"dose\":%.1f,\"timer\":%lu,\"trun\":%d,"
++                               "\"shot_id\":%lu,\"phase\":%d,\"sample_ms\":%s}}",
++                               grams, ms, drs.enabled, drs.extraction, drs.mode,
++                               drs.weight, drs.flow, drs.ratio, drs.dose,
++                               drs.timer, drs.timerRunning, static_cast<unsigned long>(drs.shotTiming.id),
++                               static_cast<int>(drs.shotPhase),
++                               websocketDrsMillis(sampleTime, drs.shotTiming.sampleValid, drs.shotTiming.sampleMs));
++#else
+   char message[96];
+   int messageLength = snprintf(message, sizeof(message),
+                                "{\"grams\":%.2f,\"ms\":%lu}", grams, ms);
++#endif
+   if (messageLength <= 0 ||
+       static_cast<size_t>(messageLength) >= sizeof(message)) return;
+   websocket.textAll(message, static_cast<size_t>(messageLength));
+@@ -706,6 +803,47 @@ bool handleWebsocketControlCommand(
+     return true;
+   }
+ 
++#if HDS_ENABLE_HDS_DRS
++  if (websocketEqualsIgnoreCase(command, "drs")) {
++    if (!hdsDrsReadSnapshot().enabled) {
++      sendWebsocketStatus(client, "disabled");
++      return true;
++    }
++    uint32_t pending = 0;
++    if (action.empty() || websocketEqualsIgnoreCase(action, "toggle")) {
++      pending = WSP_DRS_EXTRACT_TOGGLE;
++    } else if (websocketEqualsIgnoreCase(action, "on")) {
++      pending = WSP_DRS_EXTRACT_ON;
++    } else if (websocketEqualsIgnoreCase(action, "off")) {
++      pending = WSP_DRS_EXTRACT_OFF;
++    } else if (websocketEqualsIgnoreCase(action, "pour") ||
++               websocketEqualsIgnoreCase(action, "mode pour")) {
++      pending = WSP_DRS_MODE_POUR;
++    } else if (websocketEqualsIgnoreCase(action, "espresso") ||
++               websocketEqualsIgnoreCase(action, "mode espresso")) {
++      pending = WSP_DRS_MODE_ESPRESSO;
++    } else if (websocketEqualsIgnoreCase(action, "timer start")) {
++      pending = WSP_DRS_TIMER_START;
++    } else if (websocketEqualsIgnoreCase(action, "timer stop")) {
++      pending = WSP_DRS_TIMER_STOP;
++    } else if (websocketEqualsIgnoreCase(action, "timer zero")) {
++      pending = WSP_DRS_TIMER_ZERO;
++    } else if (websocketEqualsIgnoreCase(action, "tare")) {
++      pending = WSP_DRS_TARE;
++    }
++    if (pending) {
++      const uint32_t group = pending & WSP_DRS_MODE ? WSP_DRS_MODE :
++                             pending & WSP_DRS_TIMER ? WSP_DRS_TIMER :
++                             pending & WSP_DRS_EXTRACTION ? WSP_DRS_EXTRACTION : 0;
++      wsReplacePending(pending, group);
++      sendWebsocketStatus(client, "ok");
++    } else {
++      sendWebsocketStatus(client, "invalid");
++    }
++    return true;
++  }
++#endif
++
+   if (websocketEqualsIgnoreCase(command, "display")) {
+     if (websocketEqualsIgnoreCase(action, "on")) {
+       Serial.println("Websocket display on detected.");
+diff --git a/platformio.ini b/platformio.ini
+index a36a6949225104a19b84f851e4e6d6811c83e881..c0334d141ed7b8def8f6d436b8b339d6eb4f396e 100644
+--- a/platformio.ini
++++ b/platformio.ini
+@@ -102,6 +102,12 @@ build_flags =
+   ${env:esp32s3.build_flags}
+   -DHDS_ENABLE_GRINDER=0
+ 
++[env:esp32s3-hds-drs]
++extends = env:esp32s3
++build_flags =
++  ${env:esp32s3.build_flags}
++  -DHDS_ENABLE_HDS_DRS=1
++
+ [env:esp32s3-pm-capable]
+ extends = env:esp32s3
+ custom_sdkconfig = file://sdkconfig.energy-menu.defaults
+diff --git a/src/hds.ino b/src/hds.ino
+index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426315415da 100644
+--- a/src/hds.ino
++++ b/src/hds.ino
+@@ -4,6 +4,9 @@
+ 
+ #include "parameter.h"
+ #include "scale_drift.h"
++#if HDS_ENABLE_HDS_DRS
++#include "hds_drs.h"
++#endif
+ #if HDS_ENABLE_ENERGY_MENU
+ #include "energy_idle_wake.h"
+ void applyEnergyDisplayCommand(bool enabled);
+@@ -625,6 +628,17 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
+ }
+ 
+ void scaleTimer() {
++#if HDS_ENABLE_HDS_DRS
++  if (hdsDrsIsActive()) {
++    if (drsContainerCapture) return;
++    if (!b_extraction) hdsDrsEnterExtraction();
++    else if (stopWatch.isRunning()) hdsDrsTimerStop();
++    else if (drsBrewResult.valid || stopWatch.elapsed() != 0 ||
++             (drsBrewMode && drsShotTiming.id && !drsEspressoAwaitingDrop)) hdsDrsResetForNextShot();
++    else hdsDrsTimerStart();
++    return;
++  }
++#endif
+   if (stopWatch.isRunning() == false) {
+     if (stopWatch.elapsed() == 0) {
+       stopWatch.start();
+@@ -858,6 +872,12 @@ void buttonCircle_LongPressed() {
+     if (GPIO_power_on_with == BATTERY_CHARGING) {
+       wakeFromChargingUi(BUTTON_CIRCLE);
+     }
++#if HDS_ENABLE_HDS_DRS
++    else if (hdsDrsIsActive() && !drsContainerCapture && !b_calibration && !b_ota &&
++             (!bleHasLiveClient() || b_btnFuncWhileConnected)) {
++      hdsDrsToggleMode();
++    }
++#endif
+   }
+ }
+ 
+@@ -870,6 +890,13 @@ void buttonSquare_LongPressed() {
+     if (GPIO_power_on_with == BATTERY_CHARGING) {
+       wakeFromChargingUi(BUTTON_SQUARE);
+     }
++#if HDS_ENABLE_HDS_DRS
++    else if (hdsDrsIsActive() && !b_calibration && !b_ota &&
++             (!bleHasLiveClient() || b_btnFuncWhileConnected)) {
++      if (drsContainerCapture) hdsDrsCancelContainerCapture();
++      else hdsDrsExitExtraction();
++    }
++#endif
+   }
+ }
+ 
+@@ -1055,6 +1082,10 @@ void setup() {
+     Serial.println("Integration settings init failed!");
+     while (true) delay(1000);
+   }
++#elif HDS_ENABLE_HDS_DRS
++  if (!bootRollbackReason && settingsPreferences.isKey(KEY_ACTIVE_INTEGRATION)) {
++    loadIntegrationSelection();
++  }
+ #endif
+ 
+   b_quickBoot = storageGetBool(KEY_QUICK_BOOT, false);
+@@ -1314,6 +1345,10 @@ void setup() {
+   b_autoSleep = storageGetBool(KEY_AUTO_SLEEP, true);
+   b_tapTareEnabled = storageGetBool(KEY_TAP_TARE, false);
+   b_tapTimerEnabled = storageGetBool(KEY_TAP_TIMER, false);
++#if HDS_ENABLE_HDS_DRS
++  hdsDrsLoadSettings();
++  hdsDrsRefreshSnapshots();
++#endif
+   if (b_mode > 1) {
+     b_mode = 0;
+     storagePutInt(KEY_MODE, b_mode);
+@@ -1718,6 +1753,9 @@ void pureScale() {
+ #endif
+   static unsigned long t_zeroDisplayMismatch = 0;
+ 
++#if HDS_ENABLE_HDS_DRS
++  bool drsEspressoCupTareRequested = false;
++#endif
+   if (t_lastScaleData == 0) {
+     t_lastScaleData = millis();
+   }
+@@ -1751,6 +1789,9 @@ void pureScale() {
+     t_lastScaleData = millis();
+   }
+ 
++#if HDS_ENABLE_HDS_DRS
++  const bool drsFreshSample = b_newDataReady;
++#endif
+   if (b_newDataReady) {
+     float raw_weight = scale.getData();
+     updatePressSampling();
+@@ -1828,10 +1869,32 @@ void pureScale() {
+       }
+     }
+ 
++#if HDS_ENABLE_HDS_DRS
++    if (b_extraction && !drsWebTarePending) {
++      drsEspressoCupTareRequested = hdsDrsSample(temperature_compensated);
++    }
++#endif
+     b_newDataReady = false;
+   }
+ 
++#if HDS_ENABLE_HDS_DRS
++  if (drsWebTarePending) {
++    drsWebTarePending = false;
++    if (hdsDrsIsActive() && !b_bootTare && !b_adc_recovery_active && !b_tareByButton) {
++      hdsDrsPrepareManualTare();
++      recordEnergyActivity();
++      tareScaleWhenAdcReady("DRS web tare");
++    }
++  } else {
++    hdsDrsApplyEspressoPrimeTare();
++    if (hdsDrsIsActive()) hdsDrsServiceContainerCapture(drsFreshSample);
++  }
++  if (completeScaleTare() && hdsDrsIsActive()) {
++    hdsDrsOnTareComplete(drsEspressoCupTareRequested);
++  }
++#else
+   completeScaleTare();
++#endif
+   if (b_weight_quick_zero && millis() - t_quickZeroStart > QUICK_ZERO_HOLD_TIMEOUT) {
+     Serial.println("Quick zero timeout. Releasing display zero hold.");
+     b_weight_quick_zero = false;
+@@ -1848,6 +1911,9 @@ void pureScale() {
+     f_displayedValue = 0.0;
+     resetDriftCompensation();
+   }
++#if HDS_ENABLE_HDS_DRS
++  if (hdsDrsIsActive()) hdsDrsRefreshSnapshots();
++#endif
+ }
+ 
+ float getTemperatureDriftCompensation() {
+@@ -1934,6 +2000,12 @@ void resetScaleOutputAfterAdcDiscontinuity() {
+   resetStableOutput();
+   resetDriftCompensation();
+   f_displayedValue = 0.0;
++#if HDS_ENABLE_HDS_DRS
++  drsEspressoRearm = {};
++  if (hdsDrsIsActive() && b_extraction && (stopWatch.isRunning() || drsEspressoAwaitingDrop)) {
++    hdsDrsTimerReset();
++  }
++#endif
+ #if HDS_ENABLE_GRINDER
+   f_grinder_fast_weight = 0.0f;
+ #endif
+@@ -2689,6 +2761,9 @@ void loop() {
+           }
+         } else if (hasRemoteTareRequest()) {
+           uint8_t remoteTareRequests = consumeRemoteTareRequests();
++#if HDS_ENABLE_HDS_DRS
++          hdsDrsPrepareManualTare();
++#endif
+           bool tareDone = tareScaleWhenAdcReady("remote tare", true);
+           if (tareDone) {
+             Serial.print("Tare by remote command");
+@@ -2734,10 +2809,90 @@ void chargingOLED(int perc, float voltage) {
+ }
+ 
+ 
++#if HDS_ENABLE_HDS_DRS
++enum class DrsContainerNotice { None, Capture, Saved, SaveFailed };
++
++static DrsContainerNotice drsContainerNoticeAt(unsigned long now);
++static void drawDrsContainerNotice(DrsContainerNotice notice);
++static void drawDrsOledPage(unsigned long now, DrsContainerNotice containerNotice);
++#if HDS_ENABLE_ENERGY_MENU
++static uint32_t drsOledSignature(uint32_t signature, DrsContainerNotice containerNotice);
++#endif
++
++static DrsContainerNotice drsContainerNoticeAt(unsigned long now) {
++  if (drsContainerCapture) return DrsContainerNotice::Capture;
++  if (drsContainerSaveFailedAt != 0 && now - drsContainerSaveFailedAt < 2000) {
++    return DrsContainerNotice::SaveFailed;
++  }
++  if (drsContainerCapturedAt != 0 && now - drsContainerCapturedAt < 2000) {
++    return DrsContainerNotice::Saved;
++  }
++  return DrsContainerNotice::None;
++}
++
++#if HDS_ENABLE_ENERGY_MENU
++static uint32_t mixDrsOledValue(uint32_t signature, float value, int precision = i_decimal_precision) {
++  char text[16];
++  formatFloatSafe(text, sizeof(text), value, precision);
++  return mixEnergyDisplayText(signature, text);
++}
++
++static uint32_t drsOledSignature(uint32_t signature, DrsContainerNotice containerNotice) {
++  if (containerNotice != DrsContainerNotice::None) {
++    signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(containerNotice) + 2);
++    if (containerNotice == DrsContainerNotice::Capture) {
++      return mixDrsOledValue(signature, f_displayedValue);
++    }
++    if (containerNotice == DrsContainerNotice::Saved) {
++      return mixDrsOledValue(signature, drsContainerWeight);
++    }
++    return signature;
++  }
++  signature = mixEnergyDisplaySignature(signature, b_extraction ? 2 : 1);
++  signature = mixEnergyDisplaySignature(signature, drsBrewMode);
++  if (b_extraction) {
++    signature = mixEnergyDisplaySignature(signature, drsBrewResult.valid);
++    if (drsBrewResult.valid) {
++      signature = mixDrsOledValue(signature, drsBrewResult.weight);
++      signature = mixDrsOledValue(signature, drsBrewResult.ratio);
++      signature = mixDrsOledValue(signature, drsBrewResult.averageFlow, 2);
++      signature = mixDrsOledValue(signature, drsBrewResult.peakFlow, 2);
++      return mixEnergyDisplaySignature(signature, drsBrewResult.seconds);
++    }
++    signature = mixDrsOledValue(signature, drsExtractionWeight);
++    signature = mixDrsOledValue(signature, f_flow_rate);
++    signature = mixDrsOledValue(signature, f_weight_dose);
++    signature = mixDrsOledValue(signature, hdsDrsBrewRatio());
++    signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(hdsDrsTargetState()));
++    signature = mixEnergyDisplaySignature(signature, drsBrewMode && drsBrewCapture.hasDrink);
++    return mixEnergyDisplaySignature(signature, t_extraction_first_drop);
++  }
++  const bool containerApplies = hdsDrsContainerApplies(f_displayedValue);
++  signature = mixEnergyDisplaySignature(signature, containerApplies);
++  return containerApplies ? mixDrsOledValue(signature, hdsDrsPureWeight(f_displayedValue)) : signature;
++}
++#endif
++#endif
++
+ void updateOled() {
+   const AppPromptState promptFrame = snapshotAppPrompt();
+-  const bool showPrompt = promptFrame.active && appTextScreenAvailable();
+   const unsigned long frameNow = millis();
++#if HDS_ENABLE_HDS_DRS
++  const bool drsActive = hdsDrsIsActive();
++  if (drsActive && b_shutdownFailBle && frameNow - t_shutdownFailBle >= 3000) {
++    b_shutdownFailBle = false;
++  }
++  const float stockWeight = drsActive && b_extraction && drsExtractionWeight > OVER_WEIGHT
++      ? drsExtractionWeight : f_displayedValue;
++  const bool showPrompt = promptFrame.active && appTextScreenAvailable() &&
++      (!drsActive || stockWeight <= OVER_WEIGHT);
++  const bool showDrs = drsActive && !showPrompt && !b_debug && !b_about &&
++      !b_adc_recovery_active && stockWeight <= OVER_WEIGHT;
++  const auto containerNotice = showDrs ? drsContainerNoticeAt(frameNow) : DrsContainerNotice::None;
++#else
++  const float stockWeight = f_displayedValue;
++  const bool showPrompt = promptFrame.active && appTextScreenAvailable();
++#endif
+   const bool promptChanged = showPrompt != appPromptScrollState.visible ||
+     (showPrompt && promptFrame.displayGeneration != appPromptScrollState.generation);
+   if (promptChanged) {
+@@ -2767,6 +2922,10 @@ void updateOled() {
+         signature = mixEnergyDisplayText(signature, promptFrame.text);
+         signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(promptX));
+       }
++#if HDS_ENABLE_HDS_DRS
++      signature = mixEnergyDisplaySignature(signature, showDrs | ((stockWeight > OVER_WEIGHT) << 1));
++      if (showDrs) signature = drsOledSignature(signature, containerNotice);
++#endif
+       if (!energyRuntime.oledFrames.shouldRender(
+             true, signature, frameNow, 1000)) {
+         return;
+@@ -2782,30 +2941,35 @@ void updateOled() {
+         u8g2.setDisplayRotation(U8G2_R2);
+       u8g2.setFontMode(1);
+       u8g2.setDrawColor(1);
+-      if (!b_debug) {
+-        if (b_adc_recovery_active) {
+-          drawAdcRecovery();
+-        } else {
+-          if (showPrompt) {
++#if HDS_ENABLE_HDS_DRS
++      if (showDrs) {
++        drawDrsOledPage(frameNow, containerNotice);
++      } else
++#endif
++      {
++        if (!b_debug) {
++          if (b_adc_recovery_active) {
++            drawAdcRecovery();
++          } else if (showPrompt) {
+             drawWeightAt(f_displayedValue, LCDHeight - 30);
+             u8g2.setFont(u8g2_font_6x10_tr);
+             u8g2.drawStr(promptX, LCDHeight - 16, promptFrame.text);
+           } else {
+-            drawWeight(f_displayedValue);
++            drawWeight(stockWeight);
+             drawTime();
+           }
+         }
+-      }
+-      u8g2.setDrawColor(2);
++        u8g2.setDrawColor(2);
+ 
+-      drawBattery(frameNow);
+-      if (!showPrompt) drawButton();
+-      drawBle(frameNow);
+-      drawHeartBeat();
++        drawBattery(frameNow);
++        if (!showPrompt) drawButton();
++        drawBle(frameNow);
++        drawHeartBeat();
+ #if HDS_ENABLE_GRINDER
+-      drawGrinder();
++        drawGrinder();
+ #endif
+-      drawTare();
++        drawTare();
++      }
+       drawShutdownFail();
+       drawAbout();
+       drawDebug();
+@@ -2814,6 +2978,186 @@ void updateOled() {
+   }
+ }
+ 
++#if HDS_ENABLE_HDS_DRS
++void drawDrsTimerText(char *text, size_t size) {
++  const unsigned long elapsed = stopWatch.elapsed();
++  if (drsBrewMode) {
++    const unsigned long seconds = elapsed < 99 ? elapsed : 99;
++    snprintf(text, size, "%02lu", seconds);
++    return;
++  }
++  unsigned long minutes = elapsed / 60;
++  unsigned long seconds = elapsed % 60;
++  if (minutes > 99) {
++    minutes = 99;
++    seconds = 59;
++  }
++  snprintf(text, size, "%02lu:%02lu", minutes, seconds);
++}
++
++void drawDrsBattery(unsigned long now, int top) {
++  if (digitalRead(BATTERY_CHARGING) == LOW) {
++    u8g2.drawXBM(121, top, 7, 12, image_battery_charging);
++    return;
++  }
++  if (powerCadence.batterySampleSequence == 0) return;
++  switch (EnergyRuntimePolicy::batteryDisplayBucket(batteryPercent())) {
++    case 0:
++      if ((now / 500) & 1) u8g2.drawXBM(121, top, 7, 12, image_battery_0);
++      break;
++    case 1: u8g2.drawXBM(121, top, 7, 12, image_battery_1); break;
++    case 2: u8g2.drawXBM(121, top, 7, 12, image_battery_2); break;
++    case 3: u8g2.drawXBM(121, top, 7, 12, image_battery_3); break;
++    default: u8g2.drawXBM(121, top, 7, 12, image_battery_4); break;
++  }
++}
++
++void drawDrsBle(unsigned long now, int top) {
++  if (!b_ble_enabled) return;
++  if (bleHasLiveClient() || ((now / 1000) & 1)) {
++    u8g2.drawXBM(109, top, 5, 13, image_ble_enabled);
++  }
++}
++
++void drawDrsWifi(unsigned long now, int baseline) {
++#if HDS_FEATURE_WIFI
++  if (!b_wifiEnabled) return;
++  const bool connecting = WiFi.getMode() == WIFI_STA && WiFi.status() != WL_CONNECTED;
++  if (connecting && !((now / 500) & 1)) return;
++  u8g2.setFont(u8g2_font_open_iconic_www_1x_t);
++  const int glyph = WiFi.getMode() == WIFI_STA ? 0x004F : 0x0051;
++  u8g2.drawGlyph(96, baseline, glyph);
++#endif
++}
++
++static void drawDrsStatusIcons(unsigned long now, int centerY) {
++  drawDrsBattery(now, centerY - 12 / 2);
++  drawDrsBle(now, centerY - 13 / 2);
++  drawDrsWifi(now, centerY + 8 / 2);
++}
++
++void drawDrsExtractionPage(unsigned long now) {
++  char text[16];
++  char timerText[8];
++  char ratioText[18];
++  u8g2.setFont(FONT_EXTRACTION);
++  const int weightBaseline = u8g2.getMaxCharHeight() - 5;
++  formatFloatSafe(text, sizeof(text), drsExtractionWeight, i_decimal_precision);
++  u8g2.drawStr(0, weightBaseline, text);
++  drawDrsTimerText(timerText, sizeof(timerText));
++  u8g2.drawStr(LCDWidth - u8g2.getUTF8Width(timerText), weightBaseline, timerText);
++  if (drsBrewMode && drsBrewCapture.hasDrink) {
++    unsigned long firstDrop = (t_extraction_first_drop - drsEspressoCupTaredAt) / 1000;
++    if (firstDrop > 99) firstDrop = 99;
++    snprintf(text, sizeof(text), "%02lu", firstDrop);
++    u8g2.drawStr(70, weightBaseline, text);
++  }
++  const int flowBaseline = weightBaseline + u8g2.getMaxCharHeight() + 3;
++  const int flowCenter = flowBaseline - (u8g2.getAscent() + 1) / 2;
++  formatFloatSafe(text, sizeof(text), f_flow_rate, i_decimal_precision);
++  const auto target = hdsDrsTargetState();
++  constexpr int badgeX = 66;
++  if (target != DrsTargetState::None && u8g2.getStrWidth(text) + 4 > badgeX) {
++    u8g2.setFont(u8g2_font_6x10_tr);
++    if (u8g2.getStrWidth(text) + 4 > badgeX) snprintf(text, sizeof(text), "%.1e", f_flow_rate);
++  }
++  u8g2.drawStr(0, flowCenter + (u8g2.getAscent() + 1) / 2, text);
++  if (target != DrsTargetState::None) {
++    const bool reached = target == DrsTargetState::Reached;
++    constexpr int badgeWidth = 28;
++    constexpr int badgeHeight = 12;
++    const int badgeTop = flowCenter - badgeHeight / 2;
++    const char *label = reached ? "GOAL" : "NEAR";
++    u8g2.setFont(u8g2_font_6x10_tr);
++    if (reached) {
++      u8g2.drawBox(badgeX, badgeTop, badgeWidth, badgeHeight);
++      u8g2.setDrawColor(0);
++    } else {
++      u8g2.drawFrame(badgeX, badgeTop, badgeWidth, badgeHeight);
++    }
++    u8g2.drawStr(badgeX + (badgeWidth - u8g2.getStrWidth(label)) / 2,
++                 flowCenter + (u8g2.getAscent() + 1) / 2, label);
++    u8g2.setDrawColor(1);
++    u8g2.setFont(FONT_EXTRACTION);
++  }
++  formatFloatSafe(text, sizeof(text), f_weight_dose, i_decimal_precision);
++  u8g2.drawStr(0, LCDHeight, text);
++  formatFloatSafe(text, sizeof(text), hdsDrsBrewRatio(), i_decimal_precision);
++  snprintf(ratioText, sizeof(ratioText), "1:%s", text);
++  u8g2.drawStr(LCDWidth - u8g2.getUTF8Width(ratioText), LCDHeight, ratioText);
++  drawDrsStatusIcons(now, flowCenter);
++  drawTare();
++}
++
++static void drawDrsBrewResult(unsigned long now) {
++  char weight[20];
++  char time[16];
++  char detail[24];
++  const auto &result = drsBrewResult;
++  const unsigned long seconds = result.seconds;
++  snprintf(weight, sizeof(weight), "%.*fg", i_decimal_precision, result.weight);
++  if (seconds < 60) snprintf(time, sizeof(time), "%lus", seconds);
++  else snprintf(time, sizeof(time), "%lu:%02lu", seconds / 60, seconds % 60);
++  u8g2.setFont(FONT_EXTRACTION);
++  if (u8g2.getStrWidth(weight) + u8g2.getStrWidth(time) + 4 > LCDWidth) u8g2.setFont(FONT_S);
++  u8g2.drawStr(0, 21, weight);
++  u8g2.drawStr(LCDWidth - u8g2.getStrWidth(time), 21, time);
++
++  u8g2.setFont(u8g2_font_6x10_tr);
++  snprintf(detail, sizeof(detail), "Ratio 1:%.*f", i_decimal_precision, result.ratio);
++  u8g2.drawStr(0, 38, detail);
++  snprintf(detail, sizeof(detail), "Avg %.2f g/s", result.averageFlow);
++  u8g2.drawStr(0, 50, detail);
++  snprintf(detail, sizeof(detail), "Max %.2f g/s", result.peakFlow);
++  u8g2.drawStr(0, 62, detail);
++  drawDrsStatusIcons(now, 33);
++}
++
++void drawDrsPurePage(unsigned long now) {
++  char text[24];
++  const bool containerActive = hdsDrsContainerApplies(f_displayedValue);
++  u8g2.setFont(FONT_S);
++  snprintf(text, sizeof(text), "%s%s", drsBrewMode ? "Espresso" : "Pour over",
++           containerActive ? " *" : "");
++  u8g2.drawStr(0, 12, text);
++  formatFloatSafe(text, sizeof(text), hdsDrsPureWeight(f_displayedValue), i_decimal_precision);
++  u8g2.setFont(FONT_L);
++  u8g2.drawStr(AC(text), AM() + 3, text);
++  drawDrsStatusIcons(now, 6);
++  drawTare();
++}
++
++static void drawDrsContainerNotice(DrsContainerNotice notice) {
++  char text[24];
++  u8g2.setFont(FONT_S);
++  if (notice == DrsContainerNotice::Capture) {
++    u8g2.drawStr(AC("Place container"), 24, "Place container");
++    snprintf(text, sizeof(text), "%.1fg", f_displayedValue);
++    u8g2.setFont(FONT_L);
++    u8g2.drawStr(AC(text), 56, text);
++    return;
++  }
++  if (notice == DrsContainerNotice::SaveFailed) {
++    u8g2.drawStr(AC("Save Failed"), 32, "Save Failed");
++    return;
++  }
++  snprintf(text, sizeof(text), "Container %.1fg", drsContainerWeight);
++  u8g2.drawStr(AC(text), 32, text);
++}
++
++static void drawDrsOledPage(unsigned long now, DrsContainerNotice containerNotice) {
++  if (containerNotice != DrsContainerNotice::None) {
++    drawDrsContainerNotice(containerNotice);
++  } else if (b_extraction && drsBrewResult.valid) {
++    drawDrsBrewResult(now);
++  } else if (b_extraction) {
++    drawDrsExtractionPage(now);
++  } else {
++    drawDrsPurePage(now);
++  }
++}
++#endif
++
+ void drawShutdownFail() {
+   if (b_shutdownFailBle && millis() - t_shutdownFailBle < 3000 && millis() - t_menuExitTime > 1000) {
+     u8g2.setFont(FONT_S);
+diff --git a/tools/test_hds_drs_extraction.py b/tools/test_hds_drs_extraction.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..b898c9244fea438cb2188144a5c925f91c3d8306
+--- /dev/null
++++ b/tools/test_hds_drs_extraction.py
+@@ -0,0 +1,450 @@
++import os
++import re
++import shutil
++import subprocess
++import tempfile
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1]
++FUNCTIONS = (
++    "ResetPourDetection", "ResetExtractionStamps", "ContainerApplies", "PureWeight",
++    "BrewRatio", "DefaultDose", "TargetState", "ShotPhase", "RefreshSnapshots", "ReadSnapshot",
++    "ResetFlow", "StopTimer", "TimerStop", "TimerReset", "ResetForNextShot",
++    "PrepareBrew", "TimerStart",
++    "PrepareManualTare", "ApplyEspressoPrimeTare", "EnterExtraction", "ExitExtraction",
++    "SetMode", "OnTareComplete", "UpdateFlow", "RecordBrewSample", "BrewWeightSettled", "UpdatePour", "TrackEspressoFlow",
++    "UpdateEspresso", "CheckEspressoRearm", "Sample",
++)
++
++GLOBALS = r"""
++#include <cassert>
++#include <cmath>
++#include <cstdio>
++#include <cstdint>
++#include <string>
++
++#define HDS_ENABLE_HDS_DRS 1
++#define portENTER_CRITICAL(mux) ((void)0)
++#define portEXIT_CRITICAL(mux) ((void)0)
++
++using std::isfinite;
++
++unsigned long clockMs = 100;
++unsigned long millisStep = 0;
++unsigned long millis() {
++  const auto now = clockMs;
++  clockMs += millisStep;
++  return now;
++}
++
++struct Timer {
++  bool running = false;
++  unsigned long started = 0;
++  unsigned long stopped = 0;
++  void stop() { if (running) stopped = clockMs - started; running = false; }
++  void reset() { running = false; stopped = 0; }
++  void start() { started = clockMs; running = true; }
++  bool isRunning() const { return running; }
++  unsigned long elapsed() const { return (running ? clockMs - started : stopped) / 1000; }
++} stopWatch;
++
++constexpr int NegativeTolerance = 5;
++constexpr int PositiveTolerance = 25;
++constexpr int OVER_WEIGHT = 1500;
++constexpr int scaleStableInterval = 500;
++constexpr int i_extraction_minimium_timer = 7;
++float drsPourLastWeight, drsPourStableWeight, drsExtractionWeight;
++unsigned long drsPourStableSince;
++bool drsPourStable, drsUseDefaultDose, drsEspressoPrimeTarePending;
++bool drsEspressoAwaitingDrop, drsEspressoStartOnDrop;
++unsigned long drsEspressoCupTaredAt;
++unsigned long t_extraction_begin, t_extraction_first_drop, t_extraction_last_drop, t_scale_stable;
++float aWeight, f_displayedValue, f_weight_dose, f_flow_rate;
++unsigned long t_ready_to_brew;
++bool drsContainerEnabled, drsContainerCapture;
++float drsContainerWeight;
++bool b_extraction, b_ready_to_brew, b_weight_quick_zero;
++bool b_menu, b_calibration, b_ota, b_softSleep, b_bootTare, b_adc_recovery_active;
++int drsBrewMode, i_decimal_precision = 1;
++float drsEspressoDose = 19.5f, drsPourDose = 16.0f;
++uint8_t drsEspressoTargetRatio = 20;
++bool drsEspressoTargetEnabled;
++bool tareAccepted;
++int tareRequests;
++int emptyTareRequests;
++struct {
++  struct {
++    bool signalTimeout = false;
++    unsigned long lastConversionTimestamp = 0;
++    unsigned int validSamples = 1;
++    unsigned int samplesInUse = 1;
++  } info;
++  auto getDebugInfo() const { return info; }
++  void tareNoDelay() { ++emptyTareRequests; }
++} scale;
++
++bool hdsDrsIsActive() { return true; }
++bool chargingUiActive() { return false; }
++void recordEnergyActivity() {}
++bool tareScaleWhenAdcReady(const char*) { ++tareRequests; return tareAccepted; }
++bool hdsDrsStoreMode(int) { return false; }
++bool b_wifiEnabled = true;
++bool websocketHasClients() { return true; }
++bool wsBroadcastHeapOk() { return true; }
++struct {
++  std::string frame;
++  void textAll(const char *data, size_t size) { frame.assign(data, size); }
++} websocket;
++"""
++
++SCENARIOS = r"""
++bool sample(unsigned long now, float weight) {
++  clockMs = now;
++  scale.info.lastConversionTimestamp = now;
++  return hdsDrsSample(weight);
++}
++
++DrsStatusSnapshot snapshot() {
++  hdsDrsRefreshSnapshots();
++  return hdsDrsReadSnapshot();
++}
++
++void testEspressoRearm(bool firstDrop, bool liftBeforeReset) {
++  hdsDrsExitExtraction();
++  drsBrewMode = 1;
++  drsEspressoStartOnDrop = firstDrop;
++  clockMs += 1000;
++  const auto start = clockMs;
++  hdsDrsEnterExtraction();
++  hdsDrsApplyEspressoPrimeTare();
++  hdsDrsOnTareComplete(false);
++  hdsDrsResetForNextShot();
++  assert(b_ready_to_brew);
++  sample(start + 500, 60.0f);
++  assert(sample(start + 1000, 60.0f));
++  hdsDrsOnTareComplete(true);
++  sample(start + 1500, 1.0f);
++  sample(start + 2000, 38.0f);
++  hdsDrsTimerStop();
++  assert(drsBrewResult.valid && drsBrewResult.weight == 38.0f);
++  const int emptyTares = emptyTareRequests;
++  if (liftBeforeReset) {
++    sample(start + 2200, -60.0f);
++    sample(start + 2500, -60.0f);
++    sample(start + 2800, -60.0f);
++    assert(drsBrewResult.valid && emptyTareRequests == emptyTares);
++  }
++  hdsDrsResetForNextShot();
++  assert(!drsBrewResult.valid && !b_ready_to_brew && drsEspressoRearm.waiting);
++  const int cupTares = tareRequests;
++  if (liftBeforeReset) {
++    sample(start + 2900, -60.0f);
++    sample(start + 3150, -60.0f);
++    assert(emptyTareRequests == emptyTares);
++    sample(start + 3400, -60.0f);
++  } else {
++    sample(start + 2900, 38.0f);
++    sample(start + 3150, 38.0f);
++    sample(start + 3400, 38.0f);
++    sample(start + 3500, -57.0f);
++    sample(start + 3750, -57.0f);
++    sample(start + 4000, -57.0f);
++    assert(emptyTareRequests == emptyTares && tareRequests == cupTares);
++    sample(start + 4100, -60.0f);
++    sample(start + 4650, -60.0f);
++    sample(start + 4900, -60.0f);
++    assert(emptyTareRequests == emptyTares);
++    scale.info.validSamples = 0;
++    sample(start + 5150, -60.0f);
++    assert(emptyTareRequests == emptyTares && !b_ready_to_brew);
++    scale.info.validSamples = 1;
++    sample(start + 5250, -59.0f);
++  }
++  assert(emptyTareRequests == emptyTares + 1 && !b_ready_to_brew);
++  hdsDrsOnTareComplete(false);
++  assert(b_ready_to_brew && !drsEspressoRearm.waiting && !stopWatch.isRunning());
++  sample(clockMs + 500, 70.0f);
++  assert(sample(clockMs + 500, 70.0f) && tareRequests == cupTares + 1);
++  hdsDrsOnTareComplete(true);
++  assert(stopWatch.isRunning() != firstDrop && drsEspressoAwaitingDrop == firstDrop);
++}
++
++int main() {
++  drsContainerEnabled = true;
++  drsContainerWeight = 100.0f;
++  f_displayedValue = 118.0f;
++  drsContainerCapture = true;
++  hdsDrsEnterExtraction();
++  assert(!b_extraction);
++  drsContainerCapture = false;
++  hdsDrsEnterExtraction();
++  assert(b_extraction && f_weight_dose == 18.0f);
++  hdsDrsOnTareComplete(false);
++  assert(!sample(3200, 2.0f) && stopWatch.isRunning());
++  sample(4300, 2.0f);
++  sample(5000, 100.0f);
++  sample(6100, 100.0f);
++  sample(6200, -35.0f);
++  assert(!stopWatch.isRunning());
++  assert(drsBrewResult.valid && drsBrewResult.weight == 100.0f);
++  assert(snapshot().shotPhase == DrsShotPhase::Finished && !snapshot().firstDropSeen);
++  char target[72];
++  assert(std::string(websocketDrsTarget(target, snapshot())) == ",\"target_g\":null,\"target_min_g\":null");
++  assert(f_displayedValue == 118.0f);
++
++  hdsDrsOnTareComplete(false);
++  hdsDrsTimerStart();
++  hdsDrsTimerStop();
++  assert(!drsBrewResult.valid);
++  sample(10000, 5.0f);
++  assert(!stopWatch.isRunning());
++
++  hdsDrsExitExtraction();
++  f_displayedValue = 0.0f;
++  hdsDrsEnterExtraction();
++  assert(f_weight_dose == 16.0f);
++  assert(!hdsDrsSetMode(1) && drsBrewMode == 0);
++  assert(hdsDrsSetMode(1, false) && f_weight_dose == 19.5f);
++  assert(drsEspressoPrimeTarePending && hdsDrsSetMode(0, false));
++  hdsDrsApplyEspressoPrimeTare();
++  assert(tareRequests == 0 && !drsEspressoPrimeTarePending);
++  assert(hdsDrsSetMode(1, false));
++  hdsDrsExitExtraction();
++  hdsDrsApplyEspressoPrimeTare();
++  assert(tareRequests == 0 && !drsEspressoPrimeTarePending);
++  hdsDrsEnterExtraction();
++  hdsDrsPrepareManualTare();
++  hdsDrsApplyEspressoPrimeTare();
++  assert(tareRequests == 0 && !drsEspressoPrimeTarePending);
++  hdsDrsExitExtraction();
++  hdsDrsEnterExtraction();
++  tareAccepted = true;
++  hdsDrsApplyEspressoPrimeTare();
++  assert(tareRequests == 1 && !stopWatch.isRunning());
++  hdsDrsOnTareComplete(false);
++  tareAccepted = false;
++  sample(10500, 40.0f);
++  assert(!sample(11000, 40.0f) && tareRequests == 2);
++  assert(!stopWatch.isRunning());
++  tareAccepted = true;
++  assert(sample(11500, 40.0f) && tareRequests == 3);
++  assert(!stopWatch.isRunning());
++  hdsDrsOnTareComplete(true);
++  assert(stopWatch.isRunning() && drsExtractionWeight == 0.0f);
++  assert(!drsEspressoAwaitingDrop && drsEspressoCupTaredAt == 11500 && t_extraction_begin == 11500);
++  const auto afterCupTare = snapshot();
++  assert(afterCupTare.shotPhase == DrsShotPhase::Waiting && afterCupTare.shotTiming.id);
++  assert(afterCupTare.shotTiming.timerStarted && afterCupTare.shotTiming.timerStartMs == 0);
++  assert(!afterCupTare.firstDropSeen && !afterCupTare.shotTiming.sampleValid);
++  sample(12000, 0.3f);
++  assert(snapshot().shotTiming.sampleMs == 12000 && snapshot().shotTiming.sampleValid);
++  sample(12500, 0.6f);
++  assert(t_extraction_first_drop == 12500 && stopWatch.isRunning());
++  const auto afterDrop = snapshot();
++  assert(afterDrop.shotPhase == DrsShotPhase::Brewing && afterDrop.firstDropSeen);
++  assert(afterDrop.firstDropMs == 1000 && afterDrop.shotTiming.id == afterCupTare.shotTiming.id);
++  sample(13000, 0.6f);
++  sample(19499, 0.6f);
++  assert(stopWatch.isRunning());
++  sample(19999, 0.6f);
++  assert(!stopWatch.isRunning());
++
++  clockMs = 22000;
++  hdsDrsOnTareComplete(true);
++  assert(!drsBrewResult.valid);
++  for (unsigned long dt = 100; dt <= 4500; dt += 100) {
++    sample(22000 + dt, dt * 0.002f);
++    if (dt >= 900) assert(std::fabs(f_flow_rate - 2.0f) < 0.001f);
++  }
++  sample(26600, 8.8f);
++  sample(26700, -50.0f);
++  assert(!stopWatch.isRunning() && drsBrewResult.valid && drsBrewResult.seconds == 4);
++  assert(std::fabs(drsBrewResult.weight - 8.8f) < 0.001f);
++  assert(std::fabs(drsBrewResult.ratio - 8.8f / 19.5f) < 0.001f);
++  assert(std::fabs(drsBrewResult.averageFlow - 2.0f) < 0.001f);
++  assert(std::fabs(drsBrewResult.peakFlow - 2.0f) < 0.001f);
++  sample(26800, 30.0f);
++  hdsDrsTimerStop();
++  assert(drsBrewResult.weight == 8.8f && f_flow_rate == 0.0f);
++  const auto afterLift = snapshot();
++  assert(afterLift.shotPhase == DrsShotPhase::Finished && !afterLift.shotTiming.sampleValid);
++  assert(afterLift.result.weight == drsBrewResult.weight && afterLift.result.seconds == drsBrewResult.seconds);
++  hdsDrsPrepareManualTare();
++  hdsDrsOnTareComplete(false);
++  assert(!drsBrewResult.valid && f_flow_rate == 0.0f);
++
++  clockMs = 28000;
++  hdsDrsOnTareComplete(true);
++  for (unsigned long dt = 100; dt <= 15000; dt += 100) {
++    sample(28000 + dt, dt * 0.00012f);
++  }
++  assert(stopWatch.isRunning() && std::fabs(f_flow_rate - 0.12f) < 0.001f);
++  sample(44000, 8.0f);
++  assert(f_flow_rate == 0.0f);
++  hdsDrsTimerStop();
++  assert(drsBrewResult.valid && drsBrewResult.peakFlow < 0.2f);
++
++  hdsDrsOnTareComplete(true);
++  sample(44100, 0.2f);
++  hdsDrsTimerStop();
++  assert(!drsBrewResult.valid);
++  hdsDrsOnTareComplete(true);
++  sample(44200, 1.0f);
++  hdsDrsPrepareManualTare();
++  assert(!drsBrewResult.valid);
++
++  hdsDrsSetMode(0, false);
++  hdsDrsOnTareComplete(false);
++  hdsDrsTimerStart();
++  for (unsigned long dt = 100; dt <= 500; dt += 100) sample(44200 + dt, dt * 0.02f);
++  assert(std::fabs(f_flow_rate - 20.0f) < 0.001f);
++  hdsDrsExitExtraction();
++  assert(!drsBrewResult.valid);
++
++  hdsDrsSetMode(1, false);
++  hdsDrsEnterExtraction();
++  hdsDrsApplyEspressoPrimeTare();
++  hdsDrsOnTareComplete(true);
++  sample(44900, 34.0f);
++  assert(hdsDrsTargetState() == DrsTargetState::None);
++  drsEspressoTargetEnabled = true;
++  f_weight_dose = 18.0f;
++  hdsDrsOnTareComplete(true);
++  drsEspressoTargetEnabled = false;
++  f_weight_dose = 25.0f;
++  sample(45000, 33.99f);
++  assert(hdsDrsTargetState() == DrsTargetState::None);
++  sample(45100, 34.0f);
++  assert(hdsDrsTargetState() == DrsTargetState::Near);
++  assert(std::string(websocketDrsTarget(target, snapshot())) == ",\"target_g\":36.0,\"target_min_g\":34.0");
++  sample(45200, 35.99f);
++  assert(hdsDrsTargetState() == DrsTargetState::Near);
++  sample(45300, 36.0f);
++  assert(hdsDrsTargetState() == DrsTargetState::Reached && stopWatch.isRunning());
++  sample(45400, 38.0f);
++  hdsDrsTimerStop();
++  assert(hdsDrsTargetState() == DrsTargetState::None);
++  assert(drsBrewResult.valid && drsBrewResult.weight == 38.0f);
++  assert(std::fabs(drsBrewResult.ratio - 38.0f / 18.0f) < 0.001f);
++  char result[192];
++  assert(std::string(websocketDrsResult(result, snapshot().result, snapshot().precision)).find("\"weight_g\":38.0,") == 1);
++  i_decimal_precision = 2;
++  assert(std::string(websocketDrsResult(result, snapshot().result, snapshot().precision)).find("\"weight_g\":38.00,") == 1);
++  assert(std::string(websocketDrsTarget(target, snapshot())) == ",\"target_g\":36.00,\"target_min_g\":34.00");
++
++  drsEspressoStartOnDrop = true;
++  clockMs = 46000;
++  const int requestsBeforeArming = tareRequests;
++  hdsDrsOnTareComplete(true);
++  assert(drsEspressoAwaitingDrop && !stopWatch.isRunning() && !drsBrewResult.valid);
++  const auto beforeDropTimer = snapshot();
++  assert(beforeDropTimer.shotPhase == DrsShotPhase::Waiting && !beforeDropTimer.shotTiming.timerStarted);
++  assert(std::string(websocketDrsTarget(target, beforeDropTimer)) == ",\"target_g\":null,\"target_min_g\":null");
++  sample(47800, 0.49f);
++  assert(drsEspressoAwaitingDrop && !stopWatch.isRunning() && tareRequests == requestsBeforeArming);
++  millisStep = 1;
++  sample(48000, 0.5f);
++  millisStep = 0;
++  assert(!drsEspressoAwaitingDrop && stopWatch.isRunning() && stopWatch.elapsed() == 0);
++  assert(t_extraction_begin == 48000 && t_extraction_first_drop == 48000);
++  assert(t_extraction_first_drop - drsEspressoCupTaredAt == 2000);
++  const auto dropTimer = snapshot();
++  assert(dropTimer.shotTiming.id == beforeDropTimer.shotTiming.id);
++  assert(dropTimer.shotTiming.timerStartMs == 2000 && dropTimer.firstDropMs == 2000);
++  assert(dropTimer.shotTiming.sampleMs == 48000);
++  sample(48200, 2.0f);
++  sample(48300, 1.0f);
++  sample(48700, 1.0f);
++  sample(48800, -50.0f);
++  assert(drsBrewResult.valid && drsBrewResult.weight == 1.0f);
++
++  hdsDrsOnTareComplete(true);
++  sample(48900, -50.0f);
++  assert(!drsEspressoAwaitingDrop && !stopWatch.isRunning() && !drsBrewResult.valid);
++  sample(49000, 1.0f);
++  assert(!stopWatch.isRunning() && !drsBrewResult.valid);
++
++  hdsDrsOnTareComplete(true);
++  hdsDrsTimerStop();
++  assert(!drsEspressoAwaitingDrop && !drsBrewResult.valid);
++  hdsDrsOnTareComplete(true);
++  sample(49100, 0.2f);
++  hdsDrsTimerStart();
++  assert(stopWatch.isRunning() && t_extraction_begin == 49100);
++  sample(50000, 0.5f);
++  assert(t_extraction_first_drop - drsEspressoCupTaredAt == 1000);
++  hdsDrsTimerReset();
++  assert(!drsEspressoAwaitingDrop && !drsBrewResult.valid);
++  assert(snapshot().shotPhase == DrsShotPhase::Idle && snapshot().shotTiming.id == 0);
++  assert(std::string(websocketDrsTarget(target, snapshot())) == ",\"target_g\":null,\"target_min_g\":null");
++
++  drsShotSequence = UINT32_MAX - 1;
++  clockMs = UINT32_MAX - 1000;
++  hdsDrsOnTareComplete(true);
++  sample(UINT32_MAX, 1.0f);
++  const auto wrap = snapshot();
++  assert(wrap.firstDropMs == 1000 && wrap.shotTiming.id == UINT32_MAX && wrap.shotTiming.sampleValid);
++  sendWebsocketWeightAll(-1500.0f, UINT32_MAX);
++  assert(websocket.frame.find("\"grams\":-1500.00,\"ms\":4294967295") != std::string::npos);
++  assert(websocket.frame.find("\"shot_id\":4294967295,\"phase\":2,\"sample_ms\":4294967295") != std::string::npos);
++  clockMs = 0;
++  hdsDrsOnTareComplete(true);
++  sample(0, 0.0f);
++  assert(snapshot().shotTiming.id == 1 && snapshot().shotTiming.sampleValid);
++  sendWebsocketWeightAll(0.0f, 0);
++  assert(websocket.frame.find("\"sample_ms\":0") != std::string::npos);
++
++  testEspressoRearm(false, false);
++  testEspressoRearm(false, true);
++  testEspressoRearm(true, false);
++  testEspressoRearm(true, true);
++  hdsDrsResetForNextShot();
++  hdsDrsTimerStart();
++  assert(stopWatch.isRunning() && !drsEspressoRearm.waiting);
++  hdsDrsPrepareManualTare();
++  hdsDrsOnTareComplete(false);
++  hdsDrsTimerStart();
++  hdsDrsResetForNextShot();
++  assert(!stopWatch.isRunning() && !b_ready_to_brew && !drsEspressoRearm.waiting);
++  assert(hdsDrsSetMode(0, false));
++  hdsDrsOnTareComplete(false);
++  hdsDrsResetForNextShot();
++  assert(!b_ready_to_brew && !drsEspressoRearm.waiting);
++}
++"""
++
++
++def main():
++    compiler = os.environ.get("CXX") or shutil.which("g++") or shutil.which("clang++")
++    assert compiler, "g++ or clang++ required"
++    header = (ROOT / "include" / "hds_drs.h").read_text(encoding="utf-8")
++    parameters = (ROOT / "include" / "parameter.h").read_text(encoding="utf-8")
++    websocket = (ROOT / "include" / "websocket.h").read_text(encoding="utf-8")
++    definitions = re.search(r"^enum class DrsShotPhase.*?^volatile DrsStatusSnapshot drsStatusSnapshot\{\};",
++                            parameters, re.M | re.S).group()
++    state = re.search(r"^struct DrsFlowWindow \{.*?^uint32_t drsShotSequence = 0;",
++                      parameters, re.M | re.S).group()
++    constants = re.findall(r"^constexpr .+ HDS_DRS_.+;$", header, re.M)
++    functions = [
++        re.search(rf"^inline \w+ hdsDrs{name}\(.*?^\}}", header, re.M | re.S).group()
++        for name in FUNCTIONS
++    ]
++    wire_functions = [
++        re.search(rf"^{signature}\(.*?^\}}", websocket, re.M | re.S).group()
++        for signature in ("inline const char \\*websocketDrsMillis", "inline const char \\*websocketDrsResult",
++                          "inline const char \\*websocketDrsTarget",
++                          "void sendWebsocketWeightAll")
++    ]
++    source = "\n".join([GLOBALS, definitions, state, *constants, *functions, *wire_functions, SCENARIOS])
++    with tempfile.TemporaryDirectory() as directory:
++        binary = Path(directory) / "hds_drs_extraction.exe"
++        subprocess.run(
++            [compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-x", "c++", "-", "-o", str(binary)],
++            input=source, text=True, check=True,
++        )
++        subprocess.run([str(binary)], check=True)
++    print("hds-drs extraction runtime tests passed")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/test_hds_drs_handoff.py b/tools/test_hds_drs_handoff.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..61f1228361e91cafb00cb9c8ecb30cda8f950d04
+--- /dev/null
++++ b/tools/test_hds_drs_handoff.py
+@@ -0,0 +1,128 @@
++import os
++from pathlib import Path
++import shutil
++import subprocess
++import tempfile
++
++from test_usb_text_actions_contract import block_after
++
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def main():
++    fixture = ROOT / "examples" / "ble-app-text" / "tests" / "integration.cpp"
++    menu = (ROOT / "include" / "menu.h").read_text(encoding="utf-8")
++    drs = (ROOT / "include" / "hds_drs.h").read_text(encoding="utf-8")
++    setup, callbacks = fixture.read_text(encoding="utf-8").split("\nbool b_menu = ", 1)
++    callbacks = callbacks[callbacks.index("void blockIntegrationChange()"):].split("void toggleIntegration(", 1)[0]
++    source = setup + "\nint grinderResets = 0, sensorDetaches = 0, blockedCount = 0, failedSaves = 0;\n" + callbacks
++    source = source.replace("void grinderRuntimeReset() {", "void grinderRuntimeReset() { ++grinderResets;")
++    source = source.replace("void pressensorApplyLinkTarget() {",
++                            "void pressensorApplyLinkTarget() { sensorDetaches += !pressensorSettings.enabled;")
++    source += r'''
++#if HDS_ENABLE_HDS_DRS
++bool b_extraction = false, timerRunning = false, drsContainerCapture = false;
++bool drsUseDefaultDose = false, drsEspressoPrimeTarePending = false;
++struct { float cupWeight; bool waiting; } drsEspressoRearm{};
++bool drsWebTarePending = false;
++bool b_tareByButton = false, b_weight_quick_zero = false;
++float drsExtractionWeight = 0.0f, f_weight_dose = 0.0f, drsContainerCaptureLast = 0.0f;
++unsigned long drsContainerCaptureStableSince = 0, drsContainerCapturedAt = 0, drsContainerSaveFailedAt = 0;
++int snapshotUpdates = 0;
++float hdsDrsDefaultDose() { return 18.0f; }
++void hdsDrsTimerReset() { timerRunning = false; }
++void hdsDrsRefreshSnapshots() { ++snapshotUpdates; }
++void invalidateEnergyOledFrame() {}
++'''
++    for signature in ("inline bool hdsDrsIsActive()", "inline void hdsDrsExitExtraction()",
++                      "inline void hdsDrsCancelContainerCapture()"):
++        source += signature + " {" + block_after(drs, signature) + "}\n"
++    source += "#endif\n"
++    source += "void toggleIntegration(IntegrationMode mode) {" + block_after(
++        menu, "void toggleIntegration(IntegrationMode mode)") + "}\n"
++    source += r'''
++using Mode = IntegrationMode;
++
++void assertOwner(Mode expected) {
++  assert(activeIntegration == expected && selectedIntegration == expected);
++  assert(settingsPreferences.getUChar(KEY_ACTIVE_INTEGRATION, 255) == static_cast<uint8_t>(expected));
++  assert(grinderSettings.enabled == (expected == Mode::Grinder));
++  assert(pressensorSettings.enabled == (expected == Mode::Pressensor));
++}
++
++int main() {
++  settingsPreferences.begin("hds");
++  nvs["hds"][KEY_ACTIVE_INTEGRATION] = {PT_U8, static_cast<uint8_t>(Mode::Drs)};
++  assert(loadIntegrationSelection());
++#if HDS_ENABLE_HDS_DRS
++  assertOwner(Mode::Drs);
++  b_extraction = timerRunning = drsEspressoPrimeTarePending = true;
++  drsWebTarePending = true;
++  b_tareByButton = b_weight_quick_zero = true;
++  drsExtractionWeight = 27.0f;
++  drsContainerCapturedAt = 10;
++  toggleIntegration(Mode::Pressensor);
++  assertOwner(Mode::Pressensor);
++  assert(!b_extraction && !timerRunning && !drsEspressoPrimeTarePending && drsUseDefaultDose);
++  assert(!drsWebTarePending);
++  assert(!b_tareByButton && !b_weight_quick_zero);
++  assert(drsExtractionWeight == 0.0f && f_weight_dose == 18.0f && drsContainerCapturedAt == 0);
++  assert(sensorStarts == 1 && pressensorShot.pressureReady);
++
++  const int previousDetaches = sensorDetaches;
++  toggleIntegration(Mode::Grinder);
++  assertOwner(Mode::Grinder);
++  assert(sensorDetaches == previousDetaches + 1 && grinderStarts == 1 && grinderRuntime.menuPaused);
++
++  const int previousResets = grinderResets, previousSnapshots = snapshotUpdates;
++  grinderRuntime.relayOn = true;
++  toggleIntegration(Mode::Drs);
++  assertOwner(Mode::Grinder);
++  assert(blockedCount == 1 && grinderResets == previousResets && snapshotUpdates == previousSnapshots);
++
++  grinderRuntime.relayOn = false;
++  saveFails = true;
++  toggleIntegration(Mode::Drs);
++  assertOwner(Mode::Grinder);
++  assert(failedSaves == 1 && grinderResets == previousResets && snapshotUpdates == previousSnapshots);
++
++  saveFails = false;
++  toggleIntegration(Mode::Drs);
++  assertOwner(Mode::Drs);
++  assert(grinderResets == previousResets + 1 && snapshotUpdates == previousSnapshots + 1);
++  drsContainerCapture = true;
++  drsContainerCaptureStableSince = 300;
++  drsContainerCaptureLast = 25.0f;
++  saveFails = true;
++  toggleIntegration(Mode::Pressensor);
++  assertOwner(Mode::Drs);
++  assert(drsContainerCapture && drsContainerCaptureStableSince == 300 && drsContainerCaptureLast == 25.0f);
++  saveFails = false;
++  toggleIntegration(Mode::Drs);
++  assertOwner(Mode::None);
++  assert(!drsContainerCapture && drsContainerCaptureStableSince == 0 && drsContainerCaptureLast == 0.0f);
++#else
++  assert(activeIntegration == Mode::None && selectedIntegration == Mode::None);
++  assert(!grinderSettings.enabled && !pressensorSettings.enabled);
++  assert(!storeIntegrationMode(Mode::Drs));
++  assert(settingsPreferences.getUChar(KEY_ACTIVE_INTEGRATION, 255) == static_cast<uint8_t>(Mode::Drs));
++#endif
++}
++'''
++    compiler = shutil.which("g++") or shutil.which("clang++")
++    assert compiler, "g++ or clang++ is required"
++    with tempfile.TemporaryDirectory(prefix="hds-drs-handoff-") as temporary:
++        cpp = Path(temporary) / "handoff.cpp"
++        binary = cpp.with_suffix(".exe" if os.name == "nt" else "")
++        cpp.write_text(source, encoding="utf-8")
++        for enabled in (0, 1):
++            subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
++                            f"-DHDS_ENABLE_HDS_DRS={enabled}", "-I", str(ROOT / "include"),
++                            str(cpp), "-o", str(binary)], check=True)
++            subprocess.run([str(binary)], check=True)
++    print("DRS integration handoffs, restart safety, and disabled selection passed")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/test_hds_drs_oled.py b/tools/test_hds_drs_oled.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d577350fbe0f0
+--- /dev/null
++++ b/tools/test_hds_drs_oled.py
+@@ -0,0 +1,312 @@
++from pathlib import Path
++import re
++import shutil
++import subprocess
++import tempfile
++
++from test_energy_stage0_contract import body, FIRMWARE, ROOT
++
++
++def main():
++    source = r'''
++#include <algorithm>
++#include <cassert>
++#include <cstdio>
++#include <cstring>
++#include <string>
++#include <vector>
++#include "app_prompt_state.h"
++#include "app_prompt_scroll.h"
++#include "energy_policy.h"
++#include "energy_runtime_policy.h"
++
++#define HDS_ENABLE_HDS_DRS 1
++#define HDS_ENABLE_ENERGY_MENU 1
++#define HDS_FEATURE_WIFI 1
++constexpr int LCDWidth = 128, LCDHeight = 64, OVER_WEIGHT = 1500;
++constexpr int FONT_S = 0, FONT_L = 1, FONT_EXTRACTION = 2, u8g2_font_6x10_tr = 3;
++constexpr int u8g2_font_open_iconic_www_1x_t = 4;
++constexpr int WIFI_STA = 1, WIFI_AP = 2, WL_CONNECTED = 3;
++constexpr int U8G2_R0 = 0, U8G2_R2 = 2, BATTERY_CHARGING = 3, LOW = 0;
++constexpr unsigned char image_battery_0[1] = {}, image_battery_1[1] = {}, image_battery_2[1] = {};
++constexpr unsigned char image_battery_3[1] = {}, image_battery_4[1] = {};
++constexpr unsigned char image_battery_charging[1] = {}, image_ble_enabled[1] = {};
++unsigned long now = 5000, t_oled_refresh = 0, i_oled_print_interval = 100;
++unsigned long t_shutdownFailBle = 0, t_menuExitTime = 0;
++unsigned long drsContainerCapturedAt = 0, drsContainerSaveFailedAt = 0;
++unsigned long t_extraction_first_drop = 0, drsEspressoCupTaredAt = 0;
++bool b_extraction = false, b_debug = false, b_about = false, b_adc_recovery_active = false;
++bool drsContainerCapture = false, b_shutdownFailBle = false, b_ble_enabled = false;
++bool b_wifiEnabled = false, batteryCharging = false;
++struct {
++  int mode = WIFI_STA;
++  int getMode() const { return mode; }
++  int status() const { return WL_CONNECTED; }
++} WiFi;
++bool b_screenFlipped = false;
++int drsBrewMode = 0, i_decimal_precision = 1;
++float f_displayedValue = 12.0f, drsExtractionWeight = 0.0f, f_weight_dose = 18.0f;
++float f_flow_rate = 0.0f, drsContainerWeight = 60.0f;
++struct { bool hasDrink = false; } drsBrewCapture;
++struct { unsigned long elapsed() { return 0; } } stopWatch;
++struct { unsigned batterySampleSequence = 0; } powerCadence;
++EnergyPolicy energyPolicy;
++struct { DisplayIdleMode displayMode = DisplayIdleMode::Active; OledFrameGate oledFrames; } energyRuntime;
++AppPromptState promptState;
++AppPromptScrollState appPromptScrollState;
++struct {
++  struct Bounds { int x, y, width, height; };
++  std::vector<std::string> text;
++  std::vector<Bounds> statusIcons;
++  Bounds badge{};
++  unsigned frames = 0;
++  bool open = false;
++  int font = FONT_S;
++  int resultRowEnd = 0;
++  int badgeShape = 0;
++  int lastTextEnd = 0, lastTextCenter = 0, wifiGlyph = 0;
++  void firstPage() {
++    assert(!open); open = true; text.clear(); statusIcons.clear();
++    resultRowEnd = badgeShape = wifiGlyph = 0; ++frames;
++  }
++  bool nextPage() { assert(open); open = false; return false; }
++  void setDisplayRotation(int) {}
++  void setDrawColor(int) {}
++  void setFontMode(int) {}
++  void setFont(int value) { font = value; }
++  int getStrWidth(const char *s) { return (font == FONT_EXTRACTION ? 12 : 6) * std::strlen(s); }
++  int getUTF8Width(const char *s) { return getStrWidth(s); }
++  int getMaxCharHeight() { return font == FONT_EXTRACTION ? 21 : 10; }
++  int getAscent() { return font == FONT_EXTRACTION ? 14 : 7; }
++  void drawStr(int x, int y, const char *s) {
++    assert(open);
++    if (y == 21) {
++      assert(x >= resultRowEnd);
++      resultRowEnd = x + getStrWidth(s);
++      assert(resultRowEnd <= LCDWidth);
++    }
++    const int center = y - (getAscent() + 1) / 2;
++    if (std::strcmp(s, "NEAR") == 0 || std::strcmp(s, "GOAL") == 0) {
++      assert(center == lastTextCenter && center == badge.y + badge.height / 2);
++      assert(badge.x >= lastTextEnd + 4 && x > badge.x && x + getStrWidth(s) < badge.x + badge.width);
++    }
++    lastTextEnd = x + getStrWidth(s);
++    lastTextCenter = center;
++    text.emplace_back(s);
++  }
++  void drawXBM(int x, int y, int width, int height, const unsigned char *) {
++    assert(open); statusIcons.push_back({x, y, width, height});
++  }
++  void drawGlyph(int x, int baseline, int glyph) {
++    assert(open && font == u8g2_font_open_iconic_www_1x_t);
++    statusIcons.push_back({x, baseline - 8, 8, 8}); wifiGlyph = glyph;
++  }
++  void drawFrame(int x, int y, int width, int height) { badge = {x, y, width, height}; badgeShape = 1; }
++  void drawBox(int x, int y, int width, int height) {
++    if (x == 0 && width == LCDWidth) text.clear();
++    else if (x + width <= 94) { badge = {x, y, width, height}; badgeShape = 2; }
++  }
++  void assertStatusIcons(int centerY) const {
++    assert(statusIcons.size() == 3);
++    const auto &battery = statusIcons[0], &ble = statusIcons[1], &wifi = statusIcons[2];
++    for (const auto &icon : statusIcons) {
++      assert(icon.y >= 0 && icon.y + icon.height <= LCDHeight);
++      assert(icon.y + icon.height / 2 == centerY);
++    }
++    assert(battery.x + battery.width <= LCDWidth && ble.x + ble.width <= battery.x);
++    assert(wifi.x + wifi.width <= ble.x);
++    if (badgeShape) assert(badge.x + badge.width <= wifi.x && badge.y + badge.height / 2 == centerY);
++  }
++  bool has(const char *s) { return std::find(text.begin(), text.end(), s) != text.end(); }
++} u8g2;
++
++unsigned long millis() { return now; }
++int AC(const char *) { return 0; }
++int AM() { return LCDHeight / 2; }
++int digitalRead(int) { return batteryCharging ? LOW : 1; }
++int batteryPercent() { return 100; }
++bool bleHasLiveClient() { return b_ble_enabled; }
++bool hdsDrsIsActive() { return true; }
++bool hdsDrsContainerApplies(float) { return false; }
++float hdsDrsPureWeight(float gross) { return gross; }
++float hdsDrsBrewRatio() { return drsExtractionWeight / f_weight_dose; }
++enum class DrsTargetState { None, Near, Reached };
++DrsTargetState targetState = DrsTargetState::None;
++DrsTargetState hdsDrsTargetState() { return targetState; }
++AppPromptState snapshotAppPrompt() { return promptState; }
++bool appTextScreenAvailable() { return !b_shutdownFailBle && !b_adc_recovery_active; }
++uint32_t energyDisplaySignature(unsigned long) {
++  return static_cast<uint32_t>(f_displayedValue * 10) + (b_shutdownFailBle ? 1 : 0) +
++         (b_adc_recovery_active ? 2 : 0);
++}
++void drawWeight(float value) { u8g2.drawStr(0, 0, value > OVER_WEIGHT ? "Over Weight" : "Stock"); }
++void drawWeightAt(float value, int) { drawWeight(value); }
++void drawAdcRecovery() { u8g2.drawStr(0, 0, "ADC Recover"); }
++void drawTime() {}
++void drawBattery(unsigned long) {}
++void drawButton() {}
++void drawBle(unsigned long) {}
++void drawHeartBeat() {}
++void drawTare() {}
++void drawAbout() {}
++void drawDebug() {}
++void drawShutdownFail();
++'''
++    parameters = (ROOT / "include" / "parameter.h").read_text(encoding="utf-8")
++    source += re.search(r"struct DrsBrewResult \{[^}]+\};", parameters)[0] + "\nDrsBrewResult drsBrewResult{};\n"
++    source += re.search(r"enum class DrsContainerNotice \{[^}]+\};", FIRMWARE)[0] + "\n"
++    source += "static void drawDrsOledPage(unsigned long now, DrsContainerNotice containerNotice);\n"
++    display = (ROOT / "include" / "display.h").read_text(encoding="utf-8")
++    formatter = "static inline void formatFloatSafe(char* buffer, size_t len, float value, int precision)"
++    source += formatter + " {" + body(display, formatter) + "}\n"
++    for signature in (
++        "uint32_t mixEnergyDisplaySignature(uint32_t signature, uint32_t value)",
++        "uint32_t mixEnergyDisplayText(uint32_t signature, const char *text)",
++        "static DrsContainerNotice drsContainerNoticeAt(unsigned long now)",
++        "static uint32_t mixDrsOledValue(uint32_t signature, float value, int precision = i_decimal_precision)",
++        "static uint32_t drsOledSignature(uint32_t signature, DrsContainerNotice containerNotice)",
++        "void updateOled()",
++        "void drawDrsTimerText(char *text, size_t size)",
++        "void drawDrsBattery(unsigned long now, int top)",
++        "void drawDrsBle(unsigned long now, int top)",
++        "void drawDrsWifi(unsigned long now, int baseline)",
++        "static void drawDrsStatusIcons(unsigned long now, int centerY)",
++        "void drawDrsExtractionPage(unsigned long now)",
++        "static void drawDrsBrewResult(unsigned long now)",
++        "void drawDrsPurePage(unsigned long now)",
++        "static void drawDrsContainerNotice(DrsContainerNotice notice)",
++        "static void drawDrsOledPage(unsigned long now, DrsContainerNotice containerNotice)",
++        "void drawShutdownFail()",
++    ):
++        source += signature + " {" + body(FIRMWARE, signature) + "}\n"
++    source += r'''
++int main() {
++  energyPolicy.settings.select(EnergyFeature::OledRedraw, true);
++  updateOled();
++  assert(u8g2.has("Pour over") && u8g2.has("12.0"));
++  unsigned frames = u8g2.frames;
++  now += 100;
++  updateOled();
++  assert(u8g2.frames == frames);
++  b_extraction = true;
++  drsExtractionWeight = 9.5f;
++  now += 100;
++  updateOled();
++  assert(u8g2.frames == frames + 1 && u8g2.has("9.5") && !u8g2.has("12.0"));
++  drsExtractionWeight = 9.6f;
++  now += 100;
++  updateOled();
++  assert(u8g2.frames == frames + 2 && u8g2.has("9.6"));
++  drsBrewMode = 1;
++  drsExtractionWeight = 34.0f;
++  f_flow_rate = 15000.0f;
++  b_wifiEnabled = b_ble_enabled = true;
++  powerCadence.batterySampleSequence = 1;
++  now += 100;
++  updateOled();
++  assert(!u8g2.has("NEAR") && !u8g2.has("GOAL"));
++  frames = u8g2.frames;
++  targetState = DrsTargetState::Near;
++  now += 100;
++  updateOled();
++  assert(u8g2.frames == frames + 1 && u8g2.badgeShape == 1 && u8g2.has("NEAR"));
++  assert(u8g2.has("34.0") && u8g2.has("15000.0"));
++  u8g2.assertStatusIcons(33);
++  assert(u8g2.wifiGlyph == 0x004F);
++  targetState = DrsTargetState::Reached;
++  f_flow_rate = 2.2f;
++  now += 100;
++  updateOled();
++  assert(u8g2.frames == frames + 2 && u8g2.badgeShape == 2 && u8g2.has("GOAL"));
++  assert(u8g2.has("2.2"));
++  u8g2.assertStatusIcons(33);
++  drsEspressoCupTaredAt = now - 2000;
++  t_extraction_first_drop = now;
++  drsBrewCapture.hasDrink = true;
++  now += 100;
++  updateOled();
++  assert(u8g2.has("00") && u8g2.has("02"));
++  drsBrewMode = 0;
++  drsExtractionWeight = OVER_WEIGHT + 1;
++  now += 100;
++  updateOled();
++  assert(u8g2.has("Over Weight"));
++  drsExtractionWeight = 9.6f;
++  drsBrewResult = {36.0f, 2.0f, 1.23f, 2.34f, 28, true};
++  now += 100;
++  updateOled();
++  assert(u8g2.has("36.0g") && u8g2.has("28s") && u8g2.has("Ratio 1:2.0"));
++  assert(u8g2.has("Avg 1.23 g/s") && u8g2.has("Max 2.34 g/s") && !u8g2.has("9.6"));
++  assert(!u8g2.has("GOAL"));
++  u8g2.assertStatusIcons(33);
++  targetState = DrsTargetState::None;
++  frames = u8g2.frames;
++  drsExtractionWeight = -59.0f;
++  f_flow_rate = 10.0f;
++  now += 100;
++  updateOled();
++  assert(u8g2.frames == frames && u8g2.has("36.0g"));
++  drsBrewResult = {1499.9f, 40.0f, 1.23f, 2.34f, 5999, true};
++  now += 100;
++  updateOled();
++  assert(u8g2.has("1499.9g") && u8g2.has("99:59"));
++  drsBrewResult = {};
++  drsExtractionWeight = 9.6f;
++  now += 100;
++  updateOled();
++  assert(u8g2.has("9.6") && !u8g2.has("1499.9g"));
++  promptState.active = true;
++  ++promptState.displayGeneration;
++  std::strcpy(promptState.text, "Scale prompt");
++  now += 100;
++  updateOled();
++  assert(u8g2.has("Scale prompt") && !u8g2.has("9.6"));
++  b_shutdownFailBle = true;
++  t_shutdownFailBle = now;
++  now += 100;
++  updateOled();
++  assert(u8g2.has("Power off with app") && !u8g2.has("Scale prompt"));
++  energyRuntime.displayMode = DisplayIdleMode::Off;
++  frames = u8g2.frames;
++  now += 3000;
++  updateOled();
++  assert(!b_shutdownFailBle && u8g2.frames == frames);
++  energyRuntime.displayMode = DisplayIdleMode::Active;
++  promptState.active = false;
++  b_extraction = false;
++  drsContainerCapture = true;
++  now += 100;
++  updateOled();
++  assert(u8g2.has("Place container"));
++  drsContainerCapture = false;
++  now += 100;
++  drsContainerSaveFailedAt = now;
++  updateOled();
++  assert(u8g2.has("Save Failed"));
++  now += 2000;
++  batteryCharging = true;
++  WiFi.mode = WIFI_AP;
++  updateOled();
++  assert(u8g2.has("Pour over") && !u8g2.has("Save Failed"));
++  u8g2.assertStatusIcons(6);
++  assert(u8g2.wifiGlyph == 0x0051);
++  b_adc_recovery_active = true;
++  now += 100;
++  updateOled();
++  assert(u8g2.has("ADC Recover") && !u8g2.has("Pour over"));
++}
++'''
++    compiler = shutil.which("g++")
++    assert compiler, "g++ is required"
++    with tempfile.TemporaryDirectory() as directory:
++        cpp = Path(directory) / "drs_oled.cpp"
++        binary = cpp.with_suffix(".exe")
++        cpp.write_text(source, encoding="utf-8")
++        subprocess.run([compiler, "-std=c++17", "-I" + str(ROOT / "include"), str(cpp), "-o", str(binary)],
++                       check=True)
++        subprocess.run([str(binary)], check=True)
++    print("DRS OLED priority, result hold, target warning, energy redraw, and container save feedback passed")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/test_hds_drs_plugin_contract.py b/tools/test_hds_drs_plugin_contract.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..3148577649d6f948e667e9d67bc4189e612e941e
+--- /dev/null
++++ b/tools/test_hds_drs_plugin_contract.py
+@@ -0,0 +1,162 @@
++#!/usr/bin/env python3
++import json
++import re
++from pathlib import Path
++
++from test_usb_text_actions_contract import block_after
++
++ROOT = Path(__file__).resolve().parents[1]
++PLUGIN = ROOT / "plugins" / "hds-drs"
++
++
++def require(condition, message):
++    assert condition, message
++
++
++def gated_lines(lines):
++    stack = []
++    for number, line in enumerate(lines.splitlines(), 1):
++        stripped = line.strip()
++        if stripped.startswith("#if"):
++            stack.append(stripped == "#if HDS_ENABLE_HDS_DRS")
++        elif stripped.startswith("#elif"):
++            stack[-1] = stripped == "#elif HDS_ENABLE_HDS_DRS"
++        elif stripped.startswith("#else"):
++            stack[-1] = False
++        elif stripped.startswith("#endif"):
++            stack.pop()
++        else:
++            yield number, line, any(stack)
++
++
++def check_gate():
++    config = (ROOT / "include" / "config.h").read_text(encoding="utf-8")
++    require(
++        "#ifndef HDS_ENABLE_HDS_DRS\n"
++        "#if HDS_CUSTOM_BUILD\n"
++        "#define HDS_ENABLE_HDS_DRS 1\n"
++        "#else\n"
++        "#define HDS_ENABLE_HDS_DRS 0\n"
++        "#endif\n"
++        "#endif" in config,
++        "config.h is missing the HDS_ENABLE_HDS_DRS gate",
++    )
++
++    targets = {
++        "include/hds_drs.h": ("hdsDrs", "drsStatus", "DrsStatusSnapshot", "DrsShot"),
++        "include/hds_drs_storage.h": ("hdsDrs", "drsStorageNamespace", "drsModeKey"),
++        "include/parameter.h": ("DrsStatusSnapshot", "drsStatus", "drsWebTarePending",
++                                "drsBrewMode", "drsPour", "drsEspresso", "drsUseDefaultDose",
++                                "drsExtraction", "drsContainer", "DrsShot", "drsShot", "WSP_DRS_"),
++        "include/finger_detection.h": ("hdsDrs", '"hds_drs.h"'),
++        "include/tap_detection.h": ("hdsDrs",),
++        "include/menu.h": ("menuDrs", "drsMenu", "hdsDrs", "drsWebTarePending"),
++        "include/usbcomm.h": ("hdsDrs", '"hds_drs.h"'),
++        "include/websocket.h": ("hdsDrs", "websocketDrs", "WSP_DRS_", "DrsStatusSnapshot", "drsWebTarePending"),
++        "src/hds.ino": ("hdsDrs", "drawDrs", "drsWebTarePending", "drsContainer", "drsExtraction"),
++    }
++    legacy_keys = re.compile(r"\bKEY_(MODE|POUROVER|ESPRESSO)\b")
++    for relative, markers in targets.items():
++        source = (ROOT / relative).read_text(encoding="utf-8")
++        for number, line, gated in gated_lines(source):
++            require(gated or not any(marker in line for marker in markers),
++                    f"ungated DRS integration at {relative}:{number}")
++            require(not (gated and legacy_keys.search(line)),
++                    f"DRS uses a legacy storage key at {relative}:{number}")
++
++
++def check_storage_and_owner():
++    include = ROOT / "include"
++    base = (include / "storage.h").read_text(encoding="utf-8")
++    storage = (include / "hds_drs_storage.h").read_text(encoding="utf-8")
++    drs = (include / "hds_drs.h").read_text(encoding="utf-8")
++    menu = (include / "menu.h").read_text(encoding="utf-8")
++    require(not re.search(r"hds[-_]?drs|key_drs_|\bdrs", base, re.IGNORECASE),
++            "DRS must not extend the base settings schema")
++    require('drsStorageNamespace = "hds-drs";' in storage and
++            set(re.findall(r"\.begin\(\s*([^,\s)]+)", storage)) == {"drsStorageNamespace"},
++            "DRS settings must use its dedicated hds-drs NVS namespace")
++    require("settingsPreferences" not in drs + storage, "DRS must not access base NVS directly")
++    require("return activeIntegration == IntegrationMode::Drs;" in block_after(drs, "hdsDrsIsActive()"),
++            "DRS must use the selected runtime integration owner")
++    require("toggleIntegration(IntegrationMode::Drs);" in block_after(menu, "void toggleDrsEnabled() {"),
++            "the DRS menu must use the shared persisted integration selector")
++
++
++def check_websocket_snapshot():
++    include = ROOT / "include"
++    drs = (include / "hds_drs.h").read_text(encoding="utf-8")
++    websocket = (include / "websocket.h").read_text(encoding="utf-8")
++    for signature in ("hdsDrsRefreshSnapshots()", "hdsDrsReadSnapshot()"):
++        body = block_after(drs, signature)
++        before, entry, rest = body.partition("portENTER_CRITICAL(&drsStatusMux);")
++        locked, exit_lock, after = rest.partition("portEXIT_CRITICAL(&drsStatusMux);")
++        require(entry and exit_lock and "drsStatusSnapshot." in locked and
++                "drsStatusSnapshot." not in before + after,
++                f"{signature} must access the DRS snapshot inside its critical section")
++    for signature in ("void sendWebsocketStatus(", "void sendWebsocketWeightAll("):
++        require("hdsDrsReadSnapshot()" in block_after(websocket, signature),
++                f"{signature} must use the synchronized DRS snapshot")
++    commands = block_after(websocket, 'if (websocketEqualsIgnoreCase(command, "drs"))')
++    require("WSP_DRS_TARE" in commands and "requestRemoteTare" not in commands and
++            not re.search(r"\bWSP_TIMER_", commands),
++            "DRS dashboard commands must not enqueue stock tare or timer actions")
++
++
++def check_environment():
++    ini = (ROOT / "platformio.ini").read_text(encoding="utf-8")
++    require(
++        "[env:esp32s3-hds-drs]\nextends = env:esp32s3\nbuild_flags =\n"
++        "  ${env:esp32s3.build_flags}\n  -DHDS_ENABLE_HDS_DRS=1" in ini,
++        "platformio.ini is missing the esp32s3-hds-drs environment",
++    )
++
++
++def check_menu_contract():
++    contract = (ROOT / "tools" / "test_menu_memory_contract.py").read_text(encoding="utf-8")
++    require('"menuDrs": "menuDrsBack"' in contract,
++            "menu memory contract is missing the menuDrs link")
++
++
++def check_manifest():
++    if not (PLUGIN / "plugin.json").exists():
++        return
++    manifest = json.loads((PLUGIN / "plugin.json").read_text(encoding="utf-8"))
++    require(re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", manifest["id"]) is not None,
++            "plugin id must be lowercase kebab-case")
++    require(manifest["id"] == "hds-drs", "plugin id must stay hds-drs")
++    require("main" in manifest["firmware_refs"],
++            "firmware_refs must list main")
++    require(set(manifest["patches"]) == set(manifest["firmware_refs"]),
++            "each firmware ref needs a patch mapping")
++    for reference, relative in manifest["patches"].items():
++        require((PLUGIN / relative).is_file(), f"missing patch for {reference}")
++    for key, value in manifest["budget"].items():
++        require(type(value) is int and value >= 0, f"invalid budget value {key}")
++    require({"webserver", "websocket", "littlefs"} <= set(manifest["requires"]),
++            "web app dependencies are incomplete")
++    require(not (PLUGIN / "webapp").exists(), "use assets/ instead of webapp/")
++    index = PLUGIN / "assets" / "index.html"
++    require(index.is_file(), "assets/index.html is required for the web app")
++    html = index.read_text(encoding="utf-8")
++    require('href="./style.css"' in html and 'src="./app.js"' in html,
++            "web app resources must use relative paths")
++    for asset in ("chart.js", "recording.js"):
++        require(f'src="./{asset}"' in html and (index.parent / asset).is_file(),
++                f"missing local dashboard asset: {asset}")
++    require("http://" not in html and "https://" not in html,
++            "web app must not reference remote resources")
++
++
++def main():
++    check_gate()
++    check_storage_and_owner()
++    check_websocket_snapshot()
++    check_environment()
++    check_menu_contract()
++    check_manifest()
++    print("hds-drs plugin contract tests passed")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/test_hds_drs_storage.py b/tools/test_hds_drs_storage.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..79b295e083cb6d021911c79aae51a39abb6d953b
+--- /dev/null
++++ b/tools/test_hds_drs_storage.py
+@@ -0,0 +1,211 @@
++import os
++import re
++import shutil
++import subprocess
++import tempfile
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1]
++
++PREFERENCES = r"""
++#pragma once
++#include <cassert>
++#include <cstdint>
++#include <cstring>
++#include <map>
++#include <string>
++#include <variant>
++
++using NvsValue = std::variant<uint8_t, float, bool>;
++std::map<std::string, NvsValue> drsNvs;
++bool canOpen = true, namespaceExists = true, canWrite = true;
++int opens = 0;
++
++class Preferences {
++  bool readOnly = false;
++
++  template<typename T> T get(const char *key, T fallback) const {
++    assert(readOnly);
++    const auto found = drsNvs.find(key);
++    if (found == drsNvs.end()) return fallback;
++    const auto value = std::get_if<T>(&found->second);
++    return value ? *value : fallback;
++  }
++
++  template<typename T> size_t put(const char *key, T value) {
++    assert(!readOnly);
++    if (!canWrite) return 0;
++    drsNvs[key] = value;
++    return sizeof(T);
++  }
++
++ public:
++  bool begin(const char *name, bool read) {
++    assert(std::strcmp(name, "hds-drs") == 0);
++    ++opens;
++    readOnly = read;
++    return canOpen && (!readOnly || namespaceExists);
++  }
++  uint8_t getUChar(const char *key, uint8_t fallback) const { return get(key, fallback); }
++  float getFloat(const char *key, float fallback) const { return get(key, fallback); }
++  bool getBool(const char *key, bool fallback) const { return get(key, fallback); }
++  size_t putUChar(const char *key, uint8_t value) { return put(key, value); }
++  size_t putFloat(const char *key, float value) { return put(key, value); }
++  size_t putBool(const char *key, bool value) { return put(key, value); }
++};
++"""
++
++HARNESS = r"""
++#include <cmath>
++#include <cstdint>
++#include <limits>
++
++#define CONFIG_H
++#define PARAMETER_H
++#define HDS_ENABLE_HDS_DRS 1
++
++constexpr float OVER_WEIGHT = 1500.0f;
++DRS_DEFAULTS
++bool b_extraction = true, drsUseDefaultDose = true;
++float f_weight_dose = 16.0f;
++const char *actionMessage, *actionMessage2;
++void menuActionMessageChanged() {}
++void showStoredAction(const char *, bool, bool) {}
++
++#include "hds_drs_storage.h"
++
++CALLERS
++
++void expectDefaults() {
++  assert(drsBrewMode == 0 && drsPourDose == 16.0f && drsEspressoDose == 18.0f);
++  assert(drsContainerWeight == 0.0f && !drsContainerEnabled);
++  assert(drsEspressoTargetRatio == 20 && !drsEspressoTargetEnabled);
++  assert(!drsEspressoStartOnDrop);
++}
++
++int main() {
++  namespaceExists = false;
++  hdsDrsLoadSettings();
++  expectDefaults();
++  assert(drsNvs.empty());
++  namespaceExists = true;
++  hdsDrsLoadSettings();
++  expectDefaults();
++
++  const float nan = std::numeric_limits<float>::quiet_NaN();
++  const float infinity = std::numeric_limits<float>::infinity();
++  drsNvs = {{drsContainerEnabledKey, true}};
++  drsNvs[drsEspressoStartOnDropKey] = uint8_t{2};
++  for (const auto &invalid : {NvsValue{uint8_t{0}}, NvsValue{uint8_t{9}}, NvsValue{uint8_t{41}},
++                              NvsValue{uint8_t{0x89}}, NvsValue{uint8_t{0xa9}}, NvsValue{true}}) {
++    drsNvs[drsEspressoTargetRatioKey] = invalid;
++    hdsDrsLoadSettings();
++    expectDefaults();
++  }
++  for (const auto &invalidMode : {NvsValue{uint8_t{2}}, NvsValue{uint8_t{255}}, NvsValue{nan}}) {
++    drsNvs[drsModeKey] = invalidMode;
++    for (float invalid : {-1.0f, 0.99f, 1500.1f, infinity, -infinity, nan}) {
++      drsNvs[drsPourDoseKey] = invalid;
++      drsNvs[drsEspressoDoseKey] = invalid;
++      drsNvs[drsContainerKey] = invalid;
++      hdsDrsLoadSettings();
++      expectDefaults();
++    }
++  }
++
++  const int opensBeforeReject = opens;
++  for (float invalid : {0.99f, 100.01f, infinity, -infinity, nan}) {
++    assert(!hdsDrsStoreDose(0, invalid));
++  }
++  for (float invalid : {0.99f, OVER_WEIGHT + 0.1f, infinity, -infinity, nan}) {
++    assert(!hdsDrsStoreContainer(invalid));
++  }
++  assert(!hdsDrsStoreEspressoTarget(0, false) && !hdsDrsStoreEspressoTarget(9, false) &&
++         !hdsDrsStoreEspressoTarget(41, true));
++  assert(opens == opensBeforeReject);
++
++  assert(hdsDrsStoreMode(-1) && std::get<uint8_t>(drsNvs.at(drsModeKey)) == 0);
++  assert(hdsDrsStoreMode(1));
++  assert(hdsDrsStoreDose(0, 1.0f) && hdsDrsStoreDose(1, 100.0f));
++  assert(hdsDrsStoreContainer(1.0f) && hdsDrsStoreContainer(OVER_WEIGHT));
++  assert(hdsDrsStoreContainerEnabled(true));
++  drsNvs[drsEspressoTargetRatioKey] = uint8_t{27};
++  hdsDrsLoadSettings();
++  assert(drsEspressoTargetEnabled && drsEspressoTargetRatio == 27);
++  toggleDrsEspressoTarget();
++  assert(!drsEspressoTargetEnabled && drsEspressoTargetRatio == 27);
++  assert(hdsDrsAdjustTargetRatio(1) && drsEspressoTargetRatio == 28 && !drsEspressoTargetEnabled);
++  hdsDrsLoadSettings();
++  assert(!drsEspressoTargetEnabled && drsEspressoTargetRatio == 28);
++  toggleDrsEspressoTarget();
++  hdsDrsLoadSettings();
++  assert(drsEspressoTargetEnabled && drsEspressoTargetRatio == 28);
++  assert(hdsDrsStoreEspressoTarget(10, true));
++  hdsDrsLoadSettings();
++  assert(hdsDrsAdjustTargetRatio(-1) && drsEspressoTargetRatio == 10 && drsEspressoTargetEnabled);
++  assert(hdsDrsStoreEspressoTarget(40, true));
++  assert(hdsDrsStoreEspressoStartOnDrop(true));
++  hdsDrsLoadSettings();
++  assert(drsBrewMode == 1 && drsPourDose == 1.0f && drsEspressoDose == 100.0f);
++  assert(drsContainerWeight == OVER_WEIGHT && drsContainerEnabled);
++  assert(hdsDrsAdjustTargetRatio(1) && drsEspressoTargetRatio == 40 && drsEspressoTargetEnabled);
++  assert(drsEspressoStartOnDrop && hdsDrsStoreEspressoStartOnDrop(false));
++  hdsDrsLoadSettings();
++  assert(!drsEspressoStartOnDrop);
++
++  const auto persisted = drsNvs;
++  f_weight_dose = drsEspressoDose;
++  canWrite = false;
++  assert(!hdsDrsStoreMode(0) && !hdsDrsStoreContainer(100.0f));
++  assert(!hdsDrsAdjustModeDose(1, -0.5f));
++  assert(!hdsDrsAdjustTargetRatio(-1) && drsEspressoTargetRatio == 40);
++  toggleDrsEspressoTarget();
++  assert(drsEspressoTargetEnabled && drsEspressoTargetRatio == 40);
++  assert(!hdsDrsStoreEspressoStartOnDrop(true) && !drsEspressoStartOnDrop);
++  assert(drsEspressoDose == 100.0f && f_weight_dose == 100.0f);
++  toggleDrsContainer();
++  assert(drsContainerEnabled && drsNvs == persisted);
++  canOpen = false;
++  assert(!hdsDrsStoreDose(0, 17.0f) && !hdsDrsStoreContainerEnabled(false));
++  assert(drsNvs == persisted);
++}
++"""
++
++
++def main():
++    compiler = os.environ.get("CXX") or shutil.which("g++") or shutil.which("clang++")
++    assert compiler, "g++ or clang++ required"
++    include = ROOT / "include"
++    base = (include / "storage.h").read_text(encoding="utf-8")
++    assert re.search(r"\b(?:KEY_DRS_\w*|hdsDrs\w*|hds_drs_\w*|drs\w*)\b", base) is None, (
++        "Keep DRS keys and migration/default logic out of base storage"
++    )
++    parameters = (include / "parameter.h").read_text(encoding="utf-8")
++    defaults = []
++    for name in ("drsBrewMode", "drsPourDose", "drsEspressoDose", "drsContainerWeight",
++                 "drsContainerEnabled", "drsTargetRatioDefault", "drsEspressoTargetRatio",
++                 "drsEspressoTargetEnabled", "drsEspressoStartOnDrop"):
++        defaults.append(re.search(rf"^(?:constexpr )?(?:int|float|bool|uint8_t) {name} = [^;\n]+;",
++                                  parameters, re.M).group())
++    callers = []
++    for file, function in (("hds_drs.h", "hdsDrsAdjustModeDose"), ("menu.h", "toggleDrsContainer"),
++                           ("hds_drs.h", "hdsDrsAdjustTargetRatio"), ("menu.h", "toggleDrsEspressoTarget")):
++        source = (include / file).read_text(encoding="utf-8")
++        pattern = rf"^(?:inline )?\w+ {function}\([^;\n]*\) \{{.*?^\}}"
++        callers.append(re.search(pattern, source, re.M | re.S).group())
++    with tempfile.TemporaryDirectory(prefix="hds-drs-storage-") as directory:
++        temp = Path(directory)
++        (temp / "Preferences.h").write_text(PREFERENCES, encoding="utf-8")
++        binary = temp / ("storage.exe" if os.name == "nt" else "storage")
++        subprocess.run(
++            [compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", directory,
++             "-I", str(include), "-x", "c++", "-", "-o", str(binary)],
++            input=HARNESS.replace("CALLERS", "\n".join(callers)).replace("DRS_DEFAULTS", "\n".join(defaults)),
++            text=True, check=True,
++        )
++        subprocess.run([str(binary)], check=True)
++    print("hds-drs storage tests passed")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/test_menu_memory_contract.py b/tools/test_menu_memory_contract.py
+index 8ac79520b5aedebc9817bd5f435acee651f7f403..066630b3e74b4aee123b5ae462aab65c303ba0d6 100644
+--- a/tools/test_menu_memory_contract.py
++++ b/tools/test_menu_memory_contract.py
+@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
+ MENU = ROOT / "include" / "menu.h"
+ SKETCH = ROOT / "src" / "hds.ino"
+ SUBMENU_LINKS = {
++    "menuDrs": "menuDrsBack",
+     "menuConnections": "menuConnectionsBack",
+     "menuDisplay": "menuDisplayBack",
+     "menuGrinder": "menuGrinderBack",

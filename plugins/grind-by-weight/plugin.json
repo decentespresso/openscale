@@ -5,11 +5,11 @@
   "description": "Stop a supported grinder automatically at the target dose.",
   "tooltip": "Adds BLE grinder control to custom builds of main and HDS 3.1.18 or later. Older tags use WiFi. Pull OTA and the default web apps are optional with BLE.",
   "version": "1.0.0",
-  "firmware_refs": ["v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4", "main", "v3.1.15", "v3.1.16", "v3.1.17"],
+  "firmware_refs": ["v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4", "main", "v3.1.15", "v3.1.16", "v3.1.17", "v3.1.18"],
   "requires": ["grinder"],
   "depends_on": [],
   "conflicts": ["pressensor"],
-  "conflicts_by_ref": {"main": [], "v3.1.16": [], "v3.1.17": []},
+  "conflicts_by_ref": {"main": [], "v3.1.16": [], "v3.1.17": [], "v3.1.18": []},
   "recommends": {
     "features": ["pull-ota"],
     "plugins": ["default-web-apps"]

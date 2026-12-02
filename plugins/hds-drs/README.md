@@ -108,7 +108,7 @@ The firmware does not change the WebSocket rate to record a trace.
 ## Compatibility
 
 - Requires `webserver`, `websocket`, and `littlefs`.
-- Supports firmware refs `main` and `v3.1.17`. On both, it can share a build with
+- Supports `main`, `v3.1.18`, and `v3.1.17`. On these refs, it can share a build with
   `pressensor`, `grind-by-weight`, `energy-menu`, and `default-web-apps`.
 - Uses existing WiFi setup and standard Decent BLE and USB interfaces.
   DRS-specific BLE commands are not implemented.
