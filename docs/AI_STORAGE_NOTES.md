@@ -85,8 +85,10 @@ the menu saves before applying a runtime change.
 `include/integration_settings.h` owns `hds/integration` (UChar): None `0`,
 Pressensor `1`, or Grinder `2`. When absent, it migrates the legacy `enabled`
 booleans in the separate `pressensor` and `grinder` namespaces. Exactly one enabled
-integration survives migration; ambiguous, invalid, or unavailable choices become
-None. The authoritative selection supplies runtime enable flags. Integration
+and available legacy integration survives migration. An unavailable integration
+is inactive in the running build, but its stored selection or sole legacy flag
+is preserved for a build that supports it. An explicit menu choice replaces it.
+The authoritative selection supplies runtime enable flags. Integration
 changes save/read back the choice before stopping the previous integration and
 starting the selected one in the menu. Both Enabled rows reflect the running
 selection; sensor and plug discovery need no restart. A pending or unconfirmed

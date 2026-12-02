@@ -19,10 +19,10 @@ Firmware-only flashing does not update `plugins/default-web-apps/assets/`. Flash
 Build only the environments affected by the change:
 
 - Use `esp32s3` for changes limited to core firmware, weighing, or ADS communication, including an ADS1232 dependency-pin update.
-- Add `esp32s3-grinder` only for grinder-specific code, feature flags, or build configuration.
+- Stock `esp32s3` includes BLE Grind by Weight. Add `esp32s3-no-grinder` only to validate compiling that integration out.
 - Add `esp32s3-custom` only for custom-build composition, patches, generated inputs, or shared feature-selection changes.
 
-Do not add an environment merely because it exists. Changes limited to ADS1232 behavior or its dependency pin do not require the grinder or custom environments; those environments do not alter the weighing or ADS communication path.
+Do not add an environment merely because it exists. Changes limited to ADS1232 behavior or its dependency pin do not require the no-grinder or custom environments; those environments do not alter the weighing or ADS communication path.
 
 ## PlatformIO Details
 
@@ -87,21 +87,18 @@ the energy-menu build and `build\normal-core` for the normal build, setting
 The builder derives tagged versions from the tag rather than the source header. `v3.1.14` produces `3.1.14-custom`; `v3.1.14-preview.3` produces `3.1.14-preview.3-custom`. Custom preview builds have their own signed manifests and combination hashes. The non-custom preview.3 release has no signed rollback manifest; official preview.4 has signed firmware/LittleFS recovery assets.
 
 A complete stable release advances the base version in `include/config.h` before
-freezing its candidate. The `3.1.17` candidate requires `3.1.17-main-custom` for
-main custom builds; `3.1.17-custom` remains gated on the real release tag.
+freezing its candidate. The `3.1.18` candidate requires `3.1.18-main-custom` for
+main custom builds; `3.1.18-custom` remains gated on the real release tag.
 Tagging does not update the header. Keep workflow version injection and regenerate
 affected catalogs after the base-version edit. See the completion requirements in
 `docs/AI_RELEASE_NOTES.md`; do not leave the old main version as the finished
 release state.
 
-The prepared activation catalog defaults to `v3.1.17`, retains `v3.1.16`, `v3.1.15` and `v3.1.14`, and offers `main` for testing. `BROWSER_FIRMWARE_REFS` in `tools/configure_custom_build.py` controls the public catalog independently of backend source support. `selectableFirmwareRefs()` in `docs/custom-build/selection.mjs` excludes previews from the selector and URL selections. Main build requests, including retries, require confirmation. Backend catalogs and the Worker allow-list retain preview compatibility; hiding a source in the browser does not delete saved builds or recovery assets. Main builds still consume the shared build quota.
+The public catalog still defaults to `v3.1.17`, retains `v3.1.16`, `v3.1.15` and `v3.1.14`, and offers `main` for testing. `BROWSER_FIRMWARE_REFS` in `tools/configure_custom_build.py` controls the public catalog independently of backend source support. `selectableFirmwareRefs()` in `docs/custom-build/selection.mjs` excludes previews from the selector and URL selections. Main build requests, including retries, require confirmation. Backend catalogs and the Worker allow-list retain preview compatibility; hiding a source in the browser does not delete saved builds or recovery assets. Main builds still consume the shared build quota.
 
-The `3.1.16` delivery record contains verified tagged and then-current main
-builds; those results do not certify the `3.1.17` candidate. Merge and deploy this
-prepared default only after the real tag, backend support merge, publication and
-hosted-service readiness. Keep historical evidence in
-`docs/release-3.1.16-preparation.md` and track pending rollout gates in
-`docs/release-3.1.17-preparation.md`.
+Keep the `v3.1.17` default until the real `v3.1.18` tag exists, backend support is
+merged, the release is published, and hosted-service readiness is verified.
+Previous release results do not certify the `3.1.18` candidate.
 
 Stable source support requires matching `FIRMWARE_REFS`, plugin manifests, generated catalogs, and Worker `ALLOWED_FIRMWARE_REFS`. Deploy the stable-default configurator only after the real tag exists, the trusted builder can build it, and Worker support is deployed. Before tagging, CI may use a temporary local tag in its disposable checkout and must pass the resolved commit explicitly when compiling. See `docs/custom-build/operations.md` for service deployment and `docs/AI_RELEASE_NOTES.md` for release authorization.
 

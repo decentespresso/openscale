@@ -88,7 +88,9 @@ def main():
     if display_flow is None:
         raise AssertionError("AI_DISPLAY_NOTES.md missing the normal display flow")
     if re.search(r"\bgrinder\b|drawGrinder", display_flow.group("flow"), re.IGNORECASE):
-        raise AssertionError("AI_DISPLAY_NOTES.md presents feature-gated grinder UI as default")
+        raise AssertionError("AI_DISPLAY_NOTES.md presents the optional grinder screen as the normal weighing screen")
+    if "Stock firmware includes the Grind by weight menu, but the integration is off by default." not in display_notes:
+        raise AssertionError("AI_DISPLAY_NOTES.md is missing the stock grinder menu and runtime default")
 
     if "`bleCanNotifyCurrent()`" not in protocol_notes or "test_ble_subscription_contract.py" not in protocol_notes:
         raise AssertionError("AI_PROTOCOL_NOTES.md is missing the BLE subscription contract")

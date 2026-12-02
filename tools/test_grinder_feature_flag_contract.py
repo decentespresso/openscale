@@ -1,5 +1,11 @@
+import os
 import re
 from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+from configure_custom_build import writeHeader
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,9 +78,30 @@ other();
     raise AssertionError("guard contract accepted a sibling occurrence")
 
 
+def verify_feature_defaults():
+    compiler = os.environ.get("CXX") or shutil.which("g++") or shutil.which("clang++")
+    if not compiler:
+        raise SystemExit("A C++ compiler is required (g++, clang++, or CXX).")
+    with tempfile.TemporaryDirectory(prefix="hds-grinder-flags-") as directory:
+        for flags, features, grinder, wifi in (
+            ([], [], 1, 1),
+            (["-DHDS_ENABLE_GRINDER=0"], [], 0, 1),
+            (["-DHDS_CUSTOM_BUILD=1"], [], 0, 0),
+            (["-DHDS_CUSTOM_BUILD=1"], ["grinder"], 1, 0),
+        ):
+            writeHeader({"features": features}, Path(directory))
+            harness = '#include "hds_features.h"\n' + f"""
+static_assert(HDS_FEATURE_GRINDER == {grinder});
+static_assert(HDS_ENABLE_GRINDER == {grinder});
+static_assert(HDS_FEATURE_WIFI == {wifi});
+"""
+            subprocess.run([compiler, "-std=c++17", "-fsyntax-only", "-x", "c++",
+                            "-I", str(ROOT / "include"), "-I", directory, *flags, "-"],
+                           input=harness, text=True, check=True)
+
+
 def main():
     config = source("include/config.h")
-    features = source("include/hds_features.h")
     platformio = source("platformio.ini")
     hds = source("src/hds.ino")
     menu = source("include/menu.h")
@@ -84,19 +111,17 @@ def main():
     wifi_header = source("include/wifi_setup.h")
 
     require_guarded_rejects_sibling()
+    verify_feature_defaults()
 
     require('#include "hds_features.h"', config)
-    require("#define HDS_FEATURE_GRINDER 0", features)
-    require("#define HDS_ENABLE_GRINDER HDS_FEATURE_GRINDER", features)
-    assert "HDS_FEATURE_GRINDER requires HDS_FEATURE_WIFI" not in features
-    normal = platformio.split("[env:esp32s3]", 1)[1].split("[env:esp32s3-grinder]", 1)[0]
-    grinder_environment = platformio.split("[env:esp32s3-grinder]", 1)[1].split("[env:esp32s3-custom]", 1)[0]
+    normal = platformio.split("[env:esp32s3]", 1)[1].split("[env:esp32s3-no-grinder]", 1)[0]
+    no_grinder_environment = platformio.split("[env:esp32s3-no-grinder]", 1)[1].split("[env:", 1)[0]
     custom_environment = platformio.split("[env:esp32s3-custom]", 1)[1].split("[env:native]", 1)[0]
     assert "HDS_ENABLE_GRINDER" not in normal
     assert "HDS_ENABLE_GRINDER" not in custom_environment
-    require("extends = env:esp32s3", grinder_environment)
-    require("${env:esp32s3.build_flags}", grinder_environment)
-    require("-DHDS_ENABLE_GRINDER=1", grinder_environment)
+    require("extends = env:esp32s3", no_grinder_environment)
+    require("${env:esp32s3.build_flags}", no_grinder_environment)
+    require("-DHDS_ENABLE_GRINDER=0", no_grinder_environment)
 
     require_guarded(hds, '#include "grinder_runtime.h"')
     require_guarded(hds, "grinderPrepareForShutdown();")

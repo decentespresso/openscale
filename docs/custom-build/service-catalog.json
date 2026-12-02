@@ -35,7 +35,7 @@
       }
     },
     "main": {
-      "custom_version": "3.1.17-main-custom",
+      "custom_version": "3.1.18-main-custom",
       "partition_schema": {
         "path": "partitions/default_8MB.csv",
         "sha256": "ab2f33c14eb855054613fd3a4ba85457ae281c6f371c25931ccc763bc79cb0e2"
@@ -417,7 +417,7 @@
       },
       "patches": {
         "main": {
-          "sha256": "e8f25f713a7253dcb0e7135e2591ba1cf81974a49fc463b8020a0555990c76ce"
+          "sha256": "5673f2e31d34401929a91ab3469a4eae80b253e307efbccaa2b86744f0afcdce"
         },
         "v3.1.17": {
           "sha256": "48bb16b528ad645481afcd3ed01cafb349e56d6eda38ee55e62c9d903452eb68"

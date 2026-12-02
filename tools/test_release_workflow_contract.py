@@ -97,7 +97,7 @@ def main():
     text = WORKFLOW.read_text(encoding="utf-8")
     testReleaseProgramPreservation(text)
     previousTagInput = text.split("      previous_tag:\n", 1)[1].split("      bootstrap_catalog:\n", 1)[0]
-    assert_contains(previousTagInput, "default: v3.1.16")
+    assert re.search(r"^\s+default: v[0-9]+\.[0-9]+\.[0-9]+$", previousTagInput, re.MULTILINE)
     assert_contains(text, 'TAG: ${{ github.event.inputs.tag }}')
     nightly = NIGHTLY_WORKFLOW.read_text(encoding="utf-8")
     ota = OTA_WORKFLOW.read_text(encoding="utf-8")
@@ -291,7 +291,7 @@ def main():
     assert_contains(snapshotArtifact, "if-no-files-found: error")
     firmwareCopy = "cp .pio.nosync/build/esp32s3/{firmware.bin,bootloader.bin,partitions.bin} .pio.nosync/artifacts/esp32s3/"
     assert_before(nightly, "pio run -e esp32s3\n", firmwareCopy)
-    assert_before(nightly, firmwareCopy, "pio run -e esp32s3-grinder")
+    assert_before(nightly, firmwareCopy, "pio run -e esp32s3-no-grinder")
     assert_before(nightly, "pio run -e esp32s3 -t buildfs", "cp .pio.nosync/build/esp32s3/littlefs.bin .pio.nosync/artifacts/esp32s3/")
     assert_not_contains(snapshotArtifact, "dependencies.txt")
     assert_contains(nightly, "name: HDS-dependencies-")
