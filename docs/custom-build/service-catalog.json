@@ -467,7 +467,7 @@
         },
         {
           "target": "apps/hds-drs/style.css",
-          "sha256": "4c561754ffaacb71f65c55cbad63473f4ee1e58f4270d2b47e204c19601a4f34"
+          "sha256": "6b0d2009b7bb375968bebbd50109b1220bb401e7242e23d2c3a73660e071e872"
         },
         {
           "target": "apps/hds-drs/theme.js",

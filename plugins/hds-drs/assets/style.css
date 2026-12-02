@@ -426,7 +426,7 @@ button:disabled {
   .panel {
     grid-template-columns: minmax(0, 1fr);
     width: min(520px, 100%);
-    gap: 6px;
+    gap: 8px;
     margin: 0 auto;
     padding: 12px;
   }
@@ -440,6 +440,10 @@ button:disabled {
     top: 0;
     z-index: 1;
     padding: 8px 12px;
+  }
+
+  .target-status:empty {
+    position: absolute;
   }
 
   .weight {

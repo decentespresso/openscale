@@ -123,7 +123,7 @@ The firmware does not change the WebSocket rate to record a trace.
 
 On the main firmware base, PlatformIO reports 23,212 additional bytes of
 program flash and 624 additional bytes of static RAM for the DRS build.
-The dashboard uses 49,834 bytes of staged LittleFS assets, including both
+The dashboard uses 49,902 bytes of staged LittleFS assets, including both
 the originals and their gzip copies.
 
 Run `node plugins/hds-drs/test_web.cjs` for dashboard status and control checks
