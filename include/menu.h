@@ -139,6 +139,7 @@ void toggleGrinder();
 void grinderSelectPlugMenu();
 void grinderCancelPlugSelection();
 void grinderTargetMenu();
+void grinderMaxRateMenu();
 void grinderSafetyMenu();
 void grinderZeroRangeMenu();
 #endif
@@ -291,10 +292,12 @@ char menuGrinderZeroLabel[22] = "Zero Range: 1.0g";
 const Menu menuGrinderEnabled = { menuGrinderEnabledLabel, toggleGrinder, NULL, &menuGrinder };
 const Menu menuGrinderSelect = { "Select Plug", grinderSelectPlugMenu, NULL, &menuGrinder };
 const Menu menuGrinderTarget = { menuGrinderTargetLabel, grinderTargetMenu, NULL, &menuGrinder };
+const Menu menuGrinderMaxRate = { "Max Rate", grinderMaxRateMenu, NULL, &menuGrinder };
 const Menu menuGrinderSafety = { menuGrinderSafetyLabel, grinderSafetyMenu, NULL, &menuGrinder };
 const Menu menuGrinderZero = { menuGrinderZeroLabel, grinderZeroRangeMenu, NULL, &menuGrinder };
 const Menu *const grinderMenu[] = { &menuGrinderBack, &menuGrinderEnabled,
                                    &menuGrinderSelect, &menuGrinderTarget,
+                                   &menuGrinderMaxRate,
                                    &menuGrinderSafety, &menuGrinderZero };
 #endif
 
@@ -789,9 +792,9 @@ static inline float grinderClampDraft(float value, float minValue, float maxValu
   return value;
 }
 
-static inline void grinderDrawNumberEditor(const char *title, float value, uint8_t selected) {
+static inline void grinderDrawNumberEditor(const char *title, float value, uint8_t selected, const char *unit) {
   char valueLine[24];
-  snprintf(valueLine, sizeof(valueLine), "%.1fg Save", value);
+  snprintf(valueLine, sizeof(valueLine), "%.1f%s Save", value, unit);
   invalidateEnergyOledFrame();
   u8g2.firstPage();
   do {
@@ -812,7 +815,7 @@ static inline float grinderApplyDraftStep(float draft, float step, float minValu
   return grinderClampDraft(draft + step, minValue, maxValue);
 }
 
-static inline float grinderHandleDraftAdjust(const char *title, float draft, float step, float minValue, float maxValue, uint8_t selected) {
+static inline float grinderHandleDraftAdjust(const char *title, float draft, float step, float minValue, float maxValue, uint8_t selected, const char *unit) {
   const uint32_t startedAt = millis();
   uint32_t lastStepAt = 0;
   bool held = false;
@@ -822,7 +825,7 @@ static inline float grinderHandleDraftAdjust(const char *title, float draft, flo
     const uint32_t now = millis();
     if (now - startedAt >= 650 && now - lastStepAt >= 250) {
       draft = grinderApplyDraftStep(draft, step * 10.0f, minValue, maxValue);
-      grinderDrawNumberEditor(title, draft, selected);
+      grinderDrawNumberEditor(title, draft, selected, unit);
       lastStepAt = now;
       held = true;
     }
@@ -834,14 +837,14 @@ static inline float grinderHandleDraftAdjust(const char *title, float draft, flo
   return draft;
 }
 
-static inline bool grinderEditNumber(const char *title, float *output, float minValue, float maxValue) {
+static inline bool grinderEditNumber(const char *title, float *output, float minValue, float maxValue, const char *unit = "g") {
   float draft = *output;
   uint8_t selected = 0;
   waitForMenuButtonRelease();
   while (true) {
     if (b_ota) return false;
     power_off(-1);
-    grinderDrawNumberEditor(title, draft, selected);
+    grinderDrawNumberEditor(title, draft, selected, unit);
     if (digitalRead(BUTTON_CIRCLE) == LOW) {
       selected = (selected + 1) % 4;
       waitForMenuButtonRelease();
@@ -852,9 +855,9 @@ static inline bool grinderEditNumber(const char *title, float *output, float min
         return false;
       }
       if (selected == 1) {
-        draft = grinderHandleDraftAdjust(title, draft, -0.1f, minValue, maxValue, selected);
+        draft = grinderHandleDraftAdjust(title, draft, -0.1f, minValue, maxValue, selected, unit);
       } else if (selected == 2) {
-        draft = grinderHandleDraftAdjust(title, draft, 0.1f, minValue, maxValue, selected);
+        draft = grinderHandleDraftAdjust(title, draft, 0.1f, minValue, maxValue, selected, unit);
       } else {
         *output = draft;
         waitForMenuButtonRelease();
@@ -883,6 +886,15 @@ void grinderSafetyMenu() {
     grinderResetAdaptiveSafety();
     grinderSaveSettings();
     grinderSetActionMessage("Safety Saved");
+  }
+}
+
+void grinderMaxRateMenu() {
+  float value = grinderSettings.maxRateGps;
+  if (grinderEditNumber("Max Rate", &value, GRINDER_MIN_RATE_GPS, GRINDER_MAX_RATE_GPS, " g/s")) {
+    grinderSettings.maxRateGps = roundf(value * 10.0f) / 10.0f;
+    grinderSaveSettings();
+    grinderSetActionMessage("Max Rate Saved");
   }
 }
 

@@ -4,7 +4,42 @@
 #include "grinder_protocol.h"
 #include "grinder_adaptive_safety.h"
 
+static void testMaxRate() {
+  const float defaultRate = GRINDER_DEFAULT_MAX_RATE_GPS;
+  const float fastRate = 8.0f;
+  assert(defaultRate == 6.0f);
+  assert(grinderNormalizeMaxRateGps(fastRate) == fastRate);
+  assert(grinderNormalizeMaxRateGps(3.0f) == 3.0f);
+  assert(grinderNormalizeMaxRateGps(15.0f) == 15.0f);
+  assert(grinderNormalizeMaxRateGps(2.9f) == defaultRate);
+  assert(grinderNormalizeMaxRateGps(15.1f) == defaultRate);
+  assert(grinderNormalizeMaxRateGps(NAN) == defaultRate);
+
+  bool guardActive = false;
+  uint32_t zeroExitAt = 0;
+  bool setupMassBlocked = false;
+  assert(!grinderCutoffShouldStop(2.0f, 1.0f, 15.0f, 2.0f, fastRate, false, 100, &guardActive, &zeroExitAt, &setupMassBlocked));
+  assert(!grinderCutoffShouldStop(13.0f, 1.0f, 15.0f, 2.0f, fastRate, false, 1599, &guardActive, &zeroExitAt, &setupMassBlocked));
+  assert(grinderCutoffShouldStop(13.0f, 1.0f, 15.0f, 2.0f, fastRate, false, 1600, &guardActive, &zeroExitAt, &setupMassBlocked));
+  assert(!setupMassBlocked);
+  assert(!grinderCutoffShouldStop(13.0f, 1.0f, 15.0f, 2.0f, defaultRate, false, 1600, &guardActive, &zeroExitAt, &setupMassBlocked));
+  assert(setupMassBlocked);
+
+  GrinderAdaptiveShot shot;
+  shot.active = true;
+  shot.finalWeightLocked = true;
+  shot.startWeight = 1.0f;
+  shot.finalWeight = 17.0f;
+  shot.startAt = 100;
+  shot.finalAt = 2100;
+  const auto skipped = grinderAdaptiveSafetyCalculate(2.0f, 15.0f, 10.0f, defaultRate, &shot);
+  assert(!skipped.valid && skipped.skipReason == GRINDER_ADAPTIVE_SKIP_RATE);
+  const auto learned = grinderAdaptiveSafetyCalculate(2.0f, 15.0f, 10.0f, fastRate, &shot);
+  assert(learned.valid && learned.averageRateGps == fastRate && learned.recommendationGrams == 4.0f);
+}
+
 int main() {
+  testMaxRate();
   GrinderTcpResponse response;
   assert(grinderParseResponse("OK A4:C1:38:12:34:56 state=OFF", &response));
   assert(response.kind == GRINDER_TCP_RESPONSE_OK && !response.relayOn);
@@ -25,17 +60,18 @@ int main() {
   bool guardActive = false;
   uint32_t zeroExitAt = 0;
   bool setupMassBlocked = false;
-  assert(!grinderCutoffShouldStop(2.0f, 1.0f, 15.0f, 2.0f, false, 100, &guardActive, &zeroExitAt, &setupMassBlocked));
-  assert(!grinderCutoffShouldStop(8.0f, 1.0f, 15.0f, 2.0f, false, 1100, &guardActive, &zeroExitAt, &setupMassBlocked));
-  assert(grinderCutoffShouldStop(13.0f, 1.0f, 15.0f, 2.0f, false, 2100, &guardActive, &zeroExitAt, &setupMassBlocked));
-  assert(!grinderCutoffShouldStop(0.0f, 1.0f, 15.0f, 2.0f, false, 2200, &guardActive, &zeroExitAt, &setupMassBlocked));
+  const float defaultRate = GRINDER_DEFAULT_MAX_RATE_GPS;
+  assert(!grinderCutoffShouldStop(2.0f, 1.0f, 15.0f, 2.0f, defaultRate, false, 100, &guardActive, &zeroExitAt, &setupMassBlocked));
+  assert(!grinderCutoffShouldStop(8.0f, 1.0f, 15.0f, 2.0f, defaultRate, false, 1100, &guardActive, &zeroExitAt, &setupMassBlocked));
+  assert(grinderCutoffShouldStop(13.0f, 1.0f, 15.0f, 2.0f, defaultRate, false, 2100, &guardActive, &zeroExitAt, &setupMassBlocked));
+  assert(!grinderCutoffShouldStop(0.0f, 1.0f, 15.0f, 2.0f, defaultRate, false, 2200, &guardActive, &zeroExitAt, &setupMassBlocked));
   assert(!guardActive && !setupMassBlocked && zeroExitAt == 0);
-  assert(!grinderCutoffShouldStop(2.0f, 1.0f, 15.0f, 2.0f, false, 3000, &guardActive, &zeroExitAt, &setupMassBlocked));
-  assert(!grinderCutoffShouldStop(13.0f, 1.0f, 15.0f, 2.0f, false, 4500, &guardActive, &zeroExitAt, &setupMassBlocked));
+  assert(!grinderCutoffShouldStop(2.0f, 1.0f, 15.0f, 2.0f, defaultRate, false, 3000, &guardActive, &zeroExitAt, &setupMassBlocked));
+  assert(!grinderCutoffShouldStop(13.0f, 1.0f, 15.0f, 2.0f, defaultRate, false, 4500, &guardActive, &zeroExitAt, &setupMassBlocked));
   assert(setupMassBlocked);
-  assert(!grinderCutoffShouldStop(13.0f, 1.0f, 15.0f, 2.0f, false, 7000, &guardActive, &zeroExitAt, &setupMassBlocked));
-  assert(!grinderCutoffShouldStop(0.0f, 1.0f, 15.0f, 2.0f, false, 7100, &guardActive, &zeroExitAt, &setupMassBlocked));
-  assert(!grinderCutoffShouldStop(13.0f, 1.0f, 15.0f, 2.0f, false, 8000, &guardActive, &zeroExitAt, &setupMassBlocked));
+  assert(!grinderCutoffShouldStop(13.0f, 1.0f, 15.0f, 2.0f, defaultRate, false, 7000, &guardActive, &zeroExitAt, &setupMassBlocked));
+  assert(!grinderCutoffShouldStop(0.0f, 1.0f, 15.0f, 2.0f, defaultRate, false, 7100, &guardActive, &zeroExitAt, &setupMassBlocked));
+  assert(!grinderCutoffShouldStop(13.0f, 1.0f, 15.0f, 2.0f, defaultRate, false, 8000, &guardActive, &zeroExitAt, &setupMassBlocked));
   assert(setupMassBlocked);
   assert(grinderCanArmAfterTare(true, true));
   assert(!grinderCanArmAfterTare(false, true));

@@ -130,7 +130,7 @@ static inline bool grinderTrackGrindConfirmation(float weight, uint32_t now) {
     return false;
   }
   const float averageRate = rise / ((float)duration / 1000.0f);
-  if (averageRate > GRINDER_MAX_GRIND_RATE_GPS) {
+  if (averageRate > grinderSettings.maxRateGps) {
     return false;
   }
   grinderRuntime.grindConfirmed = true;
@@ -165,6 +165,7 @@ static inline void grinderTickGrindingCutoff(float weight) {
                                grinderSettings.zeroMaxGrams,
                                grinderSettings.targetGrams,
                                grinderSettings.safetyMarginGrams,
+                               grinderSettings.maxRateGps,
                                grinderRuntime.tarePending,
                                now,
                                &grinderRuntime.cutoffGuardActive,

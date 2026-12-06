@@ -136,6 +136,10 @@ class OtaPublicKeyHeaderTest(unittest.TestCase):
                 module.shutil, "which", side_effect=lambda value: str(git) if value == "git" else None
             ), mock.patch.dict(module.os.environ, {"OPENSSL": ""}):
                 self.assertEqual(Path(module.openssl_path()).resolve(), executable.resolve())
+                native = git.parent.parent / "mingw64" / "bin" / "openssl.exe"
+                native.parent.mkdir(parents=True)
+                native.touch()
+                self.assertEqual(Path(module.openssl_path()).resolve(), native.resolve())
 
     def test_platformio_clean_skips_public_key_generator(self):
         class CleanEnvironment:

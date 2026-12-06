@@ -36,6 +36,7 @@ struct GrinderSettings {
   char selectedMac[18] = { 0 };
   float targetGrams = 15.0f;
   float safetyMarginGrams = 2.0f;
+  float maxRateGps = GRINDER_DEFAULT_MAX_RATE_GPS;
   float zeroMinGrams = -1.0f;
   float zeroMaxGrams = 1.0f;
   float targetToleranceGrams = 0.5f;
@@ -130,6 +131,7 @@ static inline void grinderNormalizeSettings() {
   }
   grinderSettings.targetGrams = grinderNormalizeTargetGrams(grinderSettings.targetGrams);
   grinderSettings.safetyMarginGrams = grinderNormalizeSafetyGrams(grinderSettings.safetyMarginGrams, grinderSettings.targetGrams);
+  grinderSettings.maxRateGps = grinderNormalizeMaxRateGps(grinderSettings.maxRateGps);
   if (!grinderFiniteInRange(grinderSettings.zeroMinGrams, -20.0f, 0.0f)) {
     grinderSettings.zeroMinGrams = -1.0f;
   }
@@ -161,6 +163,7 @@ static inline void grinderLoadSettings() {
   grinderCopyString(grinderSettings.selectedMac, sizeof(grinderSettings.selectedMac), preferences.getString("mac", ""));
   grinderSettings.targetGrams = preferences.getFloat("target", 15.0f);
   grinderSettings.safetyMarginGrams = preferences.getFloat("safety", 2.0f);
+  grinderSettings.maxRateGps = preferences.getFloat("max_rate", GRINDER_DEFAULT_MAX_RATE_GPS);
   grinderSettings.zeroMinGrams = preferences.getFloat("zmin", -1.0f);
   grinderSettings.zeroMaxGrams = preferences.getFloat("zmax", 1.0f);
   grinderSettings.targetToleranceGrams = preferences.getFloat("tol", 0.5f);
@@ -186,6 +189,7 @@ static inline void grinderSaveSettings() {
   preferences.putString("mac", grinderSettings.selectedMac);
   preferences.putFloat("target", grinderSettings.targetGrams);
   preferences.putFloat("safety", grinderSettings.safetyMarginGrams);
+  preferences.putFloat("max_rate", grinderSettings.maxRateGps);
   preferences.putFloat("zmin", grinderSettings.zeroMinGrams);
   preferences.putFloat("zmax", grinderSettings.zeroMaxGrams);
   preferences.putFloat("tol", grinderSettings.targetToleranceGrams);

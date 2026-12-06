@@ -18,7 +18,9 @@
 #define GRINDER_SAFETY_MAX_GRAMS 10.0f
 #define GRINDER_MIN_CUTOFF_GRAMS 5.0f
 #define GRINDER_CUTOFF_ZERO_EXIT_PROTECTION_MS 1500
-#define GRINDER_MAX_GRIND_RATE_GPS 6.0f
+#define GRINDER_DEFAULT_MAX_RATE_GPS 6.0f
+#define GRINDER_MIN_RATE_GPS 3.0f
+#define GRINDER_MAX_RATE_GPS 15.0f
 #define GRINDER_HEARTBEAT_INTERVAL_MS 500
 #define GRINDER_HEARTBEAT_RESPONSE_TIMEOUT_MS 500
 #define GRINDER_HEARTBEAT_MAX_MISSES 3
@@ -288,10 +290,18 @@ static inline float grinderNormalizeSafetyGrams(float safetyMarginGrams, float t
   return safetyMarginGrams > maxSafety ? maxSafety : safetyMarginGrams;
 }
 
+static inline float grinderNormalizeMaxRateGps(float maxRateGps) {
+  if (!isfinite(maxRateGps) || maxRateGps < GRINDER_MIN_RATE_GPS || maxRateGps > GRINDER_MAX_RATE_GPS) {
+    return GRINDER_DEFAULT_MAX_RATE_GPS;
+  }
+  return maxRateGps;
+}
+
 static inline bool grinderCutoffShouldStop(float weight,
                                            float zeroMaxGrams,
                                            float targetGrams,
                                            float safetyMarginGrams,
+                                           float maxRateGps,
                                            bool tarePending,
                                            uint32_t now,
                                            bool *guardActive,
@@ -322,7 +332,7 @@ static inline bool grinderCutoffShouldStop(float weight,
     return false;
   }
   const float averageRate = (weight - zeroMaxGrams) / ((float)elapsed / 1000.0f);
-  if (averageRate > GRINDER_MAX_GRIND_RATE_GPS) {
+  if (averageRate > maxRateGps) {
     *setupMassBlocked = true;
     return false;
   }

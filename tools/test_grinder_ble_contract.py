@@ -126,7 +126,6 @@ def test_adaptive_safety_source_contracts():
     adaptive = source(ADAPTIVE_HEADER)
     runtime_adaptive = source(RUNTIME_ADAPTIVE_HEADER)
     rearm = source(REARM_HEADER)
-    assert "GRINDER_ADAPTIVE_MAX_AVERAGE_RATE_GPS 6.0f" in adaptive
     assert "GRINDER_ADAPTIVE_FINAL_DELAY_MS 1000" in adaptive
     assert "GRINDER_ADAPTIVE_FINAL_STABLE_MS 1500" in adaptive
     assert "GRINDER_ADAPTIVE_FINAL_STABLE_TOLERANCE_GRAMS 0.15f" in adaptive
@@ -145,6 +144,7 @@ def test_adaptive_safety_source_contracts():
     assert "grinderInvalidateAdaptiveShot(GRINDER_ADAPTIVE_SKIP_REMOVED)" in rearm
     assert "grinderLearnAdaptiveSafetyIfReady();" in rearm
     assert "grinderLearnAdaptiveSafety();" in rearm
+    assert "grinderSettings.maxRateGps" in runtime_adaptive
     assert "grinderMarkSettingsDirty();" in runtime_adaptive
     assert "grinderSaveSettings();" not in runtime_adaptive
 
@@ -184,10 +184,11 @@ def test_low_latency_cutoff_source_contracts():
     assert "grinderResetCutoffGuard()" in blocked
     assert 'grinderSetStatus("ready")' in blocked
     assert "grinderSendOff()" not in blocked
-    assert "averageRate > GRINDER_MAX_GRIND_RATE_GPS" in low_latency
+    assert "averageRate > grinderSettings.maxRateGps" in low_latency[:cutoff_start]
     assert "grinderRuntime.grindConfirmed = true" in low_latency
     assert "grinderWeightInPositiveDoseRange(weight)" in low_latency
     assert "grinderCutoffShouldStop" in low_latency
+    assert "grinderSettings.maxRateGps" in cutoff
     assert "grinderRuntime.userTareComplete" not in low_latency[cutoff_start:fresh_start]
     assert 'grinderSetStatus("ready");' in runtime
     assert low_latency.index('grinderSetStatus("grinding");') > low_latency.index("grinderRuntime.grindConfirmed = true")
@@ -299,7 +300,8 @@ def test_firmware_contracts():
     assert_contains(RUNTIME_HEADER, "grinderRuntime.tareRearmRequested = response.relayOn")
     assert_not_contains(RUNTIME_HEADER, "grind timeout")
     assert_contains(RUNTIME_HEADER, "bool setupMassBlocked = false")
-    assert_contains(PROTOCOL_HEADER, "GRINDER_MAX_GRIND_RATE_GPS 6.0f")
+    assert_contains(RUNTIME_HEADER, 'preferences.getFloat("max_rate", GRINDER_DEFAULT_MAX_RATE_GPS)')
+    assert_contains(RUNTIME_HEADER, 'preferences.putFloat("max_rate", grinderSettings.maxRateGps)')
     assert_contains(PROTOCOL_HEADER, "GRINDER_MIN_CUTOFF_GRAMS 5.0f")
     assert_contains(RUNTIME_HEADER, 'preferences.getFloat("safety", 2.0f)')
     assert_contains(RUNTIME_HEADER, "previousWifiOnBoot")
