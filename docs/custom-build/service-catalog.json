@@ -439,23 +439,23 @@
       },
       "patches": {
         "main": {
-          "sha256": "f6f78fecfe5a6334248488b95f3d6461bfe703adf36e5afc6a68d62dbee7d7bf"
+          "sha256": "3b84f45b40c0b4e950144b94511ed8f58eb618a6db2653409d3850909246705d"
         },
         "v3.1.17": {
           "sha256": "794ce66381a76d0dc34026ba6230c4ad0b8b5ee772b601e238896f36c4d4a473"
         },
         "v3.1.18": {
-          "sha256": "f6f78fecfe5a6334248488b95f3d6461bfe703adf36e5afc6a68d62dbee7d7bf"
+          "sha256": "3b84f45b40c0b4e950144b94511ed8f58eb618a6db2653409d3850909246705d"
         }
       },
       "assets": [
         {
           "target": "apps/hds-drs/app.js",
-          "sha256": "d77a0cc30762e3c8f9ccac45c3c434c8db7d7abbf0576b1fbf4f519ab1228d7e"
+          "sha256": "322ae4d2e8cb461aec3aeaa280dbe31ba62d2c8954b3841a54c90b481ad4d804"
         },
         {
           "target": "apps/hds-drs/brew-tools.css",
-          "sha256": "9d95e07aa25675342d87c8f037f2d2b19837a7dd253292d33525b14b1e2891f8"
+          "sha256": "75f437dc1c369b56f547305a5023b91daf0b095ec241c9e579ffc9007aba8d89"
         },
         {
           "target": "apps/hds-drs/brew-tools.js",
@@ -471,11 +471,11 @@
         },
         {
           "target": "apps/hds-drs/device-transfer.js",
-          "sha256": "b2204ba14d5b66784a7df06f2c1f5ef32f9b7837006064584a0adfd619fe4f8d"
+          "sha256": "2f4f903afad67af9613966c4cbab288329a4b88532037dff4a61cddf92ea3b72"
         },
         {
           "target": "apps/hds-drs/drs-targets.js",
-          "sha256": "bbacb14dcac0d9449ab05a754c872924783cb435a1b2d2f4d38f3181b2cdf4e2"
+          "sha256": "1c1d773dd1344bcf584b9864c8c75803afea3e5a80052fcb677d6ba0b5c72dd1"
         },
         {
           "target": "apps/hds-drs/flow-practice.js",
@@ -495,7 +495,7 @@
         },
         {
           "target": "apps/hds-drs/index.html",
-          "sha256": "91f6c1b5c0b7543d486cb37d1161d5b26ece1a616b410438887d44a1db1f7a6f"
+          "sha256": "7f97e24b06724de21c9e318f7a09c7da446dd4feb19c8b22b350873cf11b710e"
         },
         {
           "target": "apps/hds-drs/recipe-guide.js",

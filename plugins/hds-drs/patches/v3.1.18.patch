@@ -43,10 +43,10 @@ index 91a43cd..a5b2bc5 100644
      t_tareByButton = millis();
 diff --git a/include/hds_drs.h b/include/hds_drs.h
 new file mode 100644
-index 0000000..74ba83a
+index 0000000..55da350
 --- /dev/null
 +++ b/include/hds_drs.h
-@@ -0,0 +1,780 @@
+@@ -0,0 +1,787 @@
 +#ifndef HDS_DRS_H
 +#define HDS_DRS_H
 +
@@ -123,15 +123,21 @@ index 0000000..74ba83a
 +  return drsBrewMode ? drsEspressoDose : drsPourDose;
 +}
 +
-+inline bool hdsDrsAdjustModeDose(int mode, float delta) {
++inline bool hdsDrsSetModeDose(int mode, float updated) {
++  if ((mode != 0 && mode != 1) || !hdsDrsDoseValid(updated)) return false;
 +  float &dose = mode ? drsEspressoDose : drsPourDose;
-+  const float updated = fminf(100.0f, fmaxf(1.0f, dose + delta));
 +  if (updated != dose && !hdsDrsStoreDose(mode, updated)) return false;
 +  dose = updated;
-+  if (b_extraction && drsUseDefaultDose && drsBrewMode == mode) {
++  if (b_extraction && !drsBrewResult.valid && drsUseDefaultDose &&
++      drsBrewMode == mode && (mode || !drsGuideActiveRecipe)) {
 +    f_weight_dose = updated;
 +  }
 +  return true;
++}
++
++inline bool hdsDrsAdjustModeDose(int mode, float delta) {
++  const float dose = mode ? drsEspressoDose : drsPourDose;
++  return hdsDrsSetModeDose(mode, fminf(100.0f, fmaxf(1.0f, dose + delta)));
 +}
 +
 +inline bool hdsDrsAdjustTargetRatio(int delta) {
@@ -389,6 +395,7 @@ index 0000000..74ba83a
 +  drsGuideReset(drsGuideRun);
 +  stopWatch.reset();
 +  hdsDrsResetExtractionStamps();
++  if (drsBrewResult.valid && drsUseDefaultDose && !hdsDrsSelectedRecipe()) f_weight_dose = hdsDrsDefaultDose();
 +  drsBrewCapture = {};
 +  drsBrewResult = {};
 +  drsShotTiming = {};
@@ -1161,10 +1168,10 @@ index 0000000..bf4a0d8
 +#endif
 diff --git a/include/hds_drs_guide_http.h b/include/hds_drs_guide_http.h
 new file mode 100644
-index 0000000..6147afe
+index 0000000..9bb4a9a
 --- /dev/null
 +++ b/include/hds_drs_guide_http.h
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,235 @@
 +#ifndef HDS_DRS_GUIDE_HTTP_H
 +#define HDS_DRS_GUIDE_HTTP_H
 +
@@ -1270,6 +1277,17 @@ index 0000000..6147afe
 +    payload.mode = DrsGuideMode::Custom;
 +    return object.size() == 2;
 +  }
++  if (mode == JsonString("default_dose")) {
++    const auto method = object["method"].as<JsonString>();
++    const bool espresso = method == JsonString("espresso");
++    int32_t dose;
++    if (object.size() != 4 || !(espresso || method == JsonString("pour")) ||
++        !hdsDrsGuideJsonInt(object["dose_dg"], 10, 1000, dose) || dose % 5) return false;
++    payload.mode = DrsGuideMode::DefaultDose;
++    payload.doseMethod = espresso;
++    payload.doseDg = static_cast<uint16_t>(dose);
++    return true;
++  }
 +  payload.mode = DrsGuideMode::Free;
 +  return mode == JsonString("free") && object.size() == 2;
 +}
@@ -1357,6 +1375,12 @@ index 0000000..6147afe
 +    response["custom_recipe"] = status.customName[0] ? status.customName : nullptr;
 +    response["state"] = hdsDrsGuideTransferPhaseName(status.phase);
 +    response["id"] = status.id;
++    JsonObject defaultDoses = response["default_doses_dg"].to<JsonObject>();
++    defaultDoses["pour"] = status.pourDoseDg;
++    defaultDoses["espresso"] = status.espressoDoseDg;
++    JsonObject doseUpdate = response["dose_update"].to<JsonObject>();
++    doseUpdate["id"] = status.doseUpdateId;
++    doseUpdate["state"] = hdsDrsGuideTransferPhaseName(status.doseUpdatePhase);
 +    if (status.planCount) {
 +      JsonObject recipePlan = response["recipe_plan"].to<JsonObject>();
 +      recipePlan["name"] = status.name;
@@ -1385,10 +1409,10 @@ index 0000000..6147afe
 +#endif
 diff --git a/include/hds_drs_guide_transfer.h b/include/hds_drs_guide_transfer.h
 new file mode 100644
-index 0000000..65957e0
+index 0000000..0695262
 --- /dev/null
 +++ b/include/hds_drs_guide_transfer.h
-@@ -0,0 +1,259 @@
+@@ -0,0 +1,287 @@
 +#ifndef HDS_DRS_GUIDE_TRANSFER_H
 +#define HDS_DRS_GUIDE_TRANSFER_H
 +
@@ -1462,6 +1486,17 @@ index 0000000..65957e0
 +  for (uint8_t i = 0; i < drsGuideNameSize; ++i) target[i] = source[i];
 +}
 +
++inline void hdsDrsGuidePublishDosesLocked() {
++  drsGuideTransferShared.pourDoseDg = static_cast<uint16_t>(drsPourDose * 10 + 0.5f);
++  drsGuideTransferShared.espressoDoseDg = static_cast<uint16_t>(drsEspressoDose * 10 + 0.5f);
++}
++
++inline void hdsDrsGuideRefreshDoses() {
++  portENTER_CRITICAL(&drsGuideTransferMux);
++  hdsDrsGuidePublishDosesLocked();
++  portEXIT_CRITICAL(&drsGuideTransferMux);
++}
++
 +inline void hdsDrsGuidePublishBrew() {
 +  const bool ghost = drsGuideBrewChoice == drsGuideGhostChoice;
 +  const auto *recipe = drsGuideActiveRecipe;
@@ -1485,7 +1520,8 @@ index 0000000..65957e0
 +inline bool hdsDrsGuideSelectBrew(uint8_t choice) {
 +  if (!hdsDrsGuideCanChoose() || (choice && !hdsDrsGuideRecipeForChoice(choice))) return false;
 +  portENTER_CRITICAL(&drsGuideTransferMux);
-+  const bool canChoose = drsGuideTransferShared.phase != DrsGuideTransferPhase::Pending;
++  const bool canChoose = drsGuideTransferShared.phase != DrsGuideTransferPhase::Pending &&
++    drsGuideTransferShared.doseUpdatePhase != DrsGuideTransferPhase::Pending;
 +  if (canChoose) drsGuideTransferShared.ready = false;
 +  portEXIT_CRITICAL(&drsGuideTransferMux);
 +  if (!canChoose) return false;
@@ -1531,6 +1567,9 @@ index 0000000..65957e0
 +  drsGuideTransferShared.id = 0;
 +  drsGuideTransferShared.phase = DrsGuideTransferPhase::Idle;
 +  drsGuideTransferShared.ready = false;
++  drsGuideTransferShared.doseUpdateId = 0;
++  drsGuideTransferShared.doseUpdatePhase = DrsGuideTransferPhase::Idle;
++  hdsDrsGuidePublishDosesLocked();
 +  hdsDrsGuidePublishBrew();
 +  portEXIT_CRITICAL(&drsGuideTransferMux);
 +}
@@ -1543,6 +1582,10 @@ index 0000000..65957e0
 +  status.ready = drsGuideTransferShared.ready;
 +  status.bootId = drsGuideTransferShared.bootId;
 +  status.id = drsGuideTransferShared.id;
++  status.doseUpdateId = drsGuideTransferShared.doseUpdateId;
++  status.doseUpdatePhase = drsGuideTransferShared.doseUpdatePhase;
++  status.pourDoseDg = drsGuideTransferShared.pourDoseDg;
++  status.espressoDoseDg = drsGuideTransferShared.espressoDoseDg;
 +  hdsDrsGuideCopyName(status.name, drsGuideTransferShared.name);
 +  hdsDrsGuideCopyName(status.customName, drsGuideTransferShared.customName);
 +  if (includeRecipePlan) {
@@ -1562,12 +1605,14 @@ index 0000000..65957e0
 +  portENTER_CRITICAL(&drsGuideTransferMux);
 +  const bool accepted = payload && drsGuideTransferShared.ready && !drsGuidePendingPayload;
 +  if (accepted) {
++    const bool dose = payload->mode == DrsGuideMode::DefaultDose;
++    auto &activeId = dose ? drsGuideTransferShared.doseUpdateId : drsGuideTransferShared.id;
++    auto &phase = dose ? drsGuideTransferShared.doseUpdatePhase : drsGuideTransferShared.phase;
 +    id = randomId ? randomId : 1;
-+    if (id == drsGuideTransferShared.id) ++id;
-+    if (!id) id = 1;
++    if (id == activeId) id = id == UINT32_MAX ? 1 : id + 1;
 +    drsGuidePendingPayload = payload;
-+    drsGuideTransferShared.id = id;
-+    drsGuideTransferShared.phase = DrsGuideTransferPhase::Pending;
++    activeId = id;
++    phase = DrsGuideTransferPhase::Pending;
 +    drsGuideTransferShared.ready = false;
 +  }
 +  portEXIT_CRITICAL(&drsGuideTransferMux);
@@ -1617,6 +1662,9 @@ index 0000000..65957e0
 +    case DrsGuideMode::Free:
 +      hdsDrsGuideChoose(0);
 +      return true;
++    case DrsGuideMode::DefaultDose:
++      return payload.doseMethod == drsBrewMode && (drsBrewMode || !drsGuideBrewChoice) &&
++        hdsDrsSetModeDose(payload.doseMethod, payload.doseDg / 10.0f);
 +  }
 +  return false;
 +}
@@ -1630,17 +1678,21 @@ index 0000000..65957e0
 +  portEXIT_CRITICAL(&drsGuideTransferMux);
 +  if (!payload) return;
 +
++  const bool dose = payload->mode == DrsGuideMode::DefaultDose;
 +  bool applied = false;
 +  if (available && wifiReserveExternalOperation()) {
 +    applied = hdsDrsGuideApplyTransfer(*payload);
-+    if (applied && b_extraction) hdsDrsExitExtraction();
++    if (applied && dose) hdsDrsRefreshSnapshots();
++    if (applied && !dose && b_extraction) hdsDrsExitExtraction();
 +    wifiReleaseExternalOperation();
 +  }
 +
 +  const bool ready = hdsDrsGuideCanTransfer();
 +  portENTER_CRITICAL(&drsGuideTransferMux);
-+  if (applied) hdsDrsGuidePublishBrew();
-+  drsGuideTransferShared.phase = applied ? DrsGuideTransferPhase::Applied : DrsGuideTransferPhase::Rejected;
++  if (applied && dose) hdsDrsGuidePublishDosesLocked();
++  if (applied && !dose) hdsDrsGuidePublishBrew();
++  auto &phase = dose ? drsGuideTransferShared.doseUpdatePhase : drsGuideTransferShared.phase;
++  phase = applied ? DrsGuideTransferPhase::Applied : DrsGuideTransferPhase::Rejected;
 +  drsGuideTransferShared.ready = ready;
 +  portEXIT_CRITICAL(&drsGuideTransferMux);
 +  delete payload;
@@ -1650,10 +1702,10 @@ index 0000000..65957e0
 +#endif
 diff --git a/include/hds_drs_guide_transfer_types.h b/include/hds_drs_guide_transfer_types.h
 new file mode 100644
-index 0000000..856b37c
+index 0000000..5accd83
 --- /dev/null
 +++ b/include/hds_drs_guide_transfer_types.h
-@@ -0,0 +1,38 @@
+@@ -0,0 +1,44 @@
 +#ifndef HDS_DRS_GUIDE_TRANSFER_TYPES_H
 +#define HDS_DRS_GUIDE_TRANSFER_TYPES_H
 +
@@ -1663,7 +1715,7 @@ index 0000000..856b37c
 +constexpr uint8_t drsGuideCustomChoice = drsGuidePresetCount + 1;
 +constexpr uint8_t drsGuideGhostChoice = drsGuideCustomChoice + 1;
 +
-+enum class DrsGuideMode : uint8_t { Free, Recipe, Ghost, Custom };
++enum class DrsGuideMode : uint8_t { Free, Recipe, Ghost, Custom, DefaultDose };
 +enum class DrsGuideTransferPhase : uint8_t { Idle, Pending, Applied, Rejected };
 +
 +struct DrsGuidePlanStep {
@@ -1678,6 +1730,10 @@ index 0000000..856b37c
 +  bool ready;
 +  uint32_t bootId;
 +  uint32_t id;
++  uint32_t doseUpdateId;
++  DrsGuideTransferPhase doseUpdatePhase;
++  uint16_t pourDoseDg;
++  uint16_t espressoDoseDg;
 +  char name[drsGuideNameSize];
 +  char customName[drsGuideNameSize];
 +  uint16_t planDoseDg;
@@ -1689,6 +1745,8 @@ index 0000000..856b37c
 +  DrsGuideMode mode;
 +  DrsGuideRecipe recipe;
 +  DrsGuideGhost ghost;
++  uint8_t doseMethod;
++  uint16_t doseDg;
 +};
 +
 +#endif
@@ -1845,7 +1903,7 @@ index 4a40df7..5e36cd3 100644
  
  inline bool integrationRestartSafe(bool shutdownUnconfirmed, bool relayOn,
 diff --git a/include/menu.h b/include/menu.h
-index ccde835..70125a3 100644
+index ccde835..b52b9bc 100644
 --- a/include/menu.h
 +++ b/include/menu.h
 @@ -5,6 +5,10 @@
@@ -1956,7 +2014,7 @@ index ccde835..70125a3 100644
  #endif
    refreshMenuRows();
    showStoredAction("Integration", next != IntegrationMode::None, true);
-@@ -1697,7 +1761,133 @@ void calibrateVoltage() {
+@@ -1697,7 +1761,135 @@ void calibrateVoltage() {
    Serial.println(f_batteryCalibrationFactor);
  }
  
@@ -1994,6 +2052,8 @@ index ccde835..70125a3 100644
 +    showStoredAction("Dose", false, false);
 +    return;
 +  }
++  hdsDrsGuideRefreshDoses();
++  hdsDrsRefreshSnapshots();
 +  actionMessage = mode ? "Esp dose" : "Pour dose";
 +  actionMessage2 = String(mode ? drsEspressoDose : drsPourDose, 1) + "g";
 +  t_actionMessageDelay = 1000;
@@ -2090,7 +2150,7 @@ index ccde835..70125a3 100644
    updateToggleLabel(menuAppTextLabel, appTextIsEnabled());
    updateToggleLabel(menuHeartbeatLabel, b_requireHeartBeat);
    updateToggleLabel(menuBleButtonsLabel, b_btnFuncWhileConnected);
-@@ -1813,6 +2003,11 @@ void selectMenu() {
+@@ -1813,6 +2005,11 @@ void selectMenu() {
      } else if (currentSelection == &menuConnections) {
        currentMenu = connectionsMenu;
        currentMenuSize = connectionsMenuSize();
@@ -3503,10 +3563,10 @@ index 305e028..b4098d7 100644
      u8g2.setFont(FONT_S);
 diff --git a/tools/test_hds_drs_extraction.py b/tools/test_hds_drs_extraction.py
 new file mode 100644
-index 0000000..ef0a7b9
+index 0000000..6d7d894
 --- /dev/null
 +++ b/tools/test_hds_drs_extraction.py
-@@ -0,0 +1,683 @@
+@@ -0,0 +1,712 @@
 +import os
 +import re
 +import shutil
@@ -3517,7 +3577,7 @@ index 0000000..ef0a7b9
 +ROOT = Path(__file__).resolve().parents[1]
 +FUNCTIONS = (
 +    "ResetPourDetection", "ResetExtractionStamps", "ContainerApplies", "PureWeight",
-+    "BrewRatio", "DefaultDose", "TargetState", "SelectedRecipe", "RecipeStartPending", "RecipeArming",
++    "BrewRatio", "DefaultDose", "SetModeDose", "TargetState", "SelectedRecipe", "RecipeStartPending", "RecipeArming",
 +    "BrewStartBusy", "BrewStartStatus",
 +    "RecipeTareReady", "GuideStatus",
 +    "CopyGuideSnapshot", "ShotPhase", "RefreshSnapshots", "ReadSnapshot",
@@ -3611,6 +3671,7 @@ index 0000000..ef0a7b9
 +bool tareScaleWhenAdcReady(const char*) { ++tareRequests; return tareAccepted; }
 +void consumeScaleTareStatus() { ++staleTareDiscards; }
 +bool hdsDrsStoreMode(int) { ++modeWrites; return false; }
++bool hdsDrsStoreDose(int, float) { return true; }
 +bool b_wifiEnabled = true;
 +bool websocketHasClients() { return true; }
 +bool wsBroadcastHeapAvailable = true;
@@ -4128,6 +4189,34 @@ index 0000000..ef0a7b9
 +  testAdcStartFailure(0, false);
 +  testAdcStartFailure(1, false);
 +  testAdcStartFailure(1, false, false);
++
++  for (const bool modernStart : {false, true}) {
++    hdsDrsExitExtraction();
++    assert(hdsDrsSetMode(0, false));
++    drsPourDose = 16.0f;
++    f_displayedValue = 0.0f;
++    hdsDrsEnterExtraction(false);
++    hdsDrsTimerStart();
++    drsBrewCapture.hasDrink = true;
++    drsBrewCapture.lastWeight = drsExtractionWeight = 32.0f;
++    hdsDrsTimerStop();
++    assert(hdsDrsSetModeDose(0, 20.0f) && drsPourDose == 20.0f);
++    const auto held = snapshot();
++    assert(held.shotPhase == DrsShotPhase::Finished && held.result.valid && held.result.ratio == 2.0f);
++    assert(held.dose == 16.0f && held.shotDose == 16.0f && held.ratio == 2.0f);
++
++    if (modernStart) {
++      hdsDrsRequestBrewStart();
++      assert(!drsBrewResult.valid && f_weight_dose == 20.0f);
++      tareAccepted = true;
++      hdsDrsServiceRecipeStart();
++      hdsDrsOnTareComplete(false);
++      hdsDrsStartClock(clockMs);
++    } else {
++      hdsDrsTimerStart();
++    }
++    assert(stopWatch.isRunning() && drsBrewCapture.dose == 20.0f);
++  }
 +}
 +"""
 +
@@ -4591,10 +4680,10 @@ index 0000000..e412618
 +#endif
 diff --git a/tools/test_hds_drs_guide_transfer.py b/tools/test_hds_drs_guide_transfer.py
 new file mode 100644
-index 0000000..5c6b17a
+index 0000000..2a7135e
 --- /dev/null
 +++ b/tools/test_hds_drs_guide_transfer.py
-@@ -0,0 +1,486 @@
+@@ -0,0 +1,594 @@
 +from pathlib import Path
 +import os
 +import shutil
@@ -4638,6 +4727,11 @@ index 0000000..5c6b17a
 +bool charging = false, b_bootFreshTarePending = false, drsEspressoAwaitingDrop = false, drsEspressoPrimeTarePending = false;
 +bool b_pullOtaRunning = false;
 +unsigned exits = 0;
++int drsBrewMode = 0;
++float drsPourDose = 16, drsEspressoDose = 18, f_weight_dose = 0;
++bool drsUseDefaultDose = true;
++struct { bool valid; } drsBrewResult{};
++unsigned doseWrites = 0, snapshotRefreshes = 0;
 +struct StopWatch {
 +  bool running = false;
 +  bool isRunning() const { return running; }
@@ -4651,6 +4745,7 @@ index 0000000..5c6b17a
 +bool hdsDrsBrewStartBusy() { return hdsDrsRecipeArming() || drsEspressoAwaitingDrop; }
 +bool chargingUiActive() { return charging; }
 +bool hasRemoteTareRequest() { return remoteTare; }
++void hdsDrsRefreshSnapshots() { ++snapshotRefreshes; }
 +void hdsDrsExitExtraction() {
 +  assert(b_extraction && wifiReserved && !drsGuideTransferMux);
 +  b_extraction = false;
@@ -4725,6 +4820,14 @@ index 0000000..5c6b17a
 +  }
 +};
 +
++bool hdsDrsStoreDose(int, float) {
++  assert(wifiReserved && !drsGuideTransferMux);
++  ++doseWrites;
++  return !failWrite;
++}
++
++DOSE_SETTER
++
 +#include "hds_drs_guide_transfer.h"
 +
 +enum { HTTP_GET, HTTP_POST };
@@ -4767,11 +4870,19 @@ index 0000000..5c6b17a
 +}
 +
 +const DrsGuideRecipe firstRecipe{"First", 160, 1, DrsGuideTiming::Weight, {{2400, 0, 0, ""}}};
-+struct JsonVariant { DrsGuideMode mode; bool valid; const DrsGuideRecipe &recipe = firstRecipe; };
++struct JsonVariant {
++  DrsGuideMode mode;
++  bool valid;
++  const DrsGuideRecipe &recipe = firstRecipe;
++  uint8_t doseMethod = 0;
++  uint16_t doseDg = 0;
++};
 +bool hdsDrsGuideParseTransfer(JsonVariant input, DrsGuideTransferPayload &payload) {
 +  payload.mode = input.mode;
 +  payload.recipe = input.recipe;
 +  payload.ghost = {"Reference", 0, 2, {0, 80}};
++  payload.doseMethod = input.doseMethod;
++  payload.doseDg = input.doseDg;
 +  return input.valid;
 +}
 +
@@ -4786,6 +4897,82 @@ index 0000000..5c6b17a
 +  assert(request.response.status == 202 && request.response.noStore);
 +  assert(request.response.body == "{\"id\":" + std::to_string(status.id) + "}");
 +  return status.id;
++}
++
++uint32_t postDose(AsyncWebServerRequest &request, uint8_t method, uint16_t doseDg) {
++  assert(hdsDrsGuideHttpAllowed(&request));
++  JsonVariant input{DrsGuideMode::DefaultDose, true, firstRecipe, method, doseDg};
++  hdsDrsGuideReplyTransfer(&request, input);
++  const auto status = hdsDrsGuideTransferStatus();
++  assert(status.doseUpdatePhase == DrsGuideTransferPhase::Pending && status.doseUpdateId && !status.ready);
++  assert(request.response.status == 202 && request.response.noStore);
++  assert(request.response.body == "{\"id\":" + std::to_string(status.doseUpdateId) + "}");
++  return status.doseUpdateId;
++}
++
++void checkDoseUpdates(AsyncWebServerRequest &request) {
++  hdsDrsGuideServiceTransfer();
++  const auto guideId = post(request, DrsGuideMode::Recipe, drsGuidePresets[0]);
++  hdsDrsGuideServiceTransfer();
++  const auto before = hdsDrsGuideTransferStatus(true);
++  assert(before.doseUpdatePhase == DrsGuideTransferPhase::Idle && before.doseUpdateId == 0);
++  assert(before.pourDoseDg == 160 && before.espressoDoseDg == 180);
++
++  auto id = postDose(request, 0, 215);
++  assert(!hdsDrsGuideHttpAllowed(&request) && request.response.status == 409);
++  assert(!hdsDrsGuideSelectBrew(0));
++  hdsDrsGuideServiceTransfer();
++  auto status = hdsDrsGuideTransferStatus(true);
++  assert(status.doseUpdatePhase == DrsGuideTransferPhase::Rejected && status.doseUpdateId == id && !doseWrites);
++
++  drsBrewMode = 1;
++  b_extraction = true;
++  const auto beforeExits = exits;
++  f_weight_dose = drsEspressoDose;
++  id = postDose(request, 1, 195);
++  assert(hdsDrsGuideTransferStatus().espressoDoseDg == 180);
++  hdsDrsGuideServiceTransfer();
++  status = hdsDrsGuideTransferStatus(true);
++  assert(status.doseUpdatePhase == DrsGuideTransferPhase::Applied && status.doseUpdateId == id && status.ready);
++  assert(status.id == guideId && status.phase == before.phase && status.mode == before.mode);
++  assert(status.planDoseDg == before.planDoseDg && status.planCount == before.planCount && strcmp(status.name, before.name) == 0);
++  assert(status.pourDoseDg == 160 && status.espressoDoseDg == 195 && f_weight_dose == 19.5f);
++  assert(doseWrites == 1 && snapshotRefreshes == 1 && b_extraction && exits == beforeExits);
++
++  id = postDose(request, 1, 200);
++  drsRecipeStart = DrsRecipeStart::AwaitingWater;
++  hdsDrsGuideServiceTransfer();
++  status = hdsDrsGuideTransferStatus();
++  assert(status.doseUpdatePhase == DrsGuideTransferPhase::Rejected && status.doseUpdateId == id && !status.ready);
++  assert(doseWrites == 1 && f_weight_dose == 19.5f);
++  drsRecipeStart = DrsRecipeStart::Idle;
++  hdsDrsGuideServiceTransfer();
++
++  id = postDose(request, 1, 205);
++  drsBrewMode = 0;
++  hdsDrsGuideServiceTransfer();
++  assert(hdsDrsGuideTransferStatus().doseUpdatePhase == DrsGuideTransferPhase::Rejected && doseWrites == 1);
++  drsBrewMode = 1;
++  failWrite = true;
++  id = postDose(request, 1, 200);
++  hdsDrsGuideServiceTransfer();
++  status = hdsDrsGuideTransferStatus();
++  assert(status.doseUpdatePhase == DrsGuideTransferPhase::Rejected && status.doseUpdateId == id);
++  assert(status.espressoDoseDg == 195 && f_weight_dose == 19.5f && doseWrites == 2 && snapshotRefreshes == 1);
++  failWrite = false;
++
++  drsBrewMode = 0;
++  b_extraction = false;
++  assert(hdsDrsGuideSelectBrew(0));
++  id = postDose(request, 0, 185);
++  hdsDrsGuideServiceTransfer();
++  status = hdsDrsGuideTransferStatus();
++  assert(status.doseUpdatePhase == DrsGuideTransferPhase::Applied && status.doseUpdateId == id);
++  assert(status.pourDoseDg == 185 && status.espressoDoseDg == 195 && doseWrites == 3);
++
++  drsPourDose = 18.7f;
++  hdsDrsGuideRefreshDoses();
++  assert(hdsDrsGuideTransferStatus().pourDoseDg == 187);
 +}
 +
 +void checkPresetSchedules() {
@@ -5026,6 +5213,7 @@ index 0000000..5c6b17a
 +  assert(hdsDrsGuideSelectBrew(drsGuideCustomChoice) && drsGuideActiveRecipe->steps[0].paceSeconds == 8 && writes == 4);
 +  assert(strcmp(drsGuideActiveRecipe->steps[0].cue, "Steady bloom") == 0);
 +  b_wifiEnabled = true;
++  checkDoseUpdates(request);
 +
 +  activeIntegration = IntegrationMode::None;
 +  hdsDrsGuideServiceTransfer();
@@ -5056,6 +5244,8 @@ index 0000000..5c6b17a
 +    assert 'hdsDrsGuideTransferStatus(true)' in registration
 +    assert 'response["recipe_plan"] = nullptr;' in registration
 +    assert 'step["pace_s"] = source.paceSeconds;' in registration
++    assert 'response["default_doses_dg"].to<JsonObject>()' in registration
++    assert 'response["dose_update"].to<JsonObject>()' in registration
 +    assert "url == drsGuideConfigPath && !hdsDrsGuideHttpAllowed(request)" in middleware
 +    websocket = (ROOT / "include/websocket.h").read_text(encoding="utf-8")
 +    handler = websocket.split('websocketEqualsIgnoreCase(action, "brew start")', 1)[1].split('} else if', 1)[0]
@@ -5065,7 +5255,14 @@ index 0000000..5c6b17a
 +                      "inline void remoteRestoreDeferredPendingLocked(uint32_t deferredMask,\n                                               unsigned long resetAt)",
 +                      "inline bool wsQueueDrsBrewStart()"):
 +        pending += signature + " {" + body(websocket, signature) + "}\n"
-+    source = HARNESS.replace("PARAMETER_GLOBALS", globals_).replace("HTTP_HANDLERS", routes[start:end]).replace("WS_CONTROL", pending)
++    drs = (ROOT / "include/hds_drs.h").read_text(encoding="utf-8")
++    storage = (ROOT / "include/hds_drs_storage.h").read_text(encoding="utf-8")
++    dose_setter = ""
++    for file, signature in ((storage, "inline bool hdsDrsDoseValid(float dose)"),
++                            (drs, "inline bool hdsDrsSetModeDose(int mode, float updated)")):
++        dose_setter += signature + " {" + body(file, signature) + "}\n"
++    source = HARNESS.replace("PARAMETER_GLOBALS", globals_).replace("HTTP_HANDLERS", routes[start:end])
++    source = source.replace("WS_CONTROL", pending).replace("DOSE_SETTER", dose_setter)
 +    with tempfile.TemporaryDirectory(prefix="hds-drs-guide-") as temporary:
 +        cpp = Path(temporary) / "transfer.cpp"
 +        binary = cpp.with_suffix(".exe" if os.name == "nt" else "")
@@ -5076,7 +5273,7 @@ index 0000000..5c6b17a
 +        subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", temporary,
 +                        "-I", str(ROOT / "include"), str(cpp), "-o", str(binary)], check=True)
 +        subprocess.run([str(binary)], check=True)
-+    print("DRS exact routes, idle transfer, recipe persistence, and brew queue passed")
++    print("DRS exact routes, idle transfer, recipe persistence, default dose, and brew queue passed")
 +
 +
 +if __name__ == "__main__":
@@ -6124,10 +6321,10 @@ index 0000000..c60632a
 +    main()
 diff --git a/tools/test_hds_drs_storage.py b/tools/test_hds_drs_storage.py
 new file mode 100644
-index 0000000..a6c7ff6
+index 0000000..df1767b
 --- /dev/null
 +++ b/tools/test_hds_drs_storage.py
-@@ -0,0 +1,209 @@
+@@ -0,0 +1,228 @@
 +import os
 +import re
 +import shutil
@@ -6201,6 +6398,8 @@ index 0000000..a6c7ff6
 +DRS_DEFAULTS
 +bool b_extraction = true, drsUseDefaultDose = true;
 +float f_weight_dose = 16.0f;
++const void *drsGuideActiveRecipe = nullptr;
++struct { bool valid; } drsBrewResult{};
 +const char *actionMessage, *actionMessage2;
 +void menuActionMessageChanged() {}
 +void showStoredAction(const char *, bool, bool) {}
@@ -6296,6 +6495,22 @@ index 0000000..a6c7ff6
 +  canOpen = false;
 +  assert(!hdsDrsStoreDose(0, 17.0f) && !hdsDrsStoreContainerEnabled(false));
 +  assert(drsNvs == persisted);
++
++  canOpen = canWrite = true;
++  assert(!hdsDrsSetModeDose(2, 20.0f) && !hdsDrsSetModeDose(0, 100.5f));
++  assert(drsNvs == persisted);
++  assert(hdsDrsSetModeDose(1, 19.5f) && f_weight_dose == 19.5f);
++  assert(hdsDrsAdjustModeDose(1, 0.5f) && f_weight_dose == 20.0f);
++  drsBrewMode = 0;
++  f_weight_dose = 22.0f;
++  drsUseDefaultDose = false;
++  assert(hdsDrsSetModeDose(0, 21.0f) && f_weight_dose == 22.0f);
++  drsUseDefaultDose = true;
++  drsGuideActiveRecipe = &f_weight_dose;
++  assert(hdsDrsSetModeDose(0, 21.5f) && f_weight_dose == 22.0f);
++  drsEspressoDose = drsPourDose = 1.0f;
++  hdsDrsLoadSettings();
++  assert(drsPourDose == 21.5f && drsEspressoDose == 20.0f);
 +}
 +"""
 +
@@ -6316,7 +6531,8 @@ index 0000000..a6c7ff6
 +        defaults.append(re.search(rf"^(?:constexpr )?(?:int|float|bool|uint8_t) {name} = [^;\n]+;",
 +                                  parameters, re.M).group())
 +    callers = []
-+    for file, function in (("hds_drs.h", "hdsDrsAdjustModeDose"), ("menu.h", "toggleDrsContainer"),
++    for file, function in (("hds_drs.h", "hdsDrsSetModeDose"), ("hds_drs.h", "hdsDrsAdjustModeDose"),
++                           ("menu.h", "toggleDrsContainer"),
 +                           ("hds_drs.h", "hdsDrsAdjustTargetRatio"), ("menu.h", "toggleDrsEspressoTarget")):
 +        source = (include / file).read_text(encoding="utf-8")
 +        pattern = rf"^(?:inline )?\w+ {function}\([^;\n]*\) \{{.*?^\}}"

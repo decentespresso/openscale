@@ -168,6 +168,18 @@
         <button type="button" id="follow-espresso-target" hidden>Use scale target</button>
         <p class="target-error" id="drs-targets-status" role="status"></p>
       </fieldset>
+      <fieldset id="drs-default-dose-controls" class="target-tools" hidden>
+        <legend class="visually-hidden">Scale default dose</legend>
+        <div class="target-controls-row dose-controls-row">
+          <div class="target-cell target-choice">
+            <label class="target-caption" for="drs-default-dose-select">Default dose</label>
+            <select id="drs-default-dose-select" aria-label="Default dose (g)"></select>
+            <label id="drs-default-dose-entry" class="target-entry" hidden><input id="drs-default-dose-custom" type="number" min="1" max="100" step="0.5" inputmode="decimal" aria-label="Custom default dose (g)" aria-describedby="drs-default-dose-status"><span class="target-unit" aria-hidden="true">g</span></label>
+          </div>
+          <button type="button" id="drs-default-dose-save" disabled>Save dose</button>
+        </div>
+        <p id="drs-default-dose-status" role="status"></p>
+      </fieldset>
       <section id="brew-actions" class="actions">
         <button data-command="drs toggle" class="primary" id="extraction" disabled>DRS unavailable</button>
         <button data-command="drs tare" id="drs-tare" disabled>Tare</button>

@@ -3,6 +3,7 @@ const drsChoiceKey = 'openscale.drs-active-brew/v1';
 const drsMissingDeviceApi = Symbol();
 const drsUnsupportedDeviceApi = Symbol();
 const drsProbeDelays = [500, 1000, 2000];
+const drsDoseMethods = ['pour', 'espresso'];
 let drsDevice = null;
 let drsConnection = null;
 let drsProbe = null;
@@ -11,6 +12,7 @@ let drsProbeTimer;
 let drsTransferLink = null;
 let drsAppliedRecipe = null;
 let drsRecipePlan = null;
+let drsLastDoseRefresh = -Infinity;
 
 function drsNotifyDevice() {
   document.dispatchEvent(new Event('drs-device'));
@@ -72,9 +74,38 @@ function drsScaleGuideMode() {
   return drsDevice?.mode ?? 'free';
 }
 
+function drsDoseInRange(value) {
+  return Number.isInteger(value) && value >= 10 && value <= 1000;
+}
+
+function drsReadDefaultDoses(device) {
+  const doses = device?.default_doses_dg;
+  const update = device?.dose_update;
+  return doses && drsDoseMethods.every(method => drsDoseInRange(doses[method])) && drsUint32(update?.id) &&
+    ['idle', 'pending', 'applied', 'rejected'].includes(update.state) ? doses : null;
+}
+
+function drsDefaultDoseState(mode) {
+  const method = drsDoseMethods[mode];
+  const doses = drsReadDefaultDoses(drsDevice);
+  return method && doses ? { method, decigrams: doses[method],
+    scale: `${drsDevice.device_id}:${drsDevice.boot_id}` } : null;
+}
+
+function drsObserveDefaultDose(mode, grams) {
+  if (drsTransferLink || drsProbe || !Number.isFinite(grams)) return;
+  const known = drsDefaultDoseState(mode);
+  const decigrams = Math.round(grams * 10);
+  if (!known || !drsDoseInRange(decigrams) || known.decigrams === decigrams) return;
+  const now = performance.now();
+  if (now - drsLastDoseRefresh < 2000) return;
+  drsLastDoseRefresh = now;
+  drsRefreshDevice();
+}
+
 function drsGuidanceLabel() {
   if (!drsDeviceAvailable()) return '';
-  if (drsTransferLink) return 'Applying guidance...';
+  if (drsTransferLink && !drsTransferLink.dose) return 'Applying guidance...';
   if (drsDevice.mode === 'free') return '';
   return (drsDevice.mode === 'recipe' ? 'Recipe: ' : 'Ghost: ') + drsDevice.name;
 }
@@ -176,22 +207,40 @@ function drsProbeOnClose() {
   drsTransferLink = null;
   drsAppliedRecipe = null;
   drsRecipePlan = null;
+  drsLastDoseRefresh = -Infinity;
   clearTimeout(drsProbeTimer);
   drsNotifyDevice();
 }
 
 async function drsTransfer(choice, restoreGhost = false) {
+  const dose = choice.mode === 'default_dose';
+  const message = dose ? 'default dose' : 'guidance change';
   if (drsTransferLink) throw new Error('Another guidance change is in progress.');
-  if (!drsDeviceAvailable()) throw new Error('Scale guidance unavailable.');
+  if (!drsDeviceAvailable()) throw new Error(dose ? 'Scale unavailable.' : 'Scale guidance unavailable.');
   const connection = drsConnection;
   const expected = drsDevice;
-  drsTransferLink = connection;
+  const transfer = { dose };
+  drsTransferLink = transfer;
   drsNotifyDevice();
   try {
-    const device = await drsRefreshDevice();
-    if (!drsSameBoot(device, expected) || connection !== drsConnection) throw new Error('Scale connection changed. Try again.');
+    let device = await drsRefreshDevice();
+    if (device === null && connection === drsConnection) {
+      await new Promise(resolve => setTimeout(resolve, 400));
+      if (connection === drsConnection) device = await drsRefreshDevice();
+    }
+    if (connection !== drsConnection) throw new Error('Scale connection changed. Try again.');
+    if (device === null) throw new Error('Cannot read scale status. Try again.');
+    if (device === drsMissingDeviceApi || device === drsUnsupportedDeviceApi) throw new Error('Scale brew settings unavailable.');
+    if (!drsSameBoot(device, expected)) throw new Error('Scale connection changed. Try again.');
     if (restoreGhost && device.mode !== 'free') throw new Error('Select Free brewing before restoring Ghost.');
     if (!device.ready) throw new Error('The scale is busy. Try again when it is idle.');
+    if (dose && (!drsReadDefaultDoses(device) || !drsDoseMethods.includes(choice.method) ||
+        !drsDoseInRange(choice.dose_dg) || choice.dose_dg % 5 !== 0 || (choice.method === 'pour' && device.mode !== 'free'))) {
+      throw new Error('The scale cannot save a default dose in this mode.');
+    }
+    if (dose && drsReadDefaultDoses(expected)?.[choice.method] !== drsReadDefaultDoses(device)[choice.method]) {
+      throw new Error('The scale default changed. Choose a dose again.');
+    }
     const recipe = choice.mode === 'recipe' ? drsRecipeForScale(choice.recipe) : null;
     if (recipe && device.recipe_steps !== 2 && drsRecipeNeedsStepSupport(recipe)) {
       throw new Error('Update the scale firmware to use mixed steps, custom pace, or step cues.');
@@ -202,7 +251,7 @@ async function drsTransfer(choice, restoreGhost = false) {
       body: JSON.stringify(recipe ? { ...choice, recipe } : choice),
     });
     if (response.status === 409) throw new Error('The scale is busy. Try again when it is idle.');
-    if (response.status !== 202) throw new Error('The scale rejected the guidance change.');
+    if (response.status !== 202) throw new Error(`The scale rejected the ${message}.`);
     const id = (await response.json())?.id;
     if (!drsUint32(id) || id === 0) throw new Error('Invalid scale response.');
 
@@ -210,10 +259,17 @@ async function drsTransfer(choice, restoreGhost = false) {
     while (connection === drsConnection && performance.now() < deadline) {
       const state = await drsRefreshDevice();
       if (state) {
-        if (!drsSameBoot(state, expected) || state.id !== id || state.state === 'rejected') {
-          throw new Error('The scale did not apply the guidance change.');
+        const receipt = dose ? state.dose_update : state;
+        if (!drsSameBoot(state, expected) || receipt?.id !== id || receipt.state === 'rejected') {
+          throw new Error(`The scale did not apply the ${message}.`);
         }
-        if (state.state === 'applied' && state.mode === choice.mode) {
+        if (dose && receipt.state === 'applied') {
+          if (drsReadDefaultDoses(state)?.[choice.method] !== choice.dose_dg) {
+            throw new Error('The saved dose did not match the requested dose.');
+          }
+          return;
+        }
+        if (!dose && state.state === 'applied' && state.mode === choice.mode) {
           drsAppliedRecipe = recipe ? { recipe: choice.recipe, device: state } : null;
           if (choice.mode === 'ghost') drsRememberGhost(choice, state);
           return;
@@ -221,9 +277,9 @@ async function drsTransfer(choice, restoreGhost = false) {
       }
       await new Promise(resolve => setTimeout(resolve, 400));
     }
-    throw new Error('The scale did not confirm the guidance change.');
+    throw new Error(`The scale did not confirm the ${message}.`);
   } finally {
-    if (drsTransferLink === connection) {
+    if (drsTransferLink === transfer) {
       drsTransferLink = null;
       drsNotifyDevice();
     }

@@ -1,10 +1,11 @@
 const drsTargetsKey = 'openscale.drs-targets/v1';
 const drsMaxTargetDg = 15000;
 const drsPracticeRanges = { target: [2, 20], tolerance: [1, 10] };
-const drsPourPresets = {
-  ratio: Array.from({ length: 25 }, (_, i) => 10 + i / 2),
-  tolerance: [0, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 9, 10],
-};
+const drsWeightRatioPresets = [
+  Array.from({ length: 25 }, (_, i) => 10 + i / 2),
+  Array.from({ length: 31 }, (_, i) => (10 + i) / 10),
+];
+const drsTolerancePresets = [0, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 9, 10];
 const drsDefaultEspressoTarget = drsCheckedWeightTarget({ enabled: false, ratio: 2, below: 2, above: 2 });
 const drsDefaultTargets = drsCheckedTargets({
   pour: { enabled: false, ratio: 15, below: 2, above: 2 },
@@ -71,7 +72,105 @@ function drsWeightTarget(settings, dose) {
   };
 }
 
+function makeDrsDoseControl(onChange) {
+  const controls = document.getElementById('drs-default-dose-controls');
+  const picker = document.getElementById('drs-default-dose-select');
+  const customEntry = document.getElementById('drs-default-dose-entry');
+  const custom = document.getElementById('drs-default-dose-custom');
+  const save = document.getElementById('drs-default-dose-save');
+  const status = document.getElementById('drs-default-dose-status');
+  let current = null;
+  let saving = false;
+  let notice = '';
+  let failed = false;
+
+  const grams = decigrams => String(decigrams / 10);
+  const sameSource = (a, b) => a && b && a.scale === b.scale && a.method === b.method;
+  const editedDose = () => customEntry.hidden ? Number(picker.value) :
+    /^\d+(?:\.\d)?$/.test(custom.value) ? Math.round(Number(custom.value) * 10) : NaN;
+
+  function update() {
+    const dose = editedDose();
+    const valid = dose === current.decigrams || (drsDoseInRange(dose) && dose % 5 === 0);
+    save.disabled = saving || !valid || dose === current.decigrams || !drsDeviceCanApply();
+    picker.disabled = custom.disabled = saving;
+    if (valid) custom.removeAttribute('aria-invalid');
+    else custom.setAttribute('aria-invalid', 'true');
+    const text = saving ? 'Saving default dose...' : !valid ? 'Enter 1 to 100 g in 0.5 g steps.' : notice;
+    if (status.textContent !== text) status.textContent = text;
+    status.toggleAttribute('data-error', !saving && (!valid || failed));
+  }
+
+  function show(mode) {
+    const next = mode === null ? null : drsDefaultDoseState(mode);
+    controls.hidden = !next;
+    if (!next) return;
+    if (!sameSource(current, next)) { notice = ''; failed = false; }
+    if (!sameSource(current, next) || current.decigrams !== next.decigrams) {
+      const start = next.method === 'espresso' ? 140 : 100;
+      const end = next.method === 'espresso' ? 220 : 300;
+      const values = Array.from({ length: (end - start) / 5 + 1 }, (_, index) => start + index * 5);
+      if (!values.includes(next.decigrams)) values.push(next.decigrams);
+      values.sort((a, b) => a - b);
+      picker.replaceChildren(...values.map(value => new Option(`${grams(value)} g`, String(value))),
+        new Option('Other\u2026', 'other'));
+      picker.value = String(next.decigrams);
+      custom.value = grams(next.decigrams);
+      customEntry.hidden = true;
+      picker.classList.toggle('custom-value', false);
+    }
+    current = next;
+    update();
+  }
+
+  function edited() {
+    notice = '';
+    failed = false;
+    update();
+  }
+
+  picker.addEventListener('change', () => {
+    if (controls.hidden || saving) return;
+    const input = picker.value === 'other';
+    customEntry.hidden = !input;
+    picker.classList.toggle('custom-value', input);
+    if (input) {
+      custom.focus();
+      custom.select();
+    } else custom.value = grams(Number(picker.value));
+    edited();
+  });
+  custom.addEventListener('input', () => { if (!controls.hidden && !saving) edited(); });
+  custom.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || controls.hidden) return;
+    event.preventDefault();
+    save.click();
+  });
+  save.addEventListener('click', async () => {
+    if (save.disabled || controls.hidden || saving) return;
+    const requested = current;
+    const dose = editedDose();
+    const focused = document.activeElement;
+    saving = true;
+    onChange();
+    try {
+      await drsTransfer({ version: 2, mode: 'default_dose', method: requested.method, dose_dg: dose });
+      if (sameSource(current, requested)) { notice = 'Default dose saved on the scale.'; failed = false; }
+    } catch (error) {
+      if (sameSource(current, requested)) { notice = error.message || 'Default dose could not be saved.'; failed = true; }
+    } finally {
+      saving = false;
+      onChange();
+      if (!controls.hidden && sameSource(current, requested) && document.activeElement === document.body &&
+          (focused === save || focused === custom)) (focused === custom && !customEntry.hidden ? custom : picker).focus();
+    }
+  });
+
+  return { show, saving: () => saving, confirmed: () => controls.hidden ? null : current.decigrams / 10 };
+}
+
 function makeDrsTargets(currentDose, onChange) {
+  const doseControl = makeDrsDoseControl(onChange);
   const byId = id => document.getElementById(id);
   const weightControls = byId('weight-target-controls');
   const weightStatus = byId('drs-targets-status');
@@ -91,17 +190,17 @@ function makeDrsTargets(currentDose, onChange) {
     tolerance: byId('pour-target-tolerance'),
   };
   let settings = drsDefaultTargets;
+  let espressoDraft = drsDefaultEspressoTarget;
   let weightMode = null;
   let practiceReady = true;
   try { settings = drsSavedTargets(JSON.parse(window.localStorage.getItem(drsTargetsKey))); } catch {}
-  const syncPourPickers = Object.entries(drsPourPresets).map(bindPourPicker);
+  const syncWeightPickers = ['ratio', 'tolerance'].map(bindWeightPicker);
 
-  function bindPourPicker([field, presets]) {
+  function bindWeightPicker(field) {
     const picker = byId('free-target-' + field);
     const entry = byId('weight-' + field + '-entry');
-    const caption = byId('weight-' + field + '-label');
     const input = weightFields[field];
-    const editing = () => weightMode === 0 && !weightControls.hidden && !entry.hidden;
+    const editing = () => !weightControls.hidden && !entry.hidden;
     input.addEventListener('blur', () => {
       if (editing() && !weightStatus.textContent) syncWeightFields();
     });
@@ -112,7 +211,7 @@ function makeDrsTargets(currentDose, onChange) {
       if (!weightStatus.textContent) picker.focus();
     });
     picker.addEventListener('change', () => {
-      if (weightControls.hidden || weightMode !== 0) return;
+      if (weightControls.hidden) return;
       const custom = picker.value === 'other';
       entry.hidden = !custom;
       picker.classList.toggle('custom-value', custom);
@@ -126,12 +225,9 @@ function makeDrsTargets(currentDose, onChange) {
       }
     });
     return () => {
-      const pour = weightMode === 0;
-      picker.hidden = !pour;
-      entry.hidden = pour;
-      caption.htmlFor = pour ? picker.id : input.id;
+      entry.hidden = true;
       picker.classList.toggle('custom-value', false);
-      if (!pour) return;
+      const presets = field === 'ratio' ? drsWeightRatioPresets[weightMode] : drsTolerancePresets;
       const saved = input.value;
       const values = saved && !presets.includes(Number(saved))
         ? [...presets, Number(saved)].sort((a, b) => a - b) : presets;
@@ -158,7 +254,7 @@ function makeDrsTargets(currentDose, onChange) {
   }
 
   function configuredWeight() {
-    return weightMode === 1 ? settings.espresso ?? drsDefaultEspressoTarget : settings.pour;
+    return weightMode === 1 ? settings.espresso ?? espressoDraft : settings.pour;
   }
 
   function readWeight() {
@@ -196,10 +292,12 @@ function makeDrsTargets(currentDose, onChange) {
     if (legacyTolerance.textContent !== legacy) legacyTolerance.textContent = legacy;
     const liveDose = currentDose(weightMode);
     const hasDose = Number.isFinite(liveDose) && liveDose > 0;
-    const dose = hasDose ? liveDose : espresso ? 18 : 16;
+    const defaultDose = doseControl.confirmed();
+    const dose = hasDose ? liveDose : defaultDose ?? (espresso ? 18 : 16);
+    const context = hasDose ? '' : defaultDose === null ? 'Example: ' : 'Default: ';
     const weight = drsWeightTarget(target, dose);
     const preview = !target.enabled ? '' : weight
-      ? `${hasDose ? '' : 'Example: '}${weight.target_g} g target \u00b7 ${weight.target_min_g}\u2013${weight.target_max_g} g at ${dose} g dose`
+      ? `${context}${weight.target_g} g target \u00b7 ${weight.target_min_g}\u2013${weight.target_max_g} g at ${dose} g dose`
       : drsWeightTargetValid(target) ? `No weight target at ${dose} g dose` : '';
     if (weightPreview.textContent !== preview) weightPreview.textContent = preview;
   }
@@ -207,11 +305,12 @@ function makeDrsTargets(currentDose, onChange) {
   function syncWeightFields() {
     const weight = configuredWeight();
     setFields(weightFields, { ...weight, tolerance: weight.below === weight.above ? weight.below : '' });
-    for (const sync of syncPourPickers) sync();
+    for (const sync of syncWeightPickers) sync();
     updateWeightStatus('');
   }
 
-  function showWeight(mode) {
+  function showWeight(mode, modern = false) {
+    doseControl.show(modern ? mode : null);
     const visible = mode === 0 || mode === 1;
     weightControls.hidden = !visible;
     if (!visible) return;
@@ -241,9 +340,11 @@ function makeDrsTargets(currentDose, onChange) {
     try {
       const restore = switchChanged && !draft.enabled && !drsWeightTargetValid(draft);
       const weight = drsCheckedWeightTarget(restore ? { ...configuredWeight(), enabled: false } : draft);
-      if (commit && (mode === 'pour' || settings.espresso || weight.enabled) &&
-          Object.keys(weight).some(field => weight[field] !== settings[mode]?.[field])) {
-        storeTargets(drsCheckedTargets({ ...settings, [mode]: weight }));
+      if (commit) {
+        if (mode === 'espresso' && !settings.espresso && !weight.enabled) espressoDraft = weight;
+        else if (Object.keys(weight).some(field => weight[field] !== settings[mode]?.[field])) {
+          storeTargets(drsCheckedTargets({ ...settings, [mode]: weight }));
+        }
       }
       if (restore) syncWeightFields();
     } catch (error) { message = error.message; }
@@ -261,6 +362,7 @@ function makeDrsTargets(currentDose, onChange) {
     if (weightControls.hidden || weightMode !== 1 || !settings.espresso) return;
     try {
       storeTargets(drsCheckedTargets({ ...settings, espresso: null }));
+      espressoDraft = drsDefaultEspressoTarget;
       syncWeightFields();
       weightFields.enabled.focus();
     } catch (error) { updateWeightStatus(error.message); }
@@ -290,6 +392,7 @@ function makeDrsTargets(currentDose, onChange) {
 
   return {
     settings: () => settings,
+    doseSaving: doseControl.saving,
     practiceReady: () => practiceReady,
     showWeight,
     weightReady: () => weightControls.hidden || !weightStatus.textContent,

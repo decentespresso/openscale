@@ -192,7 +192,8 @@ async function checkScaleGuideChanges() {
       if (typeof handle === 'symbol') workflowTimers.delete(handle);
       else clearTimeout(handle);
     },
-    makeDrsTargets: () => ({ settings: noop, showWeight: noop, weightReady: () => true, practiceReady: () => true }),
+    makeDrsTargets: () => ({ settings: noop, showWeight: noop, weightReady: () => true, practiceReady: () => true, doseSaving: () => false }),
+    drsObserveDefaultDose: noop,
     makeDrsBrewTools: () => ({
       selected: () => practiceSelected, select: value => { practiceSelected = value; }, practice: () => ({ status: 'Ready' }),
       observe: noop, targetFor: noop, clearPractice: noop,

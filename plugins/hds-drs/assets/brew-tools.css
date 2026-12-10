@@ -195,9 +195,6 @@
 }
 
 .target-choice, .target-switch { cursor: pointer; }
-.target-choice:has(select[hidden]) { cursor: text; }
-.target-choice:has(select[hidden]) .target-caption::before { content: ''; position: absolute; inset: 0; pointer-events: auto; }
-.target-choice:has(select[hidden])::after,
 .target-entry[hidden] { display: none; }
 .target-choice select.custom-value { color: transparent; }
 .target-choice .target-entry { position: relative; justify-self: start; }
@@ -297,6 +294,20 @@
 }
 .target-tools > .target-error { color: var(--offline); }
 .target-tools > :is(p, output):empty { display: none; }
+.dose-controls-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#drs-default-dose-save {
+  align-self: stretch;
+  min-height: 44px;
+  margin: 5px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--primary-fill);
+  color: var(--primary-text);
+  font: inherit;
+  font-weight: 600;
+}
+#drs-default-dose-status[data-error] { color: var(--offline); }
 #follow-espresso-target {
   justify-self: start;
   min-height: 44px;

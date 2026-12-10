@@ -384,7 +384,7 @@ function showBrewingModes(pourOver, busy, workflow) {
   const displayedMode = state.mode ?? lastConfirmedMode;
   elements.brewingModes.hidden = busy;
   for (const [button, mode] of brewModeButtons)
-    showModeButton(button, displayedMode === mode, !state.enabled || pending || busy);
+    showModeButton(button, displayedMode === mode, !state.enabled || pending || busy || targets.doseSaving());
   const method = displayedMode === 0 ? 'pour-over' : displayedMode === 1 ? 'espresso' : '';
   if (elements.brewMethod.getAttribute('data-mode') !== method) elements.brewMethod.setAttribute('data-mode', method);
 
@@ -399,7 +399,7 @@ function showBrewingModes(pourOver, busy, workflow) {
   else if (!pending && elements.workflow.getAttribute('aria-busy') === 'true') elements.workflow.removeAttribute('aria-busy');
   for (const [mode, button] of workflowButtons) {
     const waiting = mode === workflowPending?.destination && !hideWorkflow;
-    showModeButton(button, mode === workflow, hideWorkflow || (pending && !waiting));
+    showModeButton(button, mode === workflow, hideWorkflow || targets.doseSaving() || (pending && !waiting));
     if (waiting && button.getAttribute('aria-disabled') !== 'true') button.setAttribute('aria-disabled', 'true');
     else if (!waiting && button.getAttribute('aria-disabled') === 'true') button.removeAttribute('aria-disabled');
   }
@@ -440,7 +440,7 @@ function reconcileFreeWorkflow() {
 }
 
 async function selectFreeWorkflow(practice) {
-  if (!state.enabled || elements.workflowRegion.inert || workflowPending) return;
+  if (!state.enabled || elements.workflowRegion.inert || workflowPending || targets.doseSaving()) return;
   elements.workflowStatus.textContent = '';
   const guide = pourGuideMode();
   if (guide === 'free') {
@@ -550,7 +550,7 @@ function render() {
     workflowGuide === 'recipe' ? 'recipe' : '';
   const showWeightTargets = state.enabled && (!pourOver || workflow === 'free') &&
     !workflowStartBlocked && !modernBusy && !timerActive && !timerRequest;
-  targets.showWeight(showWeightTargets ? state.mode : null);
+  targets.showWeight(showWeightTargets ? state.mode : null, modern);
   showBrewingModes(pourOver, modern ? modernBusy : pourBusy, workflow);
   elements.readout.classList.toggle('recipe-active', recipeBusy);
   const waitingForLiquid = modernBusy && !state.timerRunning && (modernBrewActive() || !timerRequest?.wasActive ||
@@ -579,7 +579,7 @@ function render() {
     if (modern) {
       button.hidden = !timer;
       button.disabled = !timer || !state.enabled || (timerRequest?.modern && timerRequest.wasActive) ||
-        (!modernBusy && (workflowStartBlocked || !targets.weightReady() || (practice && (practiceBlocked || !targets.practiceReady()))));
+        (!modernBusy && (workflowStartBlocked || targets.doseSaving() || !targets.weightReady() || (practice && (practiceBlocked || !targets.practiceReady()))));
       return;
     }
     const start = command === 'drs timer start';
@@ -660,11 +660,10 @@ function handleMessage(event) {
   const previousRecipe = recipeGuide.identity();
   state.enabled = enabled;
   observeBrewMethod(enabled ? mode : null);
-  if (status) {
-    applyStatus(message);
-  } else {
-    applyWeight(message);
-  }
+  if (status) applyStatus(message);
+  else applyWeight(message);
+  if (enabled && (status ? message.drs_extraction === false : message.drs.extract === 0))
+    drsObserveDefaultDose(mode, status ? message.drs_dose : message.drs.dose);
   observeBrewStart(message, wasRunning);
   const arming = !wasArming && brewArming();
   if (arming) clearPreviousTrace(previousBrew);

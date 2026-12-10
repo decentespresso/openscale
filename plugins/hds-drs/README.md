@@ -119,9 +119,17 @@ The free pour-over target starts off at 1:15 with a -2/+2 g range. With
 16 g of coffee, that gives 240 g of added water and an inclusive 238-242 g
 range. Neither dashboard target replaces an active guide or stops the timer.
 
-Espresso follows the scale target unless you enable a browser override
-(initially 1:2 with a tolerance of 2 g). **Use scale target** removes the
-override without changing the OLED settings.
+Espresso also has **Ratio** and **Tolerance** selectors, with **Other...**
+for custom values. It follows the scale target until you switch **Use target**
+on. The browser override starts at 1:2 with a tolerance of 2 g. **Use scale
+target** removes the override without changing the OLED settings.
+
+On `main` and `v3.1.18`, choose a **Default dose** in idle **Espresso** or
+**Pour over > Free**, then select **Save dose**. Each mode saves its own
+value on the scale, from 1 to 100 g in 0.5 g steps. The dashboard waits for
+the scale to confirm the save. The OLED dose setting edits the same value.
+This does not replace a recipe dose or change the dose in an active or
+completed shot. On `v3.1.17`, change the default in the OLED menu instead.
 
 In **Pour over > Practice**, use **Flow target** to enable the rate and
 tolerance, or leave it off. Place your vessel, then select **Tare & start**.
@@ -137,10 +145,11 @@ a target is set, the percentage of measured time in range. Measured pauses
 count; gaps do not. At least three seconds of scored measurements and 3 g
 of measured gain are required. Disconnecting ends the exercise as partial.
 
-Preferences stay in this browser. Dashboard targets are fixed at the start
-of a run and shown live and on the immediate result. They do not change
-the OLED or the trace; espresso traces still preserve the scale's original
-target. Practice is not available in shot history, exports, or Ghosts.
+Target and practice preferences stay in this browser. Dashboard targets are
+fixed at the start of a run and shown live and on the immediate result. They
+do not change the OLED or the trace; espresso traces still preserve the
+scale's original target. Practice is not available in shot history, exports,
+or Ghosts.
 
 ## Guided pour-over
 

@@ -112,7 +112,7 @@ const traceFile = runInNewContext([...sources, '({ readDrsTraceFile, drsExportCs
   drsSelectedRecipePlan: () => null,
   drsRefreshDevice: async () => null,
   drsScaleGuideMode: () => selectedRecipe ? 'recipe' : 'free',
-  drsDeviceCanApply: () => true,
+  drsDeviceCanApply: () => true, drsDefaultDoseState: () => null, drsObserveDefaultDose() {},
   drsDeviceSupportsIdleRecipeSwitch: () => supportsIdleRecipeSwitch,
   drsTransfer: choice => guideChange(choice),
   async drsReadBrewMode() { modeChecks++; return brewMode; },

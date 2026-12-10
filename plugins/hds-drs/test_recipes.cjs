@@ -122,23 +122,43 @@ assert.equal(loadDrsRecipeLibrary({ getItem: () => 'damaged' }).length, 0);
 
 async function checkTransfer() {
   const sent = [];
+  const nextReads = [];
+  let afterPost;
+  let doseResult = 'applied';
+  let time = 0;
+  let reads = 0;
   let status = { version: 2, device_id: 'scale', boot_id: 1, ready: true, mode: 'free', name: null,
     custom_recipe: null, state: 'idle', id: 0 };
   const file = name => readFileSync(join(__dirname, 'assets', name), 'utf8');
   const client = runInNewContext(`${script}\n${file('recording.js')}\n${file('device-transfer.js')}\n` +
-      '({ drsProbeOnConnect, drsRefreshDevice, drsConfirmedRecipe, drsSelectedRecipeSteps, drsTransfer })', {
-    AbortSignal, Event, performance, setTimeout, clearTimeout,
+      '({ drsProbeOnConnect, drsProbeOnClose, drsRefreshDevice, drsConfirmedRecipe, drsSelectedRecipeSteps, drsTransfer, drsDefaultDoseState, drsObserveDefaultDose })', {
+    AbortSignal, Event, performance: { now: () => time }, setTimeout, clearTimeout,
     document: { addEventListener() {}, dispatchEvent() {}, getElementById: () => ({ addEventListener() {} }) },
     fetch: async (_url, options) => {
-      if (options.method !== 'POST') return { ok: true, json: async () => ({ ...status }) };
+      if (options.method !== 'POST') {
+        reads++;
+        return nextReads.length ? nextReads.shift()() : { ok: true, json: async () => ({ ...status }) };
+      }
+      assert.equal(options.headers['X-HDS-Device-ID'], 'scale');
       const body = JSON.parse(options.body);
       sent.push(body);
-      status = { ...status, mode: body.mode, name: body.recipe?.name, state: 'applied', id: sent.length };
+      if (body.mode === 'default_dose') {
+        const id = 100 + sent.length;
+        const doses = { ...status.default_doses_dg };
+        if (doseResult === 'applied') doses[body.method] = body.dose_dg;
+        status = { ...status, default_doses_dg: doses, dose_update: { id, state: doseResult === 'unchanged' ? 'applied' : doseResult } };
+        return { status: 202, json: async () => ({ id }) };
+      }
+      status = { ...status, mode: body.mode, name: body.recipe?.name ?? null, state: 'applied', id: sent.length };
+      afterPost?.();
       return { status: 202, json: async () => ({ id: sent.length }) };
     },
   });
   const use = recipe => client.drsTransfer({ version: 2, mode: 'recipe', recipe });
+  const setDose = (method, dose_dg) => client.drsTransfer({ version: 2, mode: 'default_dose', method, dose_dg });
   await client.drsProbeOnConnect();
+  assert.equal(client.drsDefaultDoseState(1), null);
+  await assert.rejects(setDose('espresso', 195), /cannot save a default dose/);
   for (const recipe of [mixed, ...drsRecipePresets]) {
     await assert.rejects(use(recipe), /Update the scale firmware/);
   }
@@ -152,10 +172,84 @@ async function checkTransfer() {
   const active = { name: mixed.name, count: mixed.steps.length, dose_g: mixed.dose_dg / 10 };
   assert.equal(client.drsSelectedRecipeSteps(active), mixed.steps);
   assert.equal(client.drsSelectedRecipeSteps({ ...active, count: active.count + 1 }), null);
+
+  status = { ...status, default_doses_dg: { pour: 180, espresso: 161 }, dose_update: { id: 0, state: 'idle' } };
+  await client.drsRefreshDevice();
+  await assert.rejects(setDose('pour', 195), /cannot save a default dose/);
+  await assert.rejects(setDose('espresso', 196), /cannot save a default dose/);
+  assert.equal(sent.length, 2);
+  assert.equal(client.drsDefaultDoseState(1).decigrams, 161);
+  await setDose('espresso', 195);
+  assert.deepEqual(sent[2], { version: 2, mode: 'default_dose', method: 'espresso', dose_dg: 195 });
+  assert.equal(client.drsDefaultDoseState(0).decigrams, 180);
+  assert.equal(client.drsDefaultDoseState(1).decigrams, 195);
+  assert.equal(client.drsConfirmedRecipe(mixed.name), mixed);
+  assert.equal(client.drsSelectedRecipeSteps(active), mixed.steps);
+  doseResult = 'unchanged';
+  await assert.rejects(setDose('espresso', 200), /saved dose did not match/);
+  doseResult = 'rejected';
+  await assert.rejects(setDose('espresso', 200), /did not apply the default dose/);
+  assert.equal(client.drsDefaultDoseState(1).decigrams, 195);
+  status = { ...status, default_doses_dg: { ...status.default_doses_dg, espresso: 210 } };
+  await assert.rejects(setDose('espresso', 205), /scale default changed/);
+  assert.equal(sent.length, 5);
+  assert.equal(client.drsDefaultDoseState(1).decigrams, 210);
+
+  const before = reads;
+  client.drsObserveDefaultDose(1, 21);
+  client.drsObserveDefaultDose(1, Infinity);
+  client.drsObserveDefaultDose(1, 0.1);
+  assert.equal(reads, before);
+  status = { ...status, default_doses_dg: { ...status.default_doses_dg, espresso: 211 } };
+  client.drsObserveDefaultDose(1, 21.1);
+  client.drsObserveDefaultDose(1, 21.1);
+  assert.equal(reads, before + 1);
+  assert.equal(client.drsDefaultDoseState(1).decigrams, 210);
+  await client.drsRefreshDevice();
+  assert.equal(client.drsDefaultDoseState(1).decigrams, 211);
+  time = 1999;
+  client.drsObserveDefaultDose(1, 22);
+  assert.equal(reads, before + 1);
+  time++;
+  client.drsObserveDefaultDose(1, 22);
+  assert.equal(reads, before + 2);
+  await client.drsRefreshDevice();
+  assert.equal(client.drsDefaultDoseState(1).decigrams, 211);
   status = { ...status, state: 'idle', id: 0 };
   await client.drsRefreshDevice();
   assert.equal(client.drsConfirmedRecipe(mixed.name), null);
   assert.equal(client.drsSelectedRecipeSteps(active), null);
+
+  const free = () => client.drsTransfer({ version: 2, mode: 'free' });
+  const overload = () => ({ ok: false, status: 503 });
+  const timeout = () => { throw new DOMException('Timed out', 'TimeoutError'); };
+  const relativeCounts = async (action, newReads, newPosts) => {
+    const before = [reads, sent.length];
+    await action();
+    assert.deepEqual([reads - before[0], sent.length - before[1]], [newReads, newPosts]);
+  };
+
+  nextReads.push(overload);
+  await relativeCounts(free, 3, 1);
+  afterPost = () => nextReads.push(overload);
+  nextReads.push(timeout);
+  await relativeCounts(() => use(mixed), 4, 1);
+  afterPost = timeout;
+  await relativeCounts(() => assert.rejects(free, { name: 'TimeoutError' }), 1, 1);
+  afterPost = undefined;
+
+  nextReads.push(overload, timeout);
+  await relativeCounts(() => assert.rejects(free, /Cannot read scale status/), 2, 0);
+  status = { ...status, ready: false };
+  await relativeCounts(() => assert.rejects(free, /scale is busy/), 1, 0);
+  status = { ...status, ready: true, boot_id: 2 };
+  await relativeCounts(() => assert.rejects(free, /Scale connection changed/), 1, 0);
+  nextReads.push(() => ({ ok: false, status: 404 }));
+  await relativeCounts(() => assert.rejects(free, /Scale brew settings unavailable/), 1, 0);
+
+  await client.drsRefreshDevice();
+  nextReads.push(() => { client.drsProbeOnClose(); return overload(); });
+  await relativeCounts(() => assert.rejects(free, /Scale connection changed/), 1, 0);
 }
 
 async function checkActiveRecipePreparation() {

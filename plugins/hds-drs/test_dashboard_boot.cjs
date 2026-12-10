@@ -57,6 +57,7 @@ function openDashboard(localStorage) {
   let socket;
   let practice = false;
   let targetMode;
+  const idleDoses = [];
   class WebSocket extends EventTarget {
     static OPEN = 1;
     readyState = 0;
@@ -72,7 +73,7 @@ function openDashboard(localStorage) {
     setTimeout(callback, delay) { const handle = Symbol(); timers.set(handle, { callback, delay }); return handle; },
     clearTimeout(handle) { timers.delete(handle); },
     makeDrsTargets: () => ({ settings: noop, showWeight: mode => { targetMode = mode; },
-      weightReady: () => true, practiceReady: () => true }),
+      weightReady: () => true, practiceReady: () => true, doseSaving: () => false }),
     makeDrsBrewTools: () => ({
       selected: () => practice, select: value => { practice = value; }, practice: () => ({ status: 'Ready' }),
       observe: noop, targetFor: noop, clearPractice: noop, disconnect: noop,
@@ -81,10 +82,10 @@ function openDashboard(localStorage) {
       reference: noop, updateMode: noop }),
     drsProbeOnConnect: noop, drsProbeOnClose: noop, drsGuidanceLabel: () => '', drsDeviceCanApply: () => false,
     drsScaleGuideMode: () => 'free', drsSelectedRecipeName: () => null,
-    drsRefreshDevice: async () => null,
+    drsRefreshDevice: async () => null, drsObserveDefaultDose: (...dose) => idleDoses.push(dose),
   });
   return {
-    get, controls, targetMode: () => targetMode, socket: () => socket,
+    get, controls, idleDoses, targetMode: () => targetMode, socket: () => socket,
     open() { socket.readyState = WebSocket.OPEN; socket.dispatchEvent(new Event('open')); },
     close() { socket.readyState = 3; socket.dispatchEvent(new Event('close')); },
     reconnect() {
@@ -145,6 +146,11 @@ function checkBrewMethodStartup() {
 
   dashboard.frame(status(1));
   assertMethod(dashboard, 1, true);
+  dashboard.frame(status(1, { drs_extraction: true, drs_dose: 4 }));
+  dashboard.frame(status(1, { drs_extraction: false, drs_dose: 19.5 }));
+  dashboard.frame({ grams: 0, drs: { enabled: 1, mode: 1, extract: 1, dose: 5 } });
+  dashboard.frame({ grams: 0, drs: { enabled: 1, mode: 1, extract: 0, dose: 19.5 } });
+  assert.deepEqual(dashboard.idleDoses, [[1, 19.5], [1, 19.5]]);
   dashboard.frame(status(1));
   dashboard.frame(status(2, { timer_running: true }));
   assertMethod(dashboard, 1, true);
