@@ -2,6 +2,10 @@ const elements = {
   connection: document.getElementById('connection'),
   connectionLabel: document.getElementById('connection-label'),
   settings: document.getElementById('drs-settings'),
+  pourSettings: document.getElementById('pour-settings'),
+  useFree: document.getElementById('drs-use-free'),
+  brewStatus: document.getElementById('drs-brew-status'),
+  readout: document.getElementById('drs-readout'),
   weight: document.getElementById('weight-value'),
   targetStatus: document.getElementById('target-status'),
   targetProgress: document.getElementById('target-progress'),
@@ -10,10 +14,15 @@ const elements = {
   ratio: document.getElementById('ratio'),
   dose: document.getElementById('dose'),
   extraction: document.getElementById('extraction'),
-  modePour: document.getElementById('mode-pour'),
-  modeEspresso: document.getElementById('mode-espresso'),
-  timerStart: document.getElementById('timer-start'),
+  tare: document.getElementById('drs-tare'),
+  timerAction: document.getElementById('timer-action'),
+  rearmEspresso: document.getElementById('rearm-espresso'),
+  recipeAction: document.getElementById('recipe-action'),
+  brewActions: document.getElementById('brew-actions'),
+  recipeStartStatus: document.getElementById('recipe-start-status'),
   shotStatus: document.getElementById('shot-status'),
+  shotBackLive: document.getElementById('shot-back-live'),
+  ghostSummary: document.getElementById('ghost-summary'),
   shotResult: document.getElementById('shot-result'),
   shotResultWeight: document.getElementById('shot-result-weight'),
   shotResultDetail: document.getElementById('shot-result-detail'),
@@ -22,11 +31,30 @@ const elements = {
   shotResultRange: document.getElementById('shot-result-range'),
   exportCsv: document.getElementById('export-csv'),
   exportJson: document.getElementById('export-json'),
+  openRecipes: document.getElementById('open-recipes'),
+  viewPractice: document.getElementById('view-practice'),
+  brewingModes: document.getElementById('brewing-modes'),
+  brewMethod: document.getElementById('brew-method'),
+  modePour: document.getElementById('mode-pour'),
+  modeEspresso: document.getElementById('mode-espresso'),
+  workflowRegion: document.getElementById('workflow-region'),
+  workflow: document.getElementById('workflow-mode'),
+  workflowStatus: document.getElementById('workflow-status'),
+  brewMetrics: document.getElementById('brew-metrics'),
+  weightFigure: document.getElementById('weight-figure'),
+  practicePanel: document.getElementById('flow-practice-panel'),
+  practiceTargetControls: document.getElementById('practice-target-controls'),
+  practiceFlow: document.getElementById('practice-flow'),
+  practiceMeter: document.getElementById('practice-meter'),
+  practiceRange: document.getElementById('practice-range'),
+  practiceVariation: document.getElementById('practice-variation'),
+  practiceInBand: document.getElementById('practice-in-band'),
+  shotHeading: document.getElementById('shot-heading'),
 };
 const controls = document.querySelectorAll('[data-command]');
+const brewModeButtons = [[elements.modePour, 0, 'drs pour'], [elements.modeEspresso, 1, 'drs espresso']];
+const workflowButtons = [['free', elements.useFree], ['recipe', elements.openRecipes], ['practice', elements.viewPractice]];
 const recorder = makeDrsRecorder();
-const historyPanel = makeDrsHistoryPanel(() => recorder.visible(), showShot);
-
 const state = {
   enabled: false,
   weight: 0,
@@ -37,11 +65,33 @@ const state = {
   flow: 0,
   ratio: 0,
   dose: 0,
+  startPhase: null,
 };
+const targets = makeDrsTargets(mode => state.enabled && state.extraction && state.mode === mode ? state.dose : null, render);
+const brewTools = makeDrsBrewTools(recorder, targets.settings, showShot);
+const historyPanel = makeDrsHistoryPanel(visibleBrew, showShot, () => state.mode === 0, () => !modernBrewBusy());
+const recipeGuide = makeDrsRecipeGuide(sendCommand, render, clearPreviousTrace);
 
 let socket = null;
 let retryTimer = null;
+let timerRequest;
+let timerMessage = '';
+let timerInRecipe = false;
+let guidanceLocked = false;
+let recipeBrewIssue;
+let workflowPending = false;
 let chartShot;
+let chartReference;
+let chartFlowTarget;
+let chartRecipePlan;
+let recipePlanRequest;
+let dismissedTrace;
+const workflowExitNotice = 'Exit extraction before switching workflows.';
+const startPhases = ['idle', 'taring', 'awaiting_water', 'awaiting_drop', 'tare_failed'];
+const startStatus = {
+  taring: 'Taring scale', awaiting_water: 'Waiting for first pour', awaiting_drop: 'Waiting for first drops',
+  tare_failed: 'Tare did not complete. Try again.',
+};
 
 function formatMinutes(seconds, minDigits = 2) {
   const minutes = Math.floor(seconds / 60);
@@ -53,19 +103,55 @@ function formatHeldTimer(seconds) {
   return seconds < 60 ? `${seconds}s` : formatMinutes(seconds, 1);
 }
 
+function visibleBrew() {
+  const shot = recorder.visible();
+  return shot?.[drsPracticeKey] ? null : shot;
+}
+
+function showableTrace(shot) {
+  if (shot && dismissedTrace?.id === shot.id && (dismissedTrace.origin === shot.origin_ms ||
+      (dismissedTrace.capture && dismissedTrace.capture === shot[drsCaptureKey]))) return null;
+  return shot;
+}
+
+function clearPreviousTrace(shot = visibleBrew()) {
+  if (shot?.phase === DrsPhase.finished) dismissedTrace = { id: shot.id, origin: shot.origin_ms, capture: shot[drsCaptureKey] };
+  brewTools.clearPractice();
+  if (historyPanel.isArchived()) historyPanel.showLive();
+}
+
+function refreshRecipePlan() {
+  const pending = drsRefreshDevice();
+  if (recipePlanRequest === pending) return;
+  recipePlanRequest = pending;
+  pending.finally(() => {
+    if (recipePlanRequest !== pending) return;
+    recipePlanRequest = null;
+    showShot();
+  });
+}
+
+function withBrewTarget(shot) {
+  const target = brewTools.targetFor(shot);
+  return target ? { ...shot, ...target, dashboardTarget: shot.mode === 1 } : shot;
+}
+
 function showTarget(weight, status, shot, formattedWeight, rangeStatus) {
   if (!Number.isFinite(shot?.target_g)) {
-    const text = shot?.target_g === null ? 'No target set' : '';
+    const text = shot?.target_g === null ? (shot.dashboardTarget ? 'Dashboard target off' : 'No target set') : '';
     weight.removeAttribute('data-target');
     if (status.textContent !== text) status.textContent = text;
     if (rangeStatus) rangeStatus.hidden = true;
     return Boolean(text);
   }
   const value = Number(formattedWeight);
-  const kind = value < shot.target_min_g ? 'below' : value > shot.target_g ? 'above' : 'in-range';
+  const upper = shot.target_max_g ?? shot.target_g;
+  const kind = value < shot.target_min_g ? 'below' : value > upper ? 'above' : 'in-range';
   const difference = Math.abs(value - shot.target_g).toFixed(shot.precision);
   const label = kind === 'in-range' ? 'In range' : `${difference} g ${kind === 'below' ? 'under' : 'over'}`;
-  const target = `Target ${shot.target_g.toFixed(shot.precision)} g`;
+  const band = shot.target_max_g === undefined ? '' :
+    ` (${shot.target_min_g.toFixed(shot.precision)}\u2013${upper.toFixed(shot.precision)} g)`;
+  const target = `${shot.dashboardTarget ? 'Dashboard target' : 'Target'} ${shot.target_g.toFixed(shot.precision)} g${band}`;
   const text = rangeStatus ? target : `${target} | ${label}`;
   weight.setAttribute('data-target', kind);
   if (status.textContent !== text) status.textContent = text;
@@ -76,12 +162,71 @@ function showTarget(weight, status, shot, formattedWeight, rangeStatus) {
   return true;
 }
 
+function showGhost(shot, practicing, flowTarget) {
+  const selected = practicing ? null : historyPanel.reference();
+  const archived = historyPanel.isArchived();
+  const pourOver = archived ? shot?.mode !== 1 : state.mode === 0;
+  const reference = pourOver ? selected : null;
+  const self = reference && shot && historyPanel.metadata(shot)?.key === reference.entry.key;
+  const referenceOnly = reference && !archived && (self || shot?.mode === 1);
+  const actual = referenceOnly ? null : shot;
+  const ghost = self && archived ? null : reference?.shot ?? null;
+  const plan = !archived && !practicing && state.enabled && state.mode === 0 && !recipePlanRequest ? recipeGuide.plan() : null;
+  if (chartShot !== actual || chartReference !== ghost || chartFlowTarget !== flowTarget || chartRecipePlan !== plan) {
+    chartShot = actual;
+    chartReference = ghost;
+    chartFlowTarget = flowTarget;
+    chartRecipePlan = plan;
+    window.renderDrsCharts(actual, ghost, flowTarget, plan);
+  }
+  elements.ghostSummary.hidden = !reference;
+  if (!reference) return;
+  const point = actual?.samples.at(-1);
+  const target = ghost && point ? drsReferenceWeight(ghost.samples, point.timer_elapsed_ms) : null;
+  const delta = target === null ? null : Number((point.weight_g - target).toFixed(1));
+  const comparison = !ghost ? 'Showing reference' : delta !== null
+    ? `${delta >= 0 ? '+' : ''}${delta.toFixed(1)} g vs reference`
+    : !archived && !Number.isFinite(point?.timer_elapsed_ms) ? 'Ready for live comparison' : 'No reference at this time';
+  const summary = `Reference: ${drsReferenceTitle(reference.entry)}${reference.shot.partial ? ' (partial)' : ''} | ${comparison}`;
+  if (elements.ghostSummary.textContent !== summary) elements.ghostSummary.textContent = summary;
+}
+
+function showPractice(practice, livePractice) {
+  elements.readout.classList.toggle('practice', Boolean(practice));
+  elements.practiceFlow.hidden = !practice;
+  elements.practicePanel.hidden = !livePractice;
+  elements.weightFigure.hidden = Boolean(livePractice);
+  elements.brewMetrics.hidden = Boolean(practice);
+  elements.shotHeading.textContent = livePractice ? 'Flow trace' : 'Shot trace';
+  if (!practice) return;
+  const { sample, flow, result } = practice;
+  const value = sample?.flow_g_s;
+  elements.practiceFlow.textContent = value === undefined ? '\u2014' : `${value.toFixed(1)} g/s`;
+  const bounds = flow?.enabled ? drsFlowBounds(flow.target, flow.tolerance) : null;
+  const { lower = 0, upper = 0 } = bounds ?? {};
+  const kind = !bounds || value === undefined ? null : value < lower ? 'below' : value > upper ? 'above' : 'in-range';
+  const status = { below: 'Pour faster', above: 'Pour slower', 'in-range': 'In range' }[kind];
+  elements.practiceRange.hidden = !bounds;
+  if (bounds) elements.practiceRange.textContent = `${lower.toFixed(1)}\u2013${upper.toFixed(1)} g/s${status ? ` | ${status}` : ''}`;
+  elements.practiceMeter.hidden = value === undefined;
+  elements.practiceMeter.max = Math.max(15, upper);
+  elements.practiceMeter.value = value ?? 0;
+  if (kind) elements.practiceMeter.setAttribute('data-target', kind);
+  else elements.practiceMeter.removeAttribute('data-target');
+  elements.practiceVariation.textContent = result ? `${result.deviation.toFixed(2)} g/s` : '\u2014';
+  elements.practiceInBand.textContent = result?.inBand != null ? `${result.inBand.toFixed(0)}%` : '\u2014';
+}
+
 function showShot() {
-  const live = recorder.visible();
+  const live = visibleBrew();
   historyPanel.record(live);
-  const shot = historyPanel.displayed(live);
-  const liveShot = state.enabled && state.extraction && state.mode === 1 &&
-    (live?.phase === DrsPhase.waiting || live?.phase === DrsPhase.brewing) ? live : null;
+  const practice = brewTools.selected() ? brewTools.practice() : null;
+  const archived = historyPanel.isArchived();
+  const livePractice = !archived && practice;
+  elements.shotBackLive.hidden = !archived;
+  const shot = livePractice ? practice.shot : historyPanel.displayed(showableTrace(live));
+  const liveShot = !practice && state.enabled && state.extraction &&
+    (live?.phase === DrsPhase.waiting || live?.phase === DrsPhase.brewing) ? withBrewTarget(live) : null;
   const liveWeight = state.weight.toFixed(Number.isFinite(liveShot?.target_g) ? liveShot.precision : 1);
   elements.weight.textContent = liveWeight;
   showTarget(elements.weight, elements.targetStatus, liveShot, liveWeight);
@@ -93,15 +238,19 @@ function showShot() {
     if (progress.getAttribute('data-target') !== tone) progress.setAttribute('data-target', tone);
   }
 
-  if (chartShot !== shot) {
-    chartShot = shot;
-    window.renderDrsCharts(shot);
-  }
-  const result = shot?.result;
+  showPractice(practice, livePractice);
+  const practiceTarget = livePractice && (practice.flow ?? (targets.practiceReady() ? practice.flowPreview : null));
+  showGhost(shot ?? null, livePractice, practiceTarget?.enabled ? practiceTarget.target : null);
+  const result = livePractice ? null : shot?.result;
   const canExport = Boolean(result && shot.samples.length);
   elements.exportCsv.disabled = !canExport;
   elements.exportJson.disabled = !canExport;
-  const status = historyPanel.isArchived() ? (shot.partial ? 'Saved partial shot' : 'Saved shot') :
+  const practiceStatus = pourGuideMode() !== 'free' && !state.timerRunning
+    ? 'Free brewing required'
+    : practice?.status;
+  const status = livePractice ? practiceStatus :
+    archived ? (shot.partial ? 'Saved partial shot' : 'Saved shot') :
+    recipeGuide.shown() && recipeGuide.awaitingWater() ? 'Ready to pour' :
     !shot ? 'No recorded shot' : result ?
     (canExport ? (shot.partial ? 'Partial recording' : 'Shot complete') : 'No curve recorded') :
     (shot.phase === DrsPhase.waiting ? 'Waiting for first drop' :
@@ -117,23 +266,263 @@ function showShot() {
   elements.shotResultDetail.textContent = detail;
   elements.shotResultFlow.textContent = flow;
   elements.shotResultTarget.hidden = !showTarget(
-    elements.shotResultWeight, elements.shotResultTarget, result ? shot : null, finalWeight, elements.shotResultRange);
+    elements.shotResultWeight, elements.shotResultTarget,
+    result && !archived ? withBrewTarget(shot) : result ? shot : null,
+    finalWeight, elements.shotResultRange);
   elements.shotResult.hidden = !result;
 }
 
+function sendCommand(command) {
+  if (socket?.readyState !== WebSocket.OPEN) return false;
+  socket.send(command);
+  return true;
+}
+
+function drsTimerActive() {
+  return state.enabled && (state.timerRunning || (state.mode === 1 && recorder.position()?.phase === DrsPhase.waiting));
+}
+
+function modernBrewControls() {
+  return state.startPhase !== null;
+}
+
+function brewArming() {
+  return state.enabled && ['taring', 'awaiting_water', 'awaiting_drop'].includes(state.startPhase);
+}
+
+function modernBrewActive() {
+  return state.enabled && (state.timerRunning || brewArming());
+}
+
+function modernBrewBusy() {
+  return modernBrewControls() && state.enabled && (modernBrewActive() || Boolean(timerRequest?.modern));
+}
+
+function clearTimerRequest() {
+  clearTimeout(timerRequest?.timeout);
+  timerRequest = undefined;
+}
+
+function trackTimerAction(wasActive, legacyStart, modern = false) {
+  clearTimerRequest();
+  timerMessage = '';
+  if (legacyStart) elements.recipeStartStatus.textContent = 'Starting recipe...';
+  const timeout = setTimeout(() => {
+    timerRequest = undefined;
+    if (modern) timerMessage = wasActive ? 'Stop not confirmed. Check the scale.' : 'Start not confirmed. Check the scale.';
+    if (legacyStart) elements.recipeStartStatus.textContent = 'Start not confirmed. Check the scale.';
+    render();
+  }, 2500);
+  timerRequest = { wasActive, mode: state.mode, legacyStart, modern, timeout, phase: state.startPhase,
+    cancelBeforeAck: modern && wasActive && !modernBrewActive() };
+  if (!wasActive) clearPreviousTrace();
+  render();
+}
+
+function observeBrewStart(message, wasRunning) {
+  const status = message.type === 'status';
+  const phase = status ? message.drs_start : message.drs?.start;
+  if (!state.enabled && timerRequest?.modern) clearTimerRequest();
+  if (!startPhases.includes(phase)) {
+    return;
+  }
+  const previous = state.startPhase;
+  state.startPhase = phase;
+  if (previous !== phase || wasRunning !== state.timerRunning) timerMessage = '';
+  const request = timerRequest;
+  if (!request?.modern) return;
+  const active = modernBrewActive();
+  if (!state.enabled || state.mode !== request.mode) clearTimerRequest();
+  else if (request.wasActive) {
+    if (active && request.cancelBeforeAck) timerRequest = { ...request, cancelBeforeAck: false };
+    else if (!active && (!request.cancelBeforeAck || !status)) clearTimerRequest();
+  } else if (active || (phase === 'tare_failed' && (request.phase !== phase || !status))) {
+    clearTimerRequest();
+    if (active && historyPanel.isArchived()) historyPanel.showLive();
+  }
+}
+
+function brewStartStatus() {
+  if (timerRequest?.modern) return timerRequest.wasActive ? 'Stopping...' : 'Waiting for scale...';
+  return timerMessage || startStatus[state.startPhase] || '';
+}
+
+function placeTimerAction(inRecipe) {
+  if (timerInRecipe === inRecipe) return;
+  timerInRecipe = inRecipe;
+  const focused = document.activeElement === elements.timerAction;
+  const host = inRecipe ? elements.recipeAction.parentElement : elements.brewActions;
+  host.append(elements.timerAction);
+  if (focused && !elements.timerAction.disabled) elements.timerAction.focus({ preventScroll: true });
+}
+
+function pourGuideMode() {
+  return state.enabled && state.mode === 0 && recipeGuide.selected() ? 'recipe' : drsScaleGuideMode();
+}
+
+function showModeButton(button, selected, disabled) {
+  const pressed = String(selected);
+  if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
+  button.disabled = disabled;
+}
+
+function showBrewingModes(pourOver, busy, workflow) {
+  elements.brewingModes.hidden = busy;
+  for (const [button, mode] of brewModeButtons)
+    showModeButton(button, state.mode === mode, !state.enabled || workflowPending || busy);
+  const method = pourOver ? 'pour-over' : 'espresso';
+  if (elements.brewMethod.getAttribute('data-mode') !== method) elements.brewMethod.setAttribute('data-mode', method);
+
+  const hideWorkflow = !pourOver || busy;
+  if (!pourOver && document.activeElement && elements.workflowRegion.contains(document.activeElement))
+    elements.modeEspresso.focus();
+  if (elements.workflowRegion.inert !== hideWorkflow) {
+    elements.workflowRegion.inert = hideWorkflow;
+    elements.workflowRegion.setAttribute('aria-hidden', String(hideWorkflow));
+  }
+  for (const [mode, button] of workflowButtons)
+    showModeButton(button, mode === workflow, workflowPending || hideWorkflow);
+  if (elements.workflow.getAttribute('data-mode') !== workflow) elements.workflow.setAttribute('data-mode', workflow);
+  if ((!state.extraction && elements.workflowStatus.textContent === workflowExitNotice) || !pourOver)
+    elements.workflowStatus.textContent = '';
+}
+
+async function selectFreeWorkflow(practice) {
+  if (elements.workflowRegion.inert || workflowPending) return;
+  elements.workflowStatus.textContent = '';
+  const guide = pourGuideMode();
+  if (guide !== 'free') {
+    if (state.extraction && !modernBrewControls() && (guide !== 'recipe' || !drsDeviceSupportsIdleRecipeSwitch())) {
+      elements.workflowStatus.textContent = workflowExitNotice;
+      elements.extraction.focus();
+      return;
+    }
+    if (!drsDeviceCanApply()) {
+      elements.workflowStatus.textContent = 'Scale guidance unavailable.';
+      return;
+    }
+    const connection = socket;
+    workflowPending = true;
+    elements.workflowStatus.textContent = 'Switching to ' + (practice ? 'Practice...' : 'Free...');
+    render();
+    try {
+      await drsTransfer({ version: 2, mode: 'free' });
+      elements.workflowStatus.textContent = '';
+    } catch (error) {
+      elements.workflowStatus.textContent = error.message || 'Could not stop guidance.';
+      return;
+    } finally {
+      workflowPending = false;
+      render();
+    }
+    if (socket !== connection || !state.enabled || elements.workflowRegion.inert) return;
+  }
+  brewTools.select(practice);
+  if (practice && historyPanel.isArchived()) historyPanel.showLive();
+  render();
+}
+
 function render() {
-  elements.timer.textContent = state.mode === 1 ? `${state.timer}s` : formatMinutes(state.timer);
-  elements.flow.textContent = `${state.flow.toFixed(1)} g/s`;
+  const pourOver = state.mode === 0;
+  const modern = modernBrewControls();
+  const timerActive = drsTimerActive();
+  if (timerRequest && !timerRequest.modern && (!state.enabled || !state.extraction || timerRequest.mode !== state.mode ||
+      timerRequest.wasActive !== timerActive)) {
+    clearTimerRequest();
+  }
+  const modernBusy = modernBrewBusy();
+  const recipeIssue = !state.enabled ? 'Enable SofronioDRS on the scale to use a recipe.'
+    : !pourOver ? 'Switch to Pour over to use a recipe.'
+    : modernBusy || timerActive ? 'Finish or stop the current brew to use a recipe.' : '';
+  if (recipeIssue !== recipeBrewIssue) {
+    recipeBrewIssue = recipeIssue;
+    document.dispatchEvent(new CustomEvent('drs-recipe-access', { detail: recipeIssue }));
+  }
+  if (guidanceLocked !== modernBusy) {
+    guidanceLocked = modernBusy;
+    historyPanel.updateMode();
+  }
+  const practice = brewTools.selected();
+  const practiceRunning = practice && state.enabled && state.timerRunning;
+  const liveGuide = state.enabled && pourOver && recipeGuide.selected();
+  const oldGuide = state.enabled && pourOver && !recipeGuide.supported() && Boolean(drsSelectedRecipeName());
+  const guided = !practice && oldGuide;
+  const guideMode = pourGuideMode();
+  const ghost = state.enabled && state.mode === 0 && !practice && guideMode === 'ghost';
+  const practiceBlocked = practice && guideMode !== 'free';
+  elements.pourSettings.hidden = !pourOver || modernBusy;
+  elements.brewStatus.hidden = !pourOver || workflowPending || (liveGuide && !practice);
+  const modernStatus = modern ? brewStartStatus() : '';
+  recipeGuide.show(state.enabled && pourOver && !practice, state.weight, modern, modernBusy,
+    state.timerRunning ? '' : modernStatus);
+  const recipeShown = recipeGuide.shown();
+  const liveRecipeBusy = recipeShown && (recipeGuide.inProgress() || recipeGuide.starting());
+  elements.recipeAction.disabled = workflowPending && !liveRecipeBusy;
+  elements.brewActions.classList.toggle('unified', modern);
+  elements.brewActions.classList.toggle('guided', recipeShown);
+  elements.brewActions.classList.toggle('practice-controls', practice);
+  elements.practiceTargetControls.hidden = !practice || !pourOver || (modern ? modernBusy : practiceRunning);
+  elements.brewActions.hidden = recipeShown && (modern || !state.extraction || liveRecipeBusy || drsDeviceSupportsIdleRecipeSwitch());
+  if (modern) {
+    const status = recipeShown && !state.timerRunning ? '' : modernStatus;
+    if (elements.recipeStartStatus.textContent !== status) elements.recipeStartStatus.textContent = status;
+  } else if (!guided || timerActive || !state.extraction) {
+    const hint = guided && !timerActive
+      ? 'Tare, then start when the scale says Square: Start. Follow the scale display.' : '';
+    if (elements.recipeStartStatus.textContent !== hint) elements.recipeStartStatus.textContent = hint;
+  }
+  if (!modern && guided && !timerActive && !elements.recipeStartStatus.textContent)
+    elements.recipeStartStatus.textContent = 'Tare, then start when the scale says Square: Start. Follow the scale display.';
+  const recipeBusy = liveRecipeBusy || (modernBusy && recipeShown) || (guided && (timerActive || timerRequest?.legacyStart === true));
+  const pourBusy = pourOver && (recipeBusy || (state.enabled && state.timerRunning));
+  const workflow = guideMode === 'free' ? (practice ? 'practice' : 'free') : guideMode === 'recipe' ? 'recipe' : '';
+  const showWeightTargets = (!pourOver || workflow === 'free') && !workflowPending && !modernBusy && !timerActive && !timerRequest;
+  targets.showWeight(showWeightTargets ? state.mode : null);
+  showBrewingModes(pourOver, modern ? modernBusy : pourBusy, workflow);
+  elements.readout.classList.toggle('recipe-active', recipeBusy);
+  const waitingForLiquid = modernBusy && !state.timerRunning && (modernBrewActive() || !timerRequest?.wasActive ||
+    timerRequest.cancelBeforeAck);
+  const elapsed = waitingForLiquid ? 0 : state.timer;
+  elements.timer.textContent = state.mode === 1 ? `${elapsed}s` : formatMinutes(elapsed);
+  elements.flow.textContent = (waitingForLiquid || recipeShown && recipeGuide.awaitingWater()) ? '\u2014' : `${state.flow.toFixed(1)} g/s`;
   elements.ratio.textContent = `1:${state.ratio.toFixed(1)}`;
   elements.dose.textContent = `${state.dose.toFixed(1)} g`;
   elements.extraction.textContent = !state.enabled ? 'DRS unavailable'
-    : state.extraction ? 'Disable extraction' : 'Enable extraction';
-  elements.modePour.classList.toggle('active', state.mode === 0);
-  elements.modeEspresso.classList.toggle('active', state.mode === 1);
-  elements.timerStart.classList.toggle('active', state.timerRunning);
+    : state.extraction ? recipeShown ? 'Exit extraction' : 'Disable extraction'
+      : practice ? 'Prepare practice' : guided ? 'Prepare recipe'
+      : ghost ? 'Prepare Ghost' : 'Enable extraction';
+  const timerCommand = (modern ? modernBusy : timerActive) ? 'drs timer stop' : modern ? 'drs brew start' : 'drs timer start';
+  const timerLabel = modern ? (!state.enabled ? 'DRS unavailable' : modernBusy ? 'Stop' : 'Tare & start')
+    : timerActive ? (practice ? 'Stop practice' : 'Stop')
+      : guided ? 'Start recipe' : ghost ? 'Start Ghost' : practice ? 'Start practice' : 'Start';
+  if (elements.timerAction.dataset.command !== timerCommand) elements.timerAction.dataset.command = timerCommand;
+  if (elements.timerAction.textContent !== timerLabel) elements.timerAction.textContent = timerLabel;
+  elements.timerAction.classList.toggle('active', modern ? modernBusy : timerActive);
+  elements.rearmEspresso.hidden = modern || !state.enabled || state.mode !== 1 || !state.extraction || timerActive;
+  elements.rearmEspresso.disabled = Boolean(timerRequest);
   controls.forEach(button => {
-    button.disabled = !state.enabled || (!state.extraction && button.dataset.command.startsWith('drs timer '));
+    const command = button.dataset.command;
+    const timer = button === elements.timerAction;
+    if (modern) {
+      button.hidden = !timer;
+      button.disabled = !timer || !state.enabled || (timerRequest?.modern && timerRequest.wasActive) ||
+        (!modernBusy && (workflowPending || !targets.weightReady() || (practice && (practiceBlocked || !targets.practiceReady()))));
+      return;
+    }
+    const start = command === 'drs timer start';
+    button.hidden = practice && !(practiceRunning ? timer
+      : state.extraction ? timer || button === elements.tare : button === elements.extraction);
+    button.disabled = button.hidden || !state.enabled || (workflowPending && !state.timerRunning) ||
+      (recipeShown && (timer || button === elements.tare)) ||
+      (timer && (!state.extraction || Boolean(timerRequest))) ||
+      (practiceBlocked && !state.extraction && button === elements.extraction) ||
+      (start && (!targets.weightReady() || (practice && (state.mode !== 0 || practiceBlocked || !targets.practiceReady()))));
   });
+  const primary = modern || state.extraction && (!practiceBlocked || timerActive) ? elements.timerAction : elements.extraction;
+  for (const button of [elements.extraction, elements.timerAction]) {
+    button.classList.toggle('primary', (modern || !recipeShown) && button === primary);
+  }
+  placeTimerAction(modern && recipeShown);
   showShot();
 }
 
@@ -156,6 +545,7 @@ function applyStatus(message) {
   if (Number.isFinite(message.drs_ratio)) state.ratio = message.drs_ratio;
   if (Number.isFinite(message.drs_dose)) state.dose = message.drs_dose;
   if (state.enabled) {
+    recipeGuide.observe(message, 'drs_guide');
     recorder.status(message.drs_shot, message.interval_ms);
   } else {
     recorder.disable();
@@ -179,6 +569,7 @@ function applyWeight(message) {
   if (Number.isFinite(drs.dose)) state.dose = drs.dose;
   if (Number.isFinite(drs.timer)) state.timer = drs.timer;
   state.timerRunning = drs.trun === 1;
+  recipeGuide.observe(drs, 'guide');
   if (recorder.weight(drs, message.ms) && socket?.readyState === WebSocket.OPEN) socket.send('status');
 }
 
@@ -190,10 +581,29 @@ function handleMessage(event) {
     return;
   }
   if (!message || typeof message !== 'object') return;
+  const previousMode = state.mode;
+  const wasRunning = state.timerRunning;
+  const wasArming = brewArming();
+  const previousBrew = visibleBrew();
+  const previousRecipe = recipeGuide.identity();
   if (message.type === 'status') {
     applyStatus(message);
   } else {
     applyWeight(message);
+  }
+  observeBrewStart(message, wasRunning);
+  const arming = !wasArming && brewArming();
+  if (arming) clearPreviousTrace(previousBrew);
+  if (state.enabled && state.mode === 0 && recipeGuide.selected() && (arming || previousRecipe !== recipeGuide.identity()))
+    refreshRecipePlan();
+  if (state.enabled && state.mode === 0 && recipeGuide.inProgress() && brewTools.selected()) brewTools.select(false);
+  brewTools.observe(state);
+  const live = visibleBrew();
+  if (state.mode === 0 && historyPanel.isArchived() && historyPanel.reference() && live?.phase === DrsPhase.brewing &&
+      (previousBrew?.phase !== live.phase || previousBrew[drsCaptureKey] !== live[drsCaptureKey])) historyPanel.showLive();
+  if (state.mode !== previousMode) {
+    if (state.mode !== 0) brewTools.select(false);
+    historyPanel.updateMode();
   }
   render();
 }
@@ -205,6 +615,7 @@ function connect() {
     if (socket !== connection) return;
     setConnection(true);
     connection.send('status');
+    drsProbeOnConnect();
   });
   connection.addEventListener('message', event => {
     if (socket === connection) handleMessage(event);
@@ -212,7 +623,14 @@ function connect() {
   connection.addEventListener('close', () => {
     if (socket !== connection) return;
     setConnection(false);
+    drsProbeOnClose();
     state.enabled = false;
+    state.startPhase = null;
+    timerMessage = '';
+    clearTimerRequest();
+    recipePlanRequest = null;
+    recipeGuide.disconnect();
+    brewTools.disconnect();
     recorder.disconnect();
     render();
     scheduleReconnect();
@@ -229,7 +647,8 @@ function scheduleReconnect() {
 }
 
 function downloadShot(format) {
-  const shot = historyPanel.displayed(recorder.visible());
+  if (brewTools.selected() && !historyPanel.isArchived()) return;
+  const shot = historyPanel.displayed(showableTrace(visibleBrew()));
   if (!shot?.result || !shot.samples.length) return;
   const csv = format === 'csv';
   const data = drsTraceJson(shot, historyPanel.metadata(shot));
@@ -242,17 +661,53 @@ function downloadShot(format) {
   document.body.append(link);
   link.click();
   link.remove();
-  elements.settings.hidePopover();
+  drsCloseMenu(elements.settings);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 controls.forEach(button => {
   button.addEventListener('click', () => {
-    if (!button.disabled && socket?.readyState === WebSocket.OPEN) socket.send(button.dataset.command);
+    const command = button.dataset.command;
+    if (button.disabled || !sendCommand(command)) return;
+    if (button === elements.timerAction) {
+      if (modernBrewControls()) {
+        trackTimerAction(command === 'drs timer stop', false, true);
+        return;
+      }
+      const start = command === 'drs timer start';
+      trackTimerAction(!start, start && !recipeGuide.supported() && Boolean(drsSelectedRecipeName()));
+    }
   });
 });
+elements.rearmEspresso.addEventListener('click', () => {
+  if (elements.rearmEspresso.hidden || elements.rearmEspresso.disabled || !sendCommand('drs timer zero')) return;
+  drsCloseMenu(elements.settings);
+});
+for (const [button, mode, command] of brewModeButtons) {
+  button.addEventListener('click', () => {
+    if (!button.disabled && state.mode !== mode) sendCommand(command);
+  });
+}
 elements.exportCsv.addEventListener('click', () => downloadShot('csv'));
 elements.exportJson.addEventListener('click', () => downloadShot('json'));
-
+elements.shotBackLive.addEventListener('click', () => {
+  historyPanel.showLive();
+  elements.shotHeading.focus();
+});
+elements.useFree.addEventListener('click', () => selectFreeWorkflow(false));
+elements.viewPractice.addEventListener('click', () => selectFreeWorkflow(true));
+document.addEventListener('drs-device', () => {
+  if (drsScaleGuideMode() !== 'free') brewTools.select(false);
+  const label = drsGuidanceLabel();
+  if (elements.brewStatus.textContent !== label) elements.brewStatus.textContent = label;
+  render();
+});
+document.addEventListener('drs-show-brew', () => {
+  if (!state.timerRunning && !modernBrewBusy()) brewTools.select(false);
+  render();
+  const next = modernBrewControls() ? elements.timerAction : state.mode === 1 ? elements.modePour : recipeGuide.shown() ? elements.recipeAction
+    : state.extraction ? elements.tare : elements.extraction;
+  (next.disabled ? document.getElementById('settings-toggle') : next).focus();
+});
 render();
 connect();

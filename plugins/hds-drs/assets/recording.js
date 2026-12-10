@@ -1,5 +1,7 @@
 const DrsPhase = Object.freeze({ idle: 0, waiting: 1, brewing: 2, finished: 3 });
 const maxDrsSamples = 4096;
+const drsCaptureKey = Symbol();
+const drsPracticeKey = Symbol();
 
 function drsUint32(value) {
   return Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
@@ -45,7 +47,7 @@ function readDrsShot(raw) {
 }
 
 function drsCapture(position, partial) {
-  return { ...position, samples: [], partial, gap: false };
+  return { ...position, [drsCaptureKey]: Symbol(), samples: [], partial, gap: false };
 }
 
 function attachDrsMetadata(capture, meta, interval) {
@@ -125,21 +127,22 @@ function makeDrsRecorder() {
     },
     status(raw, cadence) {
       const meta = readDrsShot(raw);
-      if (!meta || (position && (position.id !== meta.id || position.phase > meta.phase))) return;
-      if (timerRunning && position?.id === meta.id &&
-          meta.phase === DrsPhase.waiting && meta.timer_start_ms === null) return;
+      if (!meta) return;
+      const newOrigin = active?.id === meta.id && active.origin_ms !== undefined && active.origin_ms !== meta.origin_ms;
+      const waitingForStart = meta.phase === DrsPhase.waiting && meta.timer_start_ms === null;
+      if (position && (position.id !== meta.id || (!newOrigin && position.phase > meta.phase))) return;
+      if (!newOrigin && timerRunning && position?.id === meta.id && waitingForStart) return;
       requestedAt = null;
       if ([100, 200, 500].includes(cadence)) interval = cadence;
       if (!sameDrsPosition(position, meta)) arrive(meta);
       if (active?.id === meta.id) {
-        const prior = active.origin_ms !== undefined && active.origin_ms !== meta.origin_ms;
-        if (meta.timer_start_ms === null && meta.phase === DrsPhase.waiting) {
+        if (newOrigin) active = drsCapture(meta, true);
+        timerRunning = drsUint32(meta.timer_start_ms);
+        if (waitingForStart) {
           primed = true;
-          active = attachDrsMetadata({ ...active, partial: false, gap: false }, meta, interval);
-        } else {
-          timerRunning = drsUint32(meta.timer_start_ms);
-          active = attachDrsMetadata(prior ? drsCapture(meta, true) : active, meta, interval);
+          active = { ...active, partial: false, gap: false };
         }
+        active = attachDrsMetadata(active, meta, interval);
       }
       if (meta.phase !== DrsPhase.finished) return;
       held = { ...meta, samples: [] };
@@ -166,6 +169,14 @@ function makeDrsRecorder() {
     },
     visible() {
       return active ?? held ?? completed;
+    },
+    position() { return position; },
+    markPractice(capture, practice) {
+      const mark = shot => shot?.[drsCaptureKey] === capture ? { ...shot, [drsPracticeKey]: practice } : shot;
+      const shared = held === completed;
+      active = mark(active);
+      completed = mark(completed);
+      held = shared ? completed : mark(held);
     },
   };
 }

@@ -2,8 +2,8 @@
   "schema": 2,
   "id": "hds-drs",
   "name": "SofronioDRS",
-  "description": "Adds pour-over and espresso extraction modes with a dedicated scale screen and web app.",
-  "tooltip": "Compile-time extraction modes with timers, flow, dose, and brew ratio on the OLED and at /apps/hds-drs/. Uses the existing webserver, websocket, and LittleFS features; it does not start a second web server.",
+  "description": "Adds extraction, shot comparison, pour-over targets and flow practice in the dashboard, plus OLED guidance on main and v3.1.18.",
+  "tooltip": "Record and compare brews at /apps/hds-drs/. On main and v3.1.18, choose one of three built-in recipes, save one custom recipe, or load a Ghost for OLED guidance.",
   "version": "0.1.0",
   "firmware_refs": ["main", "v3.1.17", "v3.1.18"],
   "requires": ["webserver", "websocket", "littlefs"],
@@ -16,8 +16,8 @@
     "v3.1.18": "patches/v3.1.18.patch"
   },
   "budget": {
-    "firmware_flash_bytes": 24576,
-    "static_ram_bytes": 1024,
-    "littlefs_bytes": 86016
+    "firmware_flash_bytes": 32768,
+    "static_ram_bytes": 3072,
+    "littlefs_bytes": 360448
   }
 }

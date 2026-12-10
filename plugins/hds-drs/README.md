@@ -16,36 +16,33 @@ show **Confirm Stop**. Confirm the grinder has stopped before retrying.
 
 ## Controls
 
-- **Square, short:** Enter extraction from weighing. DRS uses the displayed
-  dose if it is at least 3 g, or the configured dose for the current mode.
-  In extraction, short press cycles through start, stop, and reset.
+- **Square, short:** Tare and wait for the first pour or espresso drop. Press
+  again to cancel the wait or stop a running brew.
 - **Square, long:** Leave extraction or cancel container capture.
-- **Circle, short:** Tare. In extraction, this stops a running timer or
-  resets a stopped one before taring.
+- **Circle, short:** Manual tare. It is not required before starting a brew.
 - **Circle, long:** Switch between pour-over and espresso. App Text takes
-  display priority while a prompt is visible; long press dismisses it.
+  display priority while its prompt is visible, except during guided
+  extraction. Long press dismisses a visible App Text prompt.
 
-For pour-over, tare before pouring. The timer starts on a weight gain above
-1 g after the three-second delay and stops when you remove the cup (a drop of
-at least 50 g from a stable reading). For espresso, enter extraction with an
-empty scale. Placing a stable cup over 30 g starts the timer once the cup tare
-completes by default. The DRS **Start** setting can instead start the timer at
-the first detected drop. Both show the delay from cup tare to first drop.
-Auto-stop requires a first drop and settled weight at least seven
-seconds after that drop. The OLED shows weight, timer, first-drop time (in
-espresso), flow, dose, and brew ratio. Flow is estimated over a short window
-of fresh weight samples. If drift compensation masks a slow pour, adjust it
-in the Scale menu.
+For pour-over, put the dosed dripper and server on the scale before pressing
+**Square**. For espresso, put the empty cup on the scale first. Wait until
+the scale is ready before pouring or starting the machine. The timer stays
+at zero until the scale detects liquid. Espresso still shows the delay from
+tare to the first drop. The former **Start** menu setting is no longer needed.
+
+Automatic stop still works when lifting the pour-over vessel and when
+espresso flow has settled after the minimum shot time. The OLED shows
+weight, timer, flow, dose and ratio. If drift compensation masks a slow
+pour, adjust it in the Scale menu.
 
 The OLED holds the last result after a completed brew, even after the cup
 is lifted. It shows the final net weight, time, ratio, and average and peak
-flow. Reset, start another brew, or leave extraction to clear the result.
+flow. Start another brew or leave extraction to clear the result.
 It is not saved across restarts.
 
-For another automatic espresso shot, remove the cup and use **Reset**, in
-either order. Reset clears the result but does not tare the cup if it is
-still in place. Once the empty platform settles and zeros, place the next
-empty cup and let DRS auto-tare it.
+The dashboard uses **Tare & start** and **Stop** on the same button. No
+separate extraction or reset action is needed. This workflow requires the
+updated DRS firmware; older builds retain the previous dashboard controls.
 
 Open `/apps/hds-drs/` before brewing to record net weight and flow in the
 browser. The settings cog contains the theme toggle, shot history, and
@@ -53,13 +50,16 @@ import and export commands. Until a theme choice is saved, DRS follows your
 device. DRS works without the default web apps and shares their theme
 preference when they are served at the same address.
 
-Both plots start at the same zero as the OLED timer. With **1st drop**
-selected, the plots stay empty while waiting and mark the first drop at zero.
-With **Cup tare** selected, the plots start at tare and mark the drop later.
+Both plots start at the same zero as the OLED timer. They stay empty while
+waiting for liquid. In espresso, the first drop is marked at zero.
 On phones, the live weight and timer stay visible while scrolling the plots.
 Completed traces with samples are saved automatically in this browser.
-Shot history highlights the trace on screen. Select a saved trace to view
-it, use the pencil to name or rename it, or select **Live trace** to return
+Two tabs recording the same samples share one history entry; different partial
+recordings stay separate. A failed save retries once. If it still fails,
+reopen Shot history while the completed brew is on screen to try again, or
+export the trace before starting another brew.
+Shot history marks the saved trace on screen. Tap a shot to view it, or
+use its three-dot menu to rename it. **Back to live** on the chart returns
 to the current shot. History keeps the newest 100 entries and removes the
 oldest when it saves or imports another one. It is specific to the browser
 and scale address; clearing site data removes it.
@@ -70,8 +70,8 @@ CSV exports by their contents. JSON also preserves saved names and target
 details. Importing a trace that is already saved opens the local copy
 without changing its name or position in the list. Late arrivals and
 dropped connections during a shot can leave a partial recording with gaps.
-Closing the page during a shot can lose unsaved samples. No curve is
-stored on the scale.
+Closing the page during a shot can lose unsaved samples. The scale does not
+record shot history on its own.
 
 Use **Target: On/Off** in the DRS settings to enable or disable warnings.
 Use the **Ratio + / -** rows to adjust from 1:1.0 to 1:4.0, even while the
@@ -79,11 +79,9 @@ target is off. The scale remembers the ratio. New setups start off at 1:2.0.
 Changes apply to the next shot. For an 18 g dose and a 1:2.0 target, the OLED
 warns at 34 g and marks the target reached at 36 g. This is only a visual
 cue; it does not stop the timer or the machine.
-The dashboard shows progress toward the target and colors the bar and weight
-blue below the range, green within 2 g below or at the target, and red above
-it. The completed result keeps its own color and target even after the cup
-is lifted.
-Espresso shots with no target stay neutral and show `No target set`.
+By default the dashboard follows this scale target. The completed result
+keeps its own color and target even after the cup is lifted. Espresso shots
+with no scale target stay neutral and show `No target set`.
 
 Use **Set Container** to capture the empty container. Tare the clear scale,
 place the container, and wait for a stable reading of at least 1 g. Toggle
@@ -91,12 +89,173 @@ place the container, and wait for a stable reading of at least 1 g. Toggle
 between container weight minus 5 g and plus 25 g. The mode label shows `*`
 while subtraction applies. Extraction weight uses tare instead.
 
+## Dashboard targets and flow practice
+
+In **Pour over > Free**, set the water target directly below the readout.
+Switch **Use target** on, enter the ratio, and set a single tolerance in
+grams for either side of the goal. The switch saves immediately; numbers
+save when you finish editing the field. Older asymmetric tolerances stay
+in effect until you replace them.
+
+The free pour-over target starts off at 1:15 with a -2/+2 g range. With
+16 g of coffee, that gives 240 g of added water and an inclusive 238-242 g
+range. Neither dashboard target replaces an active guide or stops the timer.
+
+Espresso follows the scale target unless you enable a browser override
+(initially 1:2 with a tolerance of 2 g). **Use scale target** removes the
+override without changing the OLED settings.
+
+In **Pour over > Practice**, use **Flow target** to enable the rate and
+tolerance, or leave it off. Place your vessel, then select **Tare & start**.
+The flow chart shows the enabled target as a dashed line. The line and score
+keep the target for that run even when you edit the next one. Selecting
+Practice on an idle scale turns off any active recipe or
+Ghost without deleting it. The live meter uses the scale's existing flow
+reading and shows when to pour faster or slower with a target enabled.
+The result gives variation in g/s and, when
+a target is set, the percentage of measured time in range. Measured pauses
+count; gaps do not. At least three seconds of scored measurements and 3 g
+of measured gain are required. Disconnecting ends the exercise as partial.
+
+Preferences stay in this browser. Dashboard targets are fixed at the start
+of a run and shown live and on the immediate result. They do not change
+the OLED or the trace; espresso traces still preserve the scale's original
+target. Practice is not available in shot history, exports, or Ghosts.
+
+## Guided pour-over
+
+In Pour-over, choose **Recipe** and pick a recipe to read its dose, total
+water, preparation, steps, and notes. Browsing does not select it on the
+scale. Choose **Use recipe** to brew it as written, or **Edit** to change it.
+**Preview** lets you read a valid draft without saving or activating it.
+**New recipe** opens the editor directly.
+Steps can be inserted, duplicated, reordered or removed. Choose 1-50 seconds
+from the duration picker, tap plus or minus, or use **Other...** for longer times.
+Pour targets are cumulative water weights, not the amount of each pour.
+A timed **Pour** has one **Pour time** for both the countdown and pace.
+For 50 g in 10 s followed by a pause, add a 10 s Pour and a separate **Wait**.
+The Wait keeps the cumulative gram target visible for topping up. Stir,
+Swirl, Press, and text cues also have just one duration. A weight-driven
+pour still advances by weight; its optional pour time sets a pace, not a deadline.
+Recipes saved with a separate pour pace or an unpaced interval keep their
+original **Interval timer**. Choose **Pour timer** to use a single timed pour instead.
+
+Timed steps can show a wait, a manual action such as stirring or swirling,
+or your own text. The optional OLED cue uses up to 48 printable ASCII
+characters. It appears on the bottom line of the DRS screen, centered if it
+fits and scrolling if it does not. Weight, timer, and step target stay in
+view. Brewer, grind, temperature, and longer brew notes are available under
+**Preparation** in the browser and in recipe JSON, not on the scale. The
+coffee amount shown there is the recipe dose, not a measurement.
+
+**Use recipe** saves your edits in the browser and selects that version on
+the idle scale. The picker lists **(original)** and **(edited)** separately
+once you edit a preset. Using the original leaves the edited copy intact.
+Changes to dose or brew steps go into the scale's one **Custom** slot; the
+factory recipe stays unchanged. Preparation and notes stay in this browser.
+**Use recipe** is disabled with a reason when the scale cannot activate it.
+Only an unsaved draft also offers **Save in browser**. That keeps the edit on
+this browser without activating it or replacing the scale's custom slot.
+
+Using a recipe on the scale returns to the brew view without starting. Place the
+dosed dripper and server on the scale, then select **Tare & start**. After
+tare, the recipe waits for the first water before starting its countdown
+and showing pace.
+Older firmware still uses **Prepare recipe**, **Tare**, and **Start recipe**
+when the scale shows `Square: Start`; follow its OLED for the recipe steps.
+
+In **Settings > SofronioDRS > Brew**, choose free brewing, a built-in recipe,
+or your saved custom recipe. From weighing, hold both buttons to open the
+menu. Tap **Circle** to navigate and **Square** to cycle the **Brew** row.
+The **Custom** slot is the last recipe saved to the scale; select it again
+after a reboot. In pour-over mode, place the dosed dripper and server on
+the scale and tap **Square** once to tare and arm the recipe without WiFi.
+Both displays show the current step. When a pour has a pace target, it rises
+from the previous cumulative goal to the current one over the intended
+pouring time. At 4 s into a 50 g pour over 10 s, aim for 20 g, with 18-22 g
+in range. The dashboard shows the band in color; the OLED shows `LOW`,
+`OK`, or `HIGH`. During a pause, both displays keep the preceding pour's
+cumulative target visible, including during a stir, swirl, press, or text cue.
+If the timer advances at 47 of 50 g, add the remaining 3 g during the pause.
+The countdown continues; only the next pour changes the target. Drawdown
+keeps the final water target until you stop the brew.
+
+**Tare & start** clears the previous live chart without deleting its saved
+trace. The dashboard can show the scale's **Recipe plan** as a dashed line
+from timer zero, separate from a recorded reference. The plan uses declared
+times and pace targets; it does not invent a pour time for an untimed,
+unpaced step or a duration for drawdown.
+Finish after drawdown with **Stop** or **Square**. After stopping
+or canceling, choose **Free**, **Practice**, or another **Recipe** directly.
+Older firmware still requires **Exit extraction** before switching.
+
+### Built-in recipes
+
+Targets below are cumulative. The scale guides weight and timing; use the
+original recipe for grind, water temperature, and pouring technique. It
+does not detect swirling or the end of drawdown.
+
+| On the scale | Coffee / water | Pour starts and targets | Manual steps and timing notes |
+| --- | --- | --- | --- |
+| **Hoffmann 1-Cup** ([James Hoffmann, Hario](https://www.hario-usa.com/blogs/recipes-and-more-from-friends/james-hoffmann-1-cup-v60-technique)) | 15 g / 250 g | `0:00` 50 g, `0:45` 100 g, `1:10` 150 g, `1:30` 200 g, `1:50` 250 g | Pour the bloom by `0:10` for the first swirl, and swirl again after the last pour at `2:00`. Expected drawdown around `3:00`. |
+| **Kasuya 4:6** ([Tetsu Kasuya, Hario](https://www.hario-europe.com/blogs/hario-community/v60-ambassadors-tetsu-kasuya)) | 20 g / 300 mL | `0:00` 50 g, `0:45` 120 g, `1:30` 180 g, `2:10` 240 g, `2:40` 300 g | The scale uses 1 g per published mL as a brewing convention. Reach each target and hold until the next start; the source does not specify pour durations. Remove the dripper at `3:30`. |
+| **Howell V60** ([George Howell Coffee, V60-02](https://georgehowellcoffee.com/pages/brew-guide-hario-v60)) | 26 g / 390 g | `0:00` 65 g, `0:30` 130 g, `1:00` 195 g, `1:30` 260 g, `2:00` 325 g, `2:30` 390 g | The preset uses 26 g within the published 25–28 g range. Pour for 15 s, then let it drain for 15 s between pours. Expected drawdown around `3:30`. |
+
+## Recipe Ghosting
+
+In **Settings > Shot history**, choose **Use as dashboard reference** from the three-dot
+**Shot actions** menu beside a pour-over shot.
+In Pour-over this returns you to the dashboard. The dashboard shows the
+reference as dashed lines and follows your next pour-over when its timer
+starts, even if a saved shot was open. To compare two saved shots, tap a
+different shot in history to open its trace. The weight
+difference is shown only where the reference has samples around the current
+time. It does not bridge gaps or extend past the recorded curve. The browser
+selection lasts until you clear it or reload. Saved pour-overs can be
+compared even when the scale is in Espresso mode, without changing its mode.
+In Shot history, **Reference** marks the Ghost; **On chart** marks the
+saved shot currently being viewed. **Back to live** on the chart returns
+to the current brew without clearing the reference.
+
+In **Shot actions**, **Use on OLED** loads a single reference on the
+scale instead of a recipe. It is not needed for the live dashboard comparison.
+It accepts a complete continuous trace with at least two usable
+one-second checkpoints and no more than ten minutes of recorded time.
+Start pour-over as usual (automatic or manual). The OLED shows the weight
+difference where the reference covers the timer. The **Clear reference**
+button on the history banner only clears the dashboard overlay; **Free
+brewing** also stops the scale guidance. **Shot actions > Delete shot**
+asks for confirmation before removing that shot from this browser.
+
+**Shot actions > Edit as recipe** estimates pours and pauses from a complete Ghost and
+opens a timed recipe draft. You can change the name, dose, targets, and
+durations before saving. Opening the draft does not change the original
+trace or the custom recipe on the scale.
+
+## Reconnect after restart
+
+From the dashboard on a trusted local WiFi network, choose **Use recipe**,
+**Use on OLED**, or **Free**. There is no confirmation step at the
+scale. The dashboard reports when the scale has accepted the selection.
+This changes guidance only; it does not tare, start a timer, or switch modes.
+
+Reconnecting never changes the scale's selection. **Free** turns off the
+active guide without deleting the saved recipe. An identical custom recipe
+can be selected again without rewriting it.
+**Restore OLED ghost from this browser** resends the last transferred Ghost only when you choose
+it on the same idle scale in Free brewing. The Ghost stays in browser
+storage; the scale keeps only a working copy in RAM. The three built-in
+recipes and the custom recipe remain selectable on the scale after a
+restart. The recipe library and shot history stay in the browser.
+
 ## WebSocket additions
 
-The dashboard sends `drs toggle`, `drs pour`, `drs espresso`, `drs tare`, and
-`drs timer start|stop|zero` to `/snapshot`. Its controls require an active DRS
-connection; the timer controls also require extraction. Dashboard mode
-changes apply for the current boot without writing settings.
+On updated firmware, the dashboard sends `drs brew start` to tare and arm a
+brew, and `drs timer stop` to stop or cancel it. The device reports the
+confirmed start state in `drs_start` (status frames) or `drs.start` (weight
+frames). States are `idle`, `taring`, `awaiting_water`, `awaiting_drop`, and
+`tare_failed`. Existing DRS timer and tare commands remain available.
+Dashboard mode changes apply for the current boot without writing settings.
 
 Status frames add `drs_enabled`, `drs_mode`, `drs_extraction`, `drs_weight`,
 `drs_flow`, `drs_ratio`, and `drs_dose`. Weight frames add `drs` with
@@ -116,15 +275,26 @@ pour-over timer start. Missing events and results use `null`. Phase is
 `0` idle, `1` waiting for the first drop, `2` brewing, or `3` finished.
 The firmware does not change the WebSocket rate to record a trace.
 
+On guided builds, the existing `drs_guide` and `drs.guide` objects also
+report the recipe `dose_g`, current `cue`, and optional `pace_g_s`.
+
 ## Compatibility
 
 - Requires `webserver`, `websocket`, and `littlefs`.
 - Supports `main`, `v3.1.18`, and `v3.1.17`. On these refs, it can share a build with
   `pressensor`, `grind-by-weight`, `energy-menu`, and `default-web-apps`.
+- Dashboard-controlled OLED guidance requires a custom build with the
+  updated `main` or `v3.1.18` DRS patch. On `v3.1.17` the
+  browser editor, history, and reference overlay still work; scale transfer
+  is unavailable.
+- Older guided builds still accept basic recipes. Mixed step timing, cues,
+  and independent pouring times require updated guided firmware. Earlier
+  recipes remain readable on both the updated scale and dashboard.
 - Uses existing WiFi setup and standard Decent BLE and USB interfaces.
   DRS-specific BLE commands are not implemented.
-- Stores container settings, dose defaults, and locally selected brew mode
-  in the `hds-drs` NVS namespace. Missing settings use pour-over mode, doses
+- Stores container settings, dose defaults, locally selected brew mode, and
+  one explicitly saved custom recipe in the `hds-drs` NVS namespace. Missing
+  settings use pour-over mode, doses
   of 16 g and 18 g, and no container subtraction. DRS adds no required keys
   to the base settings store.
 - Earlier PR builds' shared `hds` entries are left untouched, not imported.
@@ -132,16 +302,20 @@ The firmware does not change the WebSocket rate to record a trace.
 
 ## Validation status
 
-On the main firmware base, PlatformIO reports 23,212 additional bytes of
-program flash and 624 additional bytes of static RAM for the DRS build.
-The dashboard uses 83,289 bytes of staged LittleFS assets, including both
-the originals and their gzip copies.
+Run the browser logic checks with:
 
-Run `node plugins/hds-drs/test_web.cjs` for dashboard status and control checks
-with mocked WebSocket frames. The firmware patch includes host checks for
-extraction, storage, integration handoff, and OLED priority, plus the plugin
-contract used by the custom-build pipeline. This revision has not undergone
-live hardware validation.
+```sh
+node plugins/hds-drs/test_web.cjs
+node plugins/hds-drs/test_recipes.cjs
+node plugins/hds-drs/test_ghost.cjs
+node plugins/hds-drs/test_flow_practice.cjs
+node plugins/hds-drs/test_recorder_reconnect.cjs
+```
+
+The firmware patch includes host checks for extraction, recipe timing,
+idle-only transfer, custom-recipe storage, integration handoff, and OLED
+priority. The custom-build pipeline runs them with the plugin contract.
+These checks do not replace testing the OLED and buttons on a scale.
 
 ## License
 

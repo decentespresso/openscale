@@ -1,19 +1,54 @@
-function makeDrsHistoryPanel(getLiveShot, onTraceChange) {
+function drsHasPopover(menu) {
+  return typeof menu.showPopover === 'function' && typeof menu.hidePopover === 'function';
+}
+
+function drsCloseMenu(menu) {
+  if (drsHasPopover(menu)) menu.hidePopover();
+  else if (menu.open) menu.close();
+}
+
+function makeDrsHistoryPanel(getLiveShot, onTraceChange, canUsePourTools, canTransferGuidance = () => true) {
   const history = makeDrsHistory();
   const byId = id => document.getElementById(id);
   const settings = byId('drs-settings');
   const dialog = byId('shot-history');
+  const heading = byId('shot-history-heading');
+  const entries = byId('shot-history-entries');
   const list = byId('shot-history-list');
-  const liveButton = byId('shot-history-live');
   const listStatus = byId('shot-history-status');
   const status = byId('settings-status');
+  const menu = byId('shot-history-menu');
+  const menuIcon = byId('shot-history-menu-icon');
+  if (!drsHasPopover(settings)) {
+    settings.removeAttribute('popover');
+    menu.removeAttribute('popover');
+    const toggle = byId('settings-toggle');
+    toggle.removeAttribute('popovertarget');
+    toggle.addEventListener('click', () => {
+      settings.showModal();
+      settings.dispatchEvent(new Event('drs-menu-open'));
+    });
+  }
+  const rename = byId('shot-history-rename');
+  const deleteShot = byId('delete-shot');
   const nameForm = byId('shot-name-form');
   const nameInput = byId('shot-name');
+  const saveButton = byId('save-shot-name');
   const fileInput = byId('shot-file');
+  const ghostClear = byId('ghost-clear');
+  const ghostSend = byId('ghost-send');
+  const ghostEdit = byId('ghost-edit-recipe');
+  const ghostBanner = byId('ghost-reference-banner');
+  const ghostName = byId('ghost-reference-name');
+  const ghostCompare = byId('ghost-compare');
   const saved = new WeakMap();
   const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' });
   let archived = null;
-  let editing = null;
+  let reference = null;
+  let selected = null;
+  let ghostPacket = null;
+  let ghostRecipe = null;
+  let transferring = false;
   let request = 0;
   let noticeTimer;
 
@@ -23,17 +58,24 @@ function makeDrsHistoryPanel(getLiveShot, onTraceChange) {
     noticeTimer = setTimeout(() => { status.textContent = ''; }, 4500);
   }
 
-  function record(shot) {
-    if (!shot?.result || !shot.samples.length || saved.has(shot)) return;
-    const traceId = makeDrsTraceId();
-    const pending = history.save(shot, traceId).then(entry => {
+  function record(shot, retry = false) {
+    if (!shot?.result || !shot.samples.length) return;
+    const previous = saved.get(shot);
+    if (previous && !(retry && previous.failed)) return previous.pending;
+    const traceId = previous?.traceId ?? makeDrsTraceId(shot);
+    const pending = history.save(shot, traceId).catch(async () => {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      return history.save(shot, traceId);
+    }).then(entry => {
       saved.set(shot, { traceId, entry });
       return entry;
     }, () => {
-      notice('Could not save this shot.');
+      saved.set(shot, { traceId, failed: true });
+      notice('Shot not saved. Reopen Shot history to retry, or export the trace.');
       return null;
     });
     saved.set(shot, { traceId, pending });
+    return pending;
   }
 
   function show(shot, entry) {
@@ -45,9 +87,55 @@ function makeDrsHistoryPanel(getLiveShot, onTraceChange) {
     return dialog.open && request === token;
   }
 
-  async function openTrace(entry) {
+  function canReference(shot) {
+    return shot?.mode === 0 && Number.isFinite(shot.timer_start_ms) && shot.samples.length >= 2;
+  }
+
+  function updateActions() {
+    const pourOver = canUsePourTools();
+    const isReference = Boolean(reference && selected?.entry.key === reference.entry.key);
+    ghostBanner.hidden = !reference;
+    ghostName.textContent = reference ? `Reference: ${drsReferenceTitle(reference.entry)}` : '';
+    ghostCompare.hidden = !canReference(selected?.shot) || (isReference && !pourOver);
+    ghostCompare.disabled = !selected || transferring;
+    ghostCompare.textContent = isReference ? 'Compare live' : 'Use as dashboard reference';
+    ghostSend.hidden = !pourOver || !ghostPacket || !drsDeviceAvailable();
+    ghostSend.disabled = ghostSend.hidden || transferring || !canTransferGuidance() || !drsDeviceCanApply();
+    ghostEdit.hidden = !pourOver || !ghostRecipe;
+    ghostEdit.disabled = ghostEdit.hidden || transferring;
+  }
+
+  function setRenameMode(editing) {
+    nameForm.hidden = !editing;
+    entries.hidden = editing;
+  }
+
+  function shotDescription(entry) {
+    const method = entry.mode === 1 ? 'Espresso' : 'Pour over';
+    const weight = entry.weight.toFixed(entry.precision);
+    return {
+      title: entry.name || `${method} | ${weight} g`,
+      meta: `${entry.name ? `${method} | ${weight} g | ` : ''}${formatHeldTimer(entry.duration)} | ` +
+        `${dateFormat.format(entry.savedAt)}${entry.partial ? ' | Partial' : ''}`,
+    };
+  }
+
+  function prepareActions(shot, entry, source) {
+    selected = { shot, entry, source };
+    ghostPacket = canReference(shot) ? drsGhostPacket(shot, entry.name) : null;
+    ghostRecipe = null;
+    if (ghostPacket) {
+      try { ghostRecipe = drsRecipeFromGhost(ghostPacket.ghost, shot.dose_g); } catch {}
+    }
+    updateActions();
+  }
+
+  async function openEntry(entry, source) {
     const token = ++request;
-    listStatus.textContent = 'Opening trace...';
+    const closing = source && source === selected?.source && (drsHasPopover(menu) ? menu.matches(':popover-open') : menu.open);
+    drsCloseMenu(menu);
+    if (closing) return;
+    listStatus.textContent = 'Opening shot...';
     try {
       const shot = await history.read(entry.key);
       if (!isCurrent(token)) return;
@@ -55,73 +143,94 @@ function makeDrsHistoryPanel(getLiveShot, onTraceChange) {
         listStatus.textContent = 'This trace is no longer saved.';
         return;
       }
-      show(shot, entry);
-      dialog.close();
+      listStatus.textContent = '';
+      if (source) {
+        prepareActions(shot, entry, source);
+        if (drsHasPopover(menu)) menu.showPopover({ source });
+        else menu.showModal();
+      } else {
+        show(shot, entry);
+        dialog.close('trace');
+      }
     } catch {
       if (isCurrent(token)) listStatus.textContent = 'Could not open this trace.';
     }
   }
 
-  function nameShot(entry, button) {
-    ++request;
-    editing = { entry, button };
-    nameInput.value = entry.name;
-    nameForm.hidden = false;
-    listStatus.textContent = '';
-    nameInput.focus();
-    nameInput.select();
-  }
-
-  function renderRow(entry, currentKey) {
+  function renderRow(entry) {
     const row = document.createElement('li');
     row.className = 'shot-history-row';
-    const open = document.createElement('button');
-    open.type = 'button';
-    const mode = entry.mode === 1 ? 'Espresso' : 'Pour over';
-    const weight = entry.weight.toFixed(entry.precision);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'shot-row-open';
+    const description = shotDescription(entry);
     const title = document.createElement('span');
     title.className = 'shot-row-title';
-    title.textContent = entry.name || `${mode} | ${weight} g`;
-    const detail = document.createElement('span');
-    detail.className = 'shot-row-detail';
-    detail.textContent = `${entry.name ? `${weight} g | ` : ''}${formatHeldTimer(entry.duration)} | ` +
-      `${dateFormat.format(entry.savedAt)}${entry.partial ? ' | Partial' : ''}`;
-    open.append(title, detail);
-    if (entry.key === currentKey) open.setAttribute('aria-current', 'true');
-    open.addEventListener('click', () => openTrace(entry));
-    const rename = document.createElement('button');
-    rename.type = 'button';
-    rename.className = 'shot-rename';
-    const label = entry.name ? 'Rename shot' : 'Name shot';
-    rename.setAttribute('aria-label', label);
-    rename.title = label;
-    rename.append(byId('shot-rename-icon').content.cloneNode(true));
-    rename.addEventListener('click', () => nameShot(entry, rename));
-    row.append(open, rename);
-    return { row, open, rename };
+    title.textContent = description.title;
+    const meta = document.createElement('span');
+    meta.className = 'shot-row-detail';
+    meta.textContent = description.meta;
+    button.append(title, meta);
+    const isReference = entry.key === reference?.entry.key;
+    const onChart = entry.key === archived?.entry.key;
+    if (isReference || onChart) {
+      const badges = document.createElement('span');
+      badges.className = 'shot-row-badges';
+      for (const [visible, label, kind] of [[isReference, 'Reference', 'reference'], [onChart, 'On chart', 'current']]) {
+        if (!visible) continue;
+        const badge = document.createElement('span');
+        badge.className = `shot-row-${kind}`;
+        badge.textContent = label;
+        badges.append(badge);
+      }
+      button.append(badges);
+    }
+    if (onChart) button.setAttribute('aria-current', 'true');
+    button.addEventListener('click', () => openEntry(entry));
+    const actions = document.createElement('button');
+    actions.type = 'button';
+    actions.className = 'shot-row-menu icon-button';
+    actions.title = 'Shot actions';
+    actions.setAttribute('aria-label', `Actions for ${description.title}`);
+    actions.setAttribute('aria-haspopup', 'dialog');
+    actions.setAttribute('aria-controls', menu.id);
+    if (drsHasPopover(menu)) actions.setAttribute('popovertarget', menu.id);
+    actions.append(menuIcon.content.cloneNode(true));
+    actions.addEventListener('click', event => {
+      event.preventDefault();
+      return openEntry(entry, actions);
+    });
+    row.append(button, actions);
+    return { row, actions, key: entry.key };
   }
 
-  async function loadList(focusKey) {
+  async function showList(focusKey, message) {
     const token = ++request;
+    selected = null;
+    drsCloseMenu(menu);
+    ghostPacket = null;
+    ghostRecipe = null;
+    setRenameMode(false);
+    updateActions();
     listStatus.textContent = 'Loading traces...';
     try {
-      const liveRecord = saved.get(getLiveShot());
-      const liveEntry = liveRecord?.entry ?? await liveRecord?.pending;
+      const live = getLiveShot();
+      const capture = saved.get(live);
+      await (capture?.failed ? record(live, true) : capture?.pending);
       if (!isCurrent(token)) return;
-      const entries = await history.list();
+      const records = await history.list();
       if (!isCurrent(token)) return;
-      if (archived && !entries.some(entry => entry.key === archived.entry.key)) show();
-      const currentKey = archived?.entry.key ?? liveEntry?.key;
-      const currentSaved = entries.some(entry => entry.key === currentKey);
-      if (currentSaved) liveButton.removeAttribute('aria-current');
-      else liveButton.setAttribute('aria-current', 'true');
-      const rows = entries.map(entry => renderRow(entry, currentKey));
+      const archivedMissing = archived && !records.some(entry => entry.key === archived.entry.key);
+      if (reference && !records.some(entry => entry.key === reference.entry.key)) {
+        reference = null;
+        updateActions();
+        if (!archivedMissing) onTraceChange();
+      }
+      if (archivedMissing) show();
+      const rows = records.map(renderRow);
       list.replaceChildren(...rows.map(({ row }) => row));
-      listStatus.textContent = entries.length ? '' : 'No saved traces';
-      const focus = focusKey === undefined
-        ? rows.find(({ open }) => open.hasAttribute('aria-current'))?.open
-        : rows[entries.findIndex(entry => entry.key === focusKey)]?.rename;
-      (focus ?? liveButton).focus();
+      listStatus.textContent = message ?? (records.length ? '' : 'No saved traces');
+      (rows.find(({ key }) => key === focusKey)?.actions ?? heading).focus();
     } catch {
       if (isCurrent(token)) listStatus.textContent = 'Could not load shot history.';
     }
@@ -129,23 +238,78 @@ function makeDrsHistoryPanel(getLiveShot, onTraceChange) {
 
   async function saveName(event) {
     event.preventDefault();
-    if (!editing) return;
-    const { entry } = editing;
+    if (!selected || nameForm.hidden || saveButton.disabled) return;
+    const { entry } = selected;
     const token = ++request;
+    saveButton.disabled = true;
     try {
       const updated = await history.rename(entry.key, nameInput.value);
-      if (updated) {
-        if (archived?.entry.key === updated.key) archived = { ...archived, entry: updated };
-        const live = getLiveShot();
-        const record = saved.get(live);
-        if (record?.entry?.key === updated.key) saved.set(live, { ...record, entry: updated });
-      }
+      if (!updated) throw new Error('This trace is no longer saved.');
+      const wasArchived = archived?.entry.key === updated.key;
+      const wasReference = reference?.entry.key === updated.key;
+      if (wasArchived) archived = { ...archived, entry: updated };
+      if (wasReference) reference = { ...reference, entry: updated };
+      const live = getLiveShot();
+      const record = saved.get(live);
+      if (record?.entry?.key === updated.key) saved.set(live, { ...record, entry: updated });
+      if (wasArchived || wasReference) onTraceChange();
       if (!isCurrent(token)) return;
-      nameForm.hidden = true;
-      editing = null;
-      loadList(entry.key);
+      return showList(updated.key);
+    } catch (error) {
+      if (isCurrent(token)) listStatus.textContent = error.message || 'Could not save the shot name.';
+    } finally {
+      saveButton.disabled = false;
+    }
+  }
+
+  async function removeShot() {
+    if (!selected || deleteShot.disabled) return;
+    const { entry, source } = selected;
+    const token = ++request;
+    const { title, meta } = shotDescription(entry);
+    drsCloseMenu(menu);
+    source.focus();
+    deleteShot.disabled = true;
+    try {
+      const confirmed = await confirmDrsAction({
+        title: 'Delete shot?',
+        message: `${title} (${meta}) will be removed from this browser's history. This cannot be undone.`,
+        action: 'Delete shot',
+        destructive: true,
+      });
+      if (!confirmed || !isCurrent(token)) return;
+      const removed = await history.remove(entry.key);
+      const wasReference = reference?.entry.key === entry.key;
+      if (wasReference) reference = null;
+      const live = getLiveShot();
+      const record = saved.get(live);
+      if (record?.entry?.key === entry.key) saved.set(live, { traceId: record.traceId });
+      if (archived?.entry.key === entry.key) show();
+      else if (wasReference) onTraceChange();
+      if (isCurrent(token)) return showList(undefined, removed ? 'Shot deleted.' : 'Shot already removed.');
+      updateActions();
     } catch {
-      if (isCurrent(token)) listStatus.textContent = 'Could not save the shot name.';
+      if (isCurrent(token)) listStatus.textContent = 'Could not delete this shot.';
+    } finally {
+      deleteShot.disabled = false;
+    }
+  }
+
+  async function sendGhost() {
+    if (ghostSend.disabled || ghostSend.hidden) return;
+    const requested = selected;
+    drsCloseMenu(menu);
+    transferring = true;
+    updateActions();
+    listStatus.textContent = 'Applying Ghost...';
+    try {
+      await drsTransfer(ghostPacket);
+      if (dialog.open && selected === requested) listStatus.textContent = 'OLED ghost active until the scale restarts. Restore it from this browser in Settings.';
+    } catch (error) {
+      if (dialog.open && selected === requested) listStatus.textContent = error.message || 'Could not apply this Ghost.';
+    } finally {
+      transferring = false;
+      updateActions();
     }
   }
 
@@ -174,37 +338,81 @@ function makeDrsHistoryPanel(getLiveShot, onTraceChange) {
   }
 
   byId('open-shot-history').addEventListener('click', () => {
-    settings.hidePopover();
+    drsCloseMenu(settings);
     list.replaceChildren();
     dialog.showModal();
-    loadList();
+    return showList();
   });
   dialog.addEventListener('close', () => {
+    if (dialog.open) return;
+    drsCloseMenu(menu);
     ++request;
-    editing = null;
-    nameForm.hidden = true;
-    byId('settings-toggle').focus();
+    const destination = dialog.returnValue;
+    dialog.returnValue = '';
+    if (destination === 'brew') {
+      document.dispatchEvent(new Event('drs-show-brew'));
+    } else if (destination === 'trace') {
+      byId('shot-heading').focus();
+    } else {
+      byId('settings-toggle').focus();
+    }
   });
-  liveButton.addEventListener('click', () => {
-    show();
-    dialog.close();
+  rename.addEventListener('click', () => {
+    if (!selected) return;
+    drsCloseMenu(menu);
+    listStatus.textContent = '';
+    nameInput.value = selected.entry.name;
+    setRenameMode(true);
+    nameInput.focus();
+    nameInput.select();
   });
   byId('cancel-shot-name').addEventListener('click', () => {
     ++request;
-    nameForm.hidden = true;
-    editing?.button.focus();
-    editing = null;
+    listStatus.textContent = '';
+    setRenameMode(false);
+    selected?.source.focus();
   });
   nameForm.addEventListener('submit', saveName);
   byId('import-shot').addEventListener('click', () => {
-    settings.hidePopover();
+    drsCloseMenu(settings);
     fileInput.click();
   });
   fileInput.addEventListener('change', importTrace);
+  deleteShot.addEventListener('click', removeShot);
+  ghostClear.addEventListener('click', () => {
+    if (!reference) return;
+    const key = reference.entry.key;
+    reference = null;
+    onTraceChange();
+    return showList(key);
+  });
+  ghostCompare.addEventListener('click', () => {
+    if (ghostCompare.disabled || ghostCompare.hidden || !canReference(selected?.shot)) return;
+    drsCloseMenu(menu);
+    reference = { shot: selected.shot, entry: selected.entry };
+    if (canUsePourTools()) {
+      show();
+      dialog.close('brew');
+    } else {
+      onTraceChange();
+      return showList(selected.entry.key);
+    }
+  });
+  ghostSend.addEventListener('click', sendGhost);
+  ghostEdit.addEventListener('click', () => {
+    if (!ghostEdit.disabled && !ghostEdit.hidden) return drsOpenRecipeDraft(ghostRecipe, () => {
+      drsCloseMenu(menu);
+      dialog.close();
+    });
+  });
+  document.addEventListener('drs-device', updateActions);
 
   return {
     record,
+    showLive() { show(); },
+    updateMode: updateActions,
     displayed(live) { return archived?.shot ?? live; },
+    reference() { return reference; },
     isArchived() { return archived !== null; },
     metadata(shot) {
       const record = saved.get(shot);

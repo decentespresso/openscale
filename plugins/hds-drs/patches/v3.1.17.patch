@@ -2949,10 +2949,10 @@ index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d5773
 +    main()
 diff --git a/tools/test_hds_drs_plugin_contract.py b/tools/test_hds_drs_plugin_contract.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..3148577649d6f948e667e9d67bc4189e612e941e
+index 0000000000000000000000000000000000000000..4f517be7170ea90eca6705d5604b21e9878bc0fd
 --- /dev/null
 +++ b/tools/test_hds_drs_plugin_contract.py
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,165 @@
 +#!/usr/bin/env python3
 +import json
 +import re
@@ -3080,7 +3080,7 @@ index 0000000000000000000000000000000000000000..3148577649d6f948e667e9d67bc4189e
 +    require(re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", manifest["id"]) is not None,
 +            "plugin id must be lowercase kebab-case")
 +    require(manifest["id"] == "hds-drs", "plugin id must stay hds-drs")
-+    require(set(manifest["firmware_refs"]) == {"main", "v3.1.17"},
++    require({"main", "v3.1.17"} <= set(manifest["firmware_refs"]),
 +            "firmware_refs must list main and v3.1.17")
 +    require(set(manifest["patches"]) == set(manifest["firmware_refs"]),
 +            "each firmware ref needs a patch mapping")
@@ -3094,10 +3094,13 @@ index 0000000000000000000000000000000000000000..3148577649d6f948e667e9d67bc4189e
 +    index = PLUGIN / "assets" / "index.html"
 +    require(index.is_file(), "assets/index.html is required for the web app")
 +    html = index.read_text(encoding="utf-8")
-+    require('href="./style.css"' in html and 'src="./app.js"' in html,
++    loader = re.search(r"const scripts = \[([^\]]+)\];", html)
++    scripts = re.findall(r"'([\w.-]+\.js)'", loader[1]) if loader and 'script.src = `./${name}`' in html else []
++    require('href="./style.css"' in html,
 +            "web app resources must use relative paths")
-+    for asset in ("chart.js", "recording.js"):
-+        require(f'src="./{asset}"' in html and (index.parent / asset).is_file(),
++    for asset in ("chart.js", "recording.js", "app.js"):
++        loaded = f'src="./{asset}"' in html or asset in scripts
++        require(loaded and (index.parent / asset).is_file(),
 +                f"missing local dashboard asset: {asset}")
 +    require("http://" not in html and "https://" not in html,
 +            "web app must not reference remote resources")
