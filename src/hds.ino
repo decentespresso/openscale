@@ -1770,7 +1770,7 @@ void pureScale() {
     if (grinderFastWeightSequence == 0) {
       grinderFastWeightSequence = 1;
     }
-    grinderRuntimeFreshWeightTick(f_grinder_fast_weight, grinderFastWeightSequence);
+    grinderRuntimeFreshWeightTick(f_grinder_fast_weight, grinderFastWeightSequence, t_lastScaleData);
 #endif
     float stable_output = applyStableOutput(tracking_compensated, temperature_compensated);
 

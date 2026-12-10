@@ -29,6 +29,7 @@ Do not add an environment merely because it exists. Changes limited to ADS1232 b
 - `platformio.ini` uses `.pio.nosync` as the workspace directory.
 - PlatformIO Core is pinned by `requirements-platformio.txt`; install it with `python -m pip install --requirement requirements-platformio.txt` before running PlatformIO.
 - `platformio.ini` pins the pioarduino platform URL and every `lib_deps` entry to an explicit registry version or git commit. Treat `platformio.ini` and `requirements-platformio.txt` as pinned dependency inputs, not optional setup files.
+- Use separate `PLATFORMIO_CORE_DIR` values for stock Arduino and pioarduino HybridCompile builds. HybridCompile can replace SDK archives in a shared core. If stock linking then fails on `__wrap_log_printf` or `__atomic_fetch_add_4`, rebuild with a stock SDK in a separate core rather than changing the linker flags.
 - CI records the PlatformIO version and `pio pkg list -e <environment>` in `dependencies.txt` for release and nightly dependency inventories.
 - Every PlatformIO build validates the repository OTA public keys and regenerates `.pio.nosync/generated/include/ota_public_key.h`.
 - Firmware builds require OpenSSL through `OPENSSL`, `PATH`, or Git for Windows with `git.exe` on `PATH`; clean targets do not.
