@@ -2362,7 +2362,7 @@ index a553c16..f68f667 100644
        if (!activeOtaUpload && (wifiSetupBusy() || b_ota) &&
            (url == "/setup/name" || url == "/setup/wifi" || url == "/setup/wifi/activate" ||
 diff --git a/include/websocket.h b/include/websocket.h
-index 78e3c23..7888edf 100644
+index 78e3c23..82225ae 100644
 --- a/include/websocket.h
 +++ b/include/websocket.h
 @@ -5,6 +5,9 @@
@@ -2509,7 +2509,7 @@ index 78e3c23..7888edf 100644
    if (mask & WSP_SET_SAMPLES) {
      if (setScaleSamplesInUseWhenReady(samplesInUse, "remote samples")) {
        Serial.print("Samples in use set to: ");
-@@ -527,9 +600,99 @@ const char *websocketWifiModeName() {
+@@ -527,9 +600,102 @@ const char *websocketWifiModeName() {
    return "off";
  }
  
@@ -2571,7 +2571,10 @@ index 78e3c23..7888edf 100644
 +  websocketDrsEscapeGuideText(guide.name, name);
 +  websocketDrsEscapeGuideText(guide.cue, cue);
 +  char pace[8] = "null", rate[8] = "null", next[8] = "null";
-+  if (guide.paceDg >= 0) snprintf(pace, sizeof(pace), "%u.%u", guide.paceDg / 10u, guide.paceDg % 10u);
++  if (guide.paceDg >= 0) {
++    const uint16_t paceDg = static_cast<uint16_t>(guide.paceDg);
++    snprintf(pace, sizeof(pace), "%u.%u", paceDg / 10u, paceDg % 10u);
++  }
 +  if (guide.paceRateDg) snprintf(rate, sizeof(rate), "%u.%u", guide.paceRateDg / 10u, guide.paceRateDg % 10u);
 +  if (guide.nextDg) snprintf(next, sizeof(next), "%u.%u", guide.nextDg / 10u, guide.nextDg % 10u);
 +  const int length = snprintf(buffer, sizeof(buffer),
@@ -2610,7 +2613,7 @@ index 78e3c23..7888edf 100644
                   status,
                   FIRMWARE_VER,
                   f_displayedValue,
-@@ -537,8 +700,13 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+@@ -537,8 +703,13 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
                   websocketBatteryPercent(),
                   f_batteryVoltage,
                   websocketIsCharging() ? "true" : "false",
@@ -2624,7 +2627,7 @@ index 78e3c23..7888edf 100644
                   b_u8g2Sleep ? "false" : "true",
                   b_websocketLowPowerEnabled ? "true" : "false",
                   b_softSleep ? "true" : "false",
-@@ -558,15 +726,30 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+@@ -558,15 +729,30 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
                   b_autoSleep ? "true" : "false",
                   b_quickBoot ? "true" : "false",
                   b_timeOnTop ? "true" : "false",
@@ -2656,7 +2659,7 @@ index 78e3c23..7888edf 100644
    if (messageLength <= 0 ||
        static_cast<size_t>(messageLength) >= sizeof(message)) return;
    websocket.textAll(message, static_cast<size_t>(messageLength));
-@@ -706,6 +889,52 @@ bool handleWebsocketControlCommand(
+@@ -706,6 +892,52 @@ bool handleWebsocketControlCommand(
      return true;
    }
  
@@ -3485,10 +3488,10 @@ index 305e028..33112dd 100644
      u8g2.setFont(FONT_S);
 diff --git a/tools/test_hds_drs_extraction.py b/tools/test_hds_drs_extraction.py
 new file mode 100644
-index 0000000..dc97f50
+index 0000000..b71d648
 --- /dev/null
 +++ b/tools/test_hds_drs_extraction.py
-@@ -0,0 +1,761 @@
+@@ -0,0 +1,775 @@
 +import os
 +import re
 +import shutil
@@ -3927,7 +3930,21 @@ index 0000000..dc97f50
 +  }
 +}
 +
++void testGuidePaceJson() {
++  DrsGuideSnapshot guide{};
++  guide.phase = DrsGuideDisplayPhase::Pour;
++  char buffer[drsGuideJsonSize];
++  const auto json = [&]() { return std::string(websocketDrsGuide(buffer, guide)); };
++  guide.paceDg = -1;
++  assert(json().find("\"pace_g\":null,") != std::string::npos);
++  guide.paceDg = 0;
++  assert(json().find("\"pace_g\":0.0,") != std::string::npos);
++  guide.paceDg = INT16_MAX;
++  assert(json().find("\"pace_g\":3276.7,") != std::string::npos);
++}
++
 +int main() {
++  testGuidePaceJson();
 +  drsContainerEnabled = true;
 +  drsContainerWeight = 100.0f;
 +  f_displayedValue = 118.0f;
