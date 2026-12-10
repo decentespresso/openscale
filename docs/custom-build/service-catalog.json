@@ -455,7 +455,7 @@
         },
         {
           "target": "apps/hds-drs/brew-tools.css",
-          "sha256": "1f5c8004c4dd847b490ad0076f2781528c0f6c7832a46be3b92ffe4d4c67648c"
+          "sha256": "0cd788c2f4fc1d84acd5cc60635cce0e99606de336e6d7691224e33a248bcb18"
         },
         {
           "target": "apps/hds-drs/brew-tools.js",
@@ -475,7 +475,7 @@
         },
         {
           "target": "apps/hds-drs/drs-targets.js",
-          "sha256": "3a93f43efb8281898bd195fb230793dcf25be18eb9d7f24d7e7a138b1263fc83"
+          "sha256": "ae7d7f84bf521758cbbfcd72497beb0b553bc01a80b277538b6dbf8ed28b7146"
         },
         {
           "target": "apps/hds-drs/flow-practice.js",
@@ -495,7 +495,7 @@
         },
         {
           "target": "apps/hds-drs/index.html",
-          "sha256": "f658c30b77b6530e8c523805f13cf8abc59bb5935d6f1bffb1cdf1fd4cebcb34"
+          "sha256": "0e760c52f113be1c96b2a0c68b0c2d946db30d43dc8c059d874c4092dead4a00"
         },
         {
           "target": "apps/hds-drs/recipe-guide.js",

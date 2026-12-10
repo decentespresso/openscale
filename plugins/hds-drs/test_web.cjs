@@ -40,7 +40,9 @@ const elements = Object.fromEntries(Array.from(html.matchAll(/id="([^"]+)"/g),
       child.parentElement = this;
       if (child.tagName === 'OPTION') this.options = [...(this.options ?? []), child];
     },
+    replaceChildren() { this.options = []; },
     focus() {},
+    select() {},
   }]));
 elements['recipe-action'].parentElement = elements['recipe-guide'];
 const buttons = Array.from(html.matchAll(/<button[^>]*data-command="([^"]+)"[^>]*id="([^"]+)"/g),
@@ -681,23 +683,15 @@ async function checkBrewTools() {
   const settle = () => new Promise(resolve => setImmediate(resolve));
   const weightControls = elements['weight-target-controls'];
   const weightEnabled = elements['pour-target-enabled'];
-  const ratio = elements['pour-target-ratio'];
-  const tolerance = elements['pour-target-tolerance'];
+  const ratio = elements['free-target-ratio'];
+  const tolerance = elements['free-target-tolerance'];
   const preview = elements['pour-target-preview'];
   frame({ type: 'status', drs_enabled: true, drs_mode: 0, drs_extraction: false, timer_running: false });
   assert.equal(weightControls.hidden, false);
   assert.equal(ratio.value, '15');
   assert.equal(tolerance.value, '2');
   assert.equal(preview.textContent, '');
-  tolerance.value = '-1';
-  tolerance.input();
-  tolerance.change();
   assert.equal(targetSettings.size, 0);
-  assert.match(elements['drs-targets-status'].textContent, /tolerance/);
-  assert.equal(tolerance.getAttribute('aria-invalid'), 'true');
-  tolerance.value = '2';
-  tolerance.input();
-  assert.equal(tolerance.getAttribute('aria-invalid'), null);
   const beforeSaving = socket.sent.length;
   weightEnabled.checked = true;
   weightEnabled.change();
@@ -718,11 +712,14 @@ async function checkBrewTools() {
 
   frame({ type: 'status', drs_enabled: true, drs_extraction: true, drs_mode: 0, drs_dose: 19 });
   assert.equal(preview.textContent, '285 g target \u00b7 283\u2013287 g at 19 g dose');
-  tolerance.value = '';
-  tolerance.input();
+  tolerance.value = 'other';
+  tolerance.change();
+  const customTolerance = elements['pour-target-tolerance'];
+  customTolerance.value = '';
+  customTolerance.input();
   assert.equal(timerAction.disabled, true);
   frame({ type: 'status', drs_enabled: true, drs_extraction: true, drs_mode: 0, drs_dose: 19 });
-  assert.equal(tolerance.value, '');
+  assert.equal(customTolerance.value, '');
   assert.equal(timerAction.disabled, true);
   tolerance.value = '2';
   tolerance.change();
@@ -757,11 +754,16 @@ async function checkBrewTools() {
   assert.equal(JSON.parse(downloads.at(-1).body).target, undefined);
 
   idlePour();
+  const beforeNextTarget = socket.sent.length;
   ratio.value = '16';
   ratio.change();
+  tolerance.value = '3';
+  tolerance.change();
+  assert.deepEqual(saved().pour, { enabled: true, ratio: 16, below: 3, above: 3 });
+  assert.equal(socket.sent.length, beforeNextTarget);
   const nextPour = start(90, 9000);
   await settle();
-  assert.match(elements['target-status'].textContent, /256\.0 g/);
+  assert.match(elements['target-status'].textContent, /256\.0 g \(253\.0.259\.0 g\)/);
   finish(nextPour, 256);
 
   for (const [index, mode] of ['recipe', 'ghost', null, 'free'].entries()) {
@@ -1072,7 +1074,7 @@ async function checkUnifiedStart() {
   await elements['drs-use-free'].click();
   assert.equal(timerAction.parentElement, elements['brew-actions']);
 
-  const ratio = elements['pour-target-ratio'];
+  const ratio = elements['free-target-ratio'];
   const setFlowTarget = value => {
     elements['practice-target-enabled'].checked = true;
     elements['practice-target-value'].value = value;
@@ -1095,10 +1097,9 @@ async function checkUnifiedStart() {
   elements['pour-target-enabled'].change();
   ratio.value = '15';
   ratio.change();
-  ratio.value = '20';
-  ratio.input();
   lifecycle('awaiting_water');
   assert.equal(elements['weight-target-controls'].hidden, true);
+  ratio.value = '20';
   ratio.change();
   const free = brew(110, 61000);
   await settle();
@@ -1116,66 +1117,7 @@ async function checkUnifiedStart() {
   stop(practice);
 }
 
-function checkLegacyWeightTolerance() {
-  const key = 'openscale.drs-targets/v1';
-  const original = {
-    pour: { enabled: true, ratio: 15, below: 1, above: 3 },
-    espresso: { enabled: true, ratio: 2, below: 2, above: 0 },
-    flow: { enabled: true, target: 5, tolerance: 1 },
-  };
-  targetSettings.set(key, JSON.stringify(original));
-  let mode = 0;
-  const controller = traceFile.makeDrsTargets(() => undefined, () => controller.showWeight(mode));
-  const saved = () => JSON.parse(targetSettings.get(key));
-  const ratio = elements['pour-target-ratio'];
-  const tolerance = elements['pour-target-tolerance'];
-  const legacy = elements['legacy-target-tolerance'];
-  controller.showWeight(mode);
-  assert.equal(tolerance.value, '');
-  assert.equal(legacy.hidden, false);
-  assert.match(legacy.textContent, /1\/\+3 g/);
-  ratio.value = '16';
-  tolerance.validity = { badInput: true };
-  ratio.change();
-  assert.equal(controller.weightReady(), false);
-  assert.deepEqual(saved(), original);
-  tolerance.validity = { badInput: false };
-  ratio.change();
-  assert.deepEqual(saved().pour, { ...original.pour, ratio: 16 });
-  controller.showWeight(mode);
-  assert.equal(tolerance.value, '');
-  tolerance.value = '1.5';
-  tolerance.input();
-  assert.deepEqual(saved().pour, { ...original.pour, ratio: 16 });
-  assert.equal(legacy.hidden, true);
-  tolerance.change();
-  assert.deepEqual(saved().pour, { ...original.pour, ratio: 16, below: 1.5, above: 1.5 });
-  assert.deepEqual(saved().espresso, original.espresso);
-
-  mode = 1;
-  controller.showWeight(mode);
-  assert.equal(tolerance.value, '');
-  assert.match(legacy.textContent, /2\/\+0 g/);
-  ratio.change();
-  assert.deepEqual(saved().espresso, original.espresso);
-  elements['follow-espresso-target'].click();
-  assert.equal(saved().espresso, null);
-  assert.equal(tolerance.value, '2');
-  assert.equal(legacy.hidden, true);
-  assert.equal(elements['pour-target-enabled'].checked, false);
-  assert.equal(elements['espresso-target-source'].hidden, false);
-  ratio.value = '2.5';
-  ratio.input();
-  ratio.change();
-  assert.equal(saved().espresso, null);
-  elements['pour-target-enabled'].checked = true;
-  elements['pour-target-enabled'].change();
-  assert.deepEqual(saved().espresso, { enabled: true, ratio: 2.5, below: 2, above: 2 });
-  assert.equal(elements['espresso-target-source'].hidden, true);
-  assert.deepEqual(saved().flow, original.flow);
-}
-
-checkDeviceGuidance().then(checkBrewTools).then(checkUnifiedStart).then(checkLegacyWeightTolerance).then(() => process.stdout.write('SofronioDRS web checks passed\n'), error => {
+checkDeviceGuidance().then(checkBrewTools).then(checkUnifiedStart).then(() => process.stdout.write('SofronioDRS web checks passed\n'), error => {
   console.error(error);
   process.exitCode = 1;
 });

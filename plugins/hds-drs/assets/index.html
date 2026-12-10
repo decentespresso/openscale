@@ -13,7 +13,10 @@
 <body>
   <main class="panel">
     <header class="header">
-      <h1>SofronioDRS</h1>
+      <div class="brand">
+        <svg class="brew-icon" aria-hidden="true" viewBox="0 0 40 42"><path d="M6 9h28L24 27h-8ZM12 10l6 16m10-16-6 16M5 32h30M12 37h16M20 2v3"/></svg>
+        <div><h1>SofronioDRS</h1><small>Brew Companion</small></div>
+      </div>
       <div class="header-controls">
         <span id="connection" class="connection offline" role="status" title="Offline"><span id="connection-label" class="visually-hidden">offline</span></span>
         <button type="button" id="settings-toggle" class="icon-button" aria-label="Settings" title="Settings" aria-haspopup="dialog" aria-controls="drs-settings" popovertarget="drs-settings">
@@ -62,8 +65,12 @@
     <div class="weighing">
       <div class="brewing-modes" id="brewing-modes">
         <div class="mode-selector brew-method" id="brew-method" data-mode="pour-over" role="group" aria-label="Brew method">
-          <button type="button" id="mode-pour" aria-pressed="true" aria-controls="workflow-region" disabled>Pour over</button>
-          <button type="button" id="mode-espresso" aria-pressed="false" disabled>Espresso</button>
+          <button type="button" id="mode-pour" aria-pressed="true" aria-controls="workflow-region" disabled>
+            <svg class="brew-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16l-6 11h-4ZM3 19h18M10 22h4M8 5l3 11m5-11-3 11"/></svg>Pour over
+          </button>
+          <button type="button" id="mode-espresso" aria-pressed="false" disabled>
+            <svg class="brew-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 9h12v5a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5Zm12 1h2a3 3 0 0 1 0 6h-3M3 22h17M8 3v3m5-3v3"/></svg>Espresso
+          </button>
         </div>
         <div class="workflow-region" id="workflow-region" aria-hidden="false">
           <div class="workflow-clip">
@@ -144,16 +151,18 @@
             <input id="pour-target-enabled" class="visually-hidden" type="checkbox" role="switch">
             <span class="switch-value" aria-hidden="true"><span class="switch-track"></span></span>
           </label>
-          <label class="target-cell target-number">
-            <span class="target-caption">Ratio</span>
-            <span class="target-entry"><span aria-hidden="true">1:</span><input id="pour-target-ratio" aria-label="Ratio (1:)" type="number" min="0.1" max="50" step="0.1" inputmode="decimal"></span>
-          </label>
-          <label class="target-cell target-number">
-            <span class="target-caption">Tolerance</span>
-            <span class="target-entry"><span aria-hidden="true">&plusmn;</span><input id="pour-target-tolerance" aria-label="Tolerance (g)" aria-describedby="legacy-target-tolerance" type="number" min="0" max="100" step="0.1" inputmode="decimal" placeholder="&mdash;"><span class="target-unit" aria-hidden="true">g</span></span>
-          </label>
+          <div class="target-cell target-choice">
+            <label id="weight-ratio-label" class="target-caption" for="free-target-ratio">Ratio</label>
+            <select id="free-target-ratio" aria-label="Ratio"></select>
+            <label id="weight-ratio-entry" class="target-entry" hidden><span aria-hidden="true">1:</span><input id="pour-target-ratio" aria-label="Ratio (1:)" type="number" min="0.1" max="50" step="0.1" inputmode="decimal"></label>
+          </div>
+          <div class="target-cell target-choice">
+            <label id="weight-tolerance-label" class="target-caption" for="free-target-tolerance">Tolerance</label>
+            <select id="free-target-tolerance" aria-label="Tolerance (g)" aria-describedby="legacy-target-tolerance"></select>
+            <label id="weight-tolerance-entry" class="target-entry" hidden><span aria-hidden="true">&plusmn;</span><input id="pour-target-tolerance" aria-label="Tolerance (g)" aria-describedby="legacy-target-tolerance" type="number" min="0" max="100" step="0.1" inputmode="decimal" placeholder="&mdash;"><span class="target-unit" aria-hidden="true">g</span></label>
+          </div>
         </div>
-        <output id="pour-target-preview" for="pour-target-enabled pour-target-ratio pour-target-tolerance" aria-live="off"></output>
+        <output id="pour-target-preview" for="pour-target-enabled free-target-ratio free-target-tolerance pour-target-ratio pour-target-tolerance" aria-live="off"></output>
         <p id="legacy-target-tolerance" hidden></p>
         <p id="espresso-target-source" hidden></p>
         <button type="button" id="follow-espresso-target" hidden>Use scale target</button>

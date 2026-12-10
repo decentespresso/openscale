@@ -1,6 +1,10 @@
 const drsTargetsKey = 'openscale.drs-targets/v1';
 const drsMaxTargetDg = 15000;
 const drsPracticeRanges = { target: [2, 20], tolerance: [1, 10] };
+const drsPourPresets = {
+  ratio: Array.from({ length: 25 }, (_, i) => 10 + i / 2),
+  tolerance: [0, 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 9, 10],
+};
 const drsDefaultEspressoTarget = drsCheckedWeightTarget({ enabled: false, ratio: 2, below: 2, above: 2 });
 const drsDefaultTargets = drsCheckedTargets({
   pour: { enabled: false, ratio: 15, below: 2, above: 2 },
@@ -67,6 +71,13 @@ function drsWeightTarget(settings, dose) {
   };
 }
 
+function drsSelectOption(value, label) {
+  const option = document.createElement('option');
+  option.value = String(value);
+  option.textContent = label;
+  return option;
+}
+
 function makeDrsTargets(currentDose, onChange) {
   const byId = id => document.getElementById(id);
   const weightControls = byId('weight-target-controls');
@@ -90,6 +101,56 @@ function makeDrsTargets(currentDose, onChange) {
   let weightMode = null;
   let practiceReady = true;
   try { settings = drsSavedTargets(JSON.parse(window.localStorage.getItem(drsTargetsKey))); } catch {}
+  const syncPourPickers = Object.entries(drsPourPresets).map(bindPourPicker);
+
+  function bindPourPicker([field, presets]) {
+    const picker = byId('free-target-' + field);
+    const entry = byId('weight-' + field + '-entry');
+    const caption = byId('weight-' + field + '-label');
+    const input = weightFields[field];
+    const editing = () => weightMode === 0 && !weightControls.hidden && !entry.hidden;
+    input.addEventListener('blur', () => {
+      if (editing() && !weightStatus.textContent) syncWeightFields();
+    });
+    input.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || !editing()) return;
+      event.preventDefault();
+      updateWeight(true);
+      if (!weightStatus.textContent) picker.focus();
+    });
+    picker.addEventListener('change', () => {
+      if (weightControls.hidden || weightMode !== 0) return;
+      const custom = picker.value === 'other';
+      entry.hidden = !custom;
+      picker.classList.toggle('custom-value', custom);
+      if (custom) {
+        input.focus();
+        input.select();
+      } else {
+        input.value = picker.value;
+        updateWeight(true);
+        if (!weightStatus.textContent) syncWeightFields();
+      }
+    });
+    return () => {
+      const pour = weightMode === 0;
+      picker.hidden = !pour;
+      entry.hidden = pour;
+      caption.htmlFor = pour ? picker.id : input.id;
+      picker.classList.toggle('custom-value', false);
+      if (!pour) return;
+      const saved = input.value;
+      const values = saved && !presets.includes(Number(saved))
+        ? [...presets, Number(saved)].sort((a, b) => a - b) : presets;
+      picker.replaceChildren();
+      if (!saved) picker.append(drsSelectOption('', 'Saved band'));
+      for (const value of values) {
+        picker.append(drsSelectOption(value, field === 'ratio' ? '1:' + value : '\u00b1' + value + ' g'));
+      }
+      picker.append(drsSelectOption('other', 'Other\u2026'));
+      picker.value = saved;
+    };
+  }
 
   function readFields(inputs) {
     return Object.fromEntries(Object.entries(inputs).map(([field, input]) => [field, field === 'enabled' ? input.checked :
@@ -153,6 +214,7 @@ function makeDrsTargets(currentDose, onChange) {
   function syncWeightFields() {
     const weight = configuredWeight();
     setFields(weightFields, { ...weight, tolerance: weight.below === weight.above ? weight.below : '' });
+    for (const sync of syncPourPickers) sync();
     updateWeightStatus('');
   }
 
@@ -227,10 +289,7 @@ function makeDrsTargets(currentDose, onChange) {
   });
   for (const [field, [min, max]] of Object.entries(drsPracticeRanges)) {
     for (let value = min; value <= max; ++value) {
-      const option = document.createElement('option');
-      option.value = String(value);
-      option.textContent = `${field === 'tolerance' ? '\u00b1' : ''}${value} g/s`;
-      practice[field].append(option);
+      practice[field].append(drsSelectOption(value, `${field === 'tolerance' ? '\u00b1' : ''}${value} g/s`));
     }
   }
   setFields(practice, settings.flow);
