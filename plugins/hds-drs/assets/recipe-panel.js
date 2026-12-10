@@ -28,16 +28,17 @@ const drsOpenRecipeDraft = (() => {
   const stepActions = { insert: 'Insert after', duplicate: 'Duplicate', up: 'Move up', down: 'Move down', remove: 'Remove' };
   const presetFor = title => drsRecipePresets.find(recipe => recipe.name === title);
   const savedKey = title => `saved:${title}`;
+  const sameRecipe = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   brewer.maxLength = grind.maxLength = drsRecipePrepLimit;
   notes.maxLength = drsRecipeNotesLimit;
 
-  let storage;
-  try { storage = window.localStorage; } catch {}
-  let saved = loadDrsRecipeLibrary(storage);
+  let saved = loadDrsRecipeLibrary(drsLegacyRecipeStorage);
   let selection = drsRecipePresets[0].name;
   let currentRecipe;
+  let openedSaved;
   let dirty = false;
   let revision = 0;
+  let writing = false;
   let sending = false;
   let confirming = false;
   let brewIssue = '';
@@ -143,8 +144,8 @@ const drsOpenRecipeDraft = (() => {
   function markDirty() {
     let draft;
     try { draft = readDraft(); } catch {}
-    const source = recipeFor(selection);
-    dirty = !draft || !source || JSON.stringify(draft) !== JSON.stringify(validateDrsRecipe(source));
+    const source = openedSaved ?? presetFor(selection);
+    dirty = !draft || !source || !sameRecipe(draft, validateDrsRecipe(source));
     ++revision;
     updateDraftActions(draft);
   }
@@ -237,6 +238,7 @@ const drsOpenRecipeDraft = (() => {
         new Option(`${title} (original)`, title), new Option(`${title} (edited)`, savedKey(title)),
       ] : [new Option(title, title)]),
       ...saved.filter(recipe => !presetFor(recipe.name)).map(({ name: title }) => new Option(title, savedKey(title))));
+    if (dirty && !selection && !reader.hidden && currentRecipe) library.options[0].text = `${currentRecipe.name} (draft)`;
     library.value = selection;
     const stored = savedSelection(selection);
     removeSaved.hidden = !stored || !reader.hidden;
@@ -304,6 +306,7 @@ const drsOpenRecipeDraft = (() => {
 
   function loadDraft(recipe, key) {
     selection = key;
+    openedSaved = key === savedKey(recipe.name) ? recipe : undefined;
     dirty = false;
     refreshLibrary();
     if (key) showReader(recipe);
@@ -312,11 +315,24 @@ const drsOpenRecipeDraft = (() => {
     ++revision;
   }
 
-  function storeLibrary(next) {
-    try { storage.setItem(drsRecipeLibraryKey, JSON.stringify(next)); } catch {
-      throw new Error('Recipe library could not be saved in this browser.');
+  async function storeLibrary(edit) {
+    const requested = revision;
+    writing = true;
+    syncDevice();
+    try {
+      const next = await drsBrowserRecipes.update(latest => {
+        if (requested !== revision || !dialog.open) return;
+        return edit(latest);
+      });
+      if (next) {
+        saved = next;
+        document.dispatchEvent(new Event('drs-recipe-prep'));
+      }
+      return next && requested === revision && dialog.open;
+    } finally {
+      writing = false;
+      syncDevice();
     }
-    saved = next;
   }
 
   async function confirmRecipeAction(options, isOpen = () => dialog.open) {
@@ -339,22 +355,30 @@ const drsOpenRecipeDraft = (() => {
     }, isOpen);
   }
 
-  function saveDraft(recipe, original) {
-    if (!original) {
-      const selected = savedSelection(selection);
-      const next = [recipe, ...saved.filter(item => item !== selected && item.name !== recipe.name)];
-      if (next.length > drsRecipeLibraryLimit) throw new Error('Delete a saved recipe to make room.');
-      storeLibrary(next);
+  function unchangedRecipe(latest, name, expected) {
+    if (!sameRecipe(latest.find(item => item.name === name), expected)) {
+      throw new Error('Saved recipe changed in another tab. Load it again or export your draft.');
     }
-    loadDraft(recipe, original ? recipe.name : savedKey(recipe.name));
+  }
+
+  function saveDraft(recipe, selected, duplicate) {
+    return storeLibrary(latest => {
+      if (selected) unchangedRecipe(latest, selected.name, selected);
+      if (recipe.name !== selected?.name) unchangedRecipe(latest, recipe.name, duplicate);
+      const next = [recipe, ...latest.filter(item => item.name !== selected?.name && item.name !== recipe.name)];
+      if (next.length > drsRecipeLibraryLimit) throw new Error('Delete a saved recipe to make room.');
+      return next;
+    });
   }
 
   function syncDevice() {
-    const issue = sending ? 'Activating recipe on the scale...' : drsRecipeDeviceIssue() || brewIssue;
+    const issue = sending ? 'Activating recipe on the scale...' : writing ? 'Saving recipe in this browser...'
+      : drsRecipeDeviceIssue() || brewIssue;
     availability.hidden = !issue;
     if (availability.textContent !== issue) availability.textContent = issue;
     useRecipe.disabled = Boolean(issue);
-    saveRecipe.disabled = sending;
+    saveRecipe.disabled = sending || writing;
+    removeSaved.disabled = writing;
     if (dialog.open && !refreshTimer && !sending && !brewIssue && drsRecipeNeedsRefresh()) {
       refreshTimer = setTimeout(() => {
         refreshTimer = null;
@@ -391,18 +415,30 @@ const drsOpenRecipeDraft = (() => {
     focus.focus();
   }
 
-  openButton.addEventListener('click', () => {
+  function selectRecipeOnOpen() {
     if (!dirty && !sending) {
       const current = drsSelectedRecipeName() ?? drsCustomRecipeName();
       const preset = presetFor(current);
       const stored = savedRecipe(current);
       const recipe = preset && stored ? null : preset ?? stored;
       const key = preset ? current : savedKey(current);
+      const selected = recipeFor(selection);
       if (recipe && key !== selection) loadDraft(recipe, key);
-      else if (reader.hidden) loadDraft(recipeFor(selection) ?? drsRecipePresets[0], selection || drsRecipePresets[0].name);
+      else if (!selected) loadDraft(drsRecipePresets[0], drsRecipePresets[0].name);
+      else if (reader.hidden || !sameRecipe(currentRecipe, selected)) loadDraft(selected, selection);
     }
+  }
+
+  openButton.addEventListener('click', async () => {
+    selectRecipeOnOpen();
     openRecipes(library);
     if (!sending) drsRefreshDevice();
+    const requested = revision;
+    const latest = await drsBrowserRecipes.read();
+    if (requested !== revision || !dialog.open || writing || confirming) return;
+    saved = latest;
+    selectRecipeOnOpen();
+    refreshLibrary();
   });
   dialog.addEventListener('close', () => {
     if (refreshTimer) clearTimeout(refreshTimer);
@@ -418,8 +454,18 @@ const drsOpenRecipeDraft = (() => {
   library.addEventListener('change', async () => {
     const next = library.value;
     library.value = selection;
-    if (confirming || !dialog.open || (dirty && !await confirmDiscard())) return;
-    loadDraft(recipeFor(next) ?? blank, next);
+    if (writing || confirming || !dialog.open || (dirty && !await confirmDiscard())) return;
+    const requested = ++revision;
+    const latest = await drsBrowserRecipes.read();
+    if (requested !== revision || !dialog.open || writing) return;
+    saved = latest;
+    const recipe = recipeFor(next);
+    if (next && !recipe) {
+      refreshLibrary();
+      showStatus('This recipe was deleted in another tab.', true);
+      return;
+    }
+    loadDraft(recipe ?? blank, next);
     showStatus('');
   });
   edit.addEventListener('click', () => {
@@ -495,20 +541,30 @@ const drsOpenRecipeDraft = (() => {
     openStep(row, 'kind');
   });
   async function commitDraft(activate) {
-    if (sending || confirming || !dialog.open || (activate ? useRecipe.disabled : !dirty)) return;
+    if (writing || sending || confirming || !dialog.open || (activate ? useRecipe.disabled : !dirty)) return;
     try {
       const recipe = reader.hidden ? readDraft() : validateDrsRecipe(currentRecipe);
       const preset = presetFor(recipe.name);
-      const original = preset && JSON.stringify(validateDrsRecipe(preset)) === JSON.stringify(recipe);
-      const duplicate = savedRecipe(recipe.name);
-      if (dirty && !original && duplicate && duplicate !== savedSelection(selection) && !await confirmRecipeAction({
-        title: 'Replace saved recipe?',
-        message: `Replace ${recipe.name} in this browser with this draft?`,
-        action: 'Replace recipe',
-      })) return;
-      if (activate && useRecipe.disabled) return;
+      const original = preset && sameRecipe(validateDrsRecipe(preset), recipe);
       const savedNow = dirty && !original;
-      if (dirty) saveDraft(recipe, original);
+      if (savedNow) {
+        const selected = openedSaved;
+        const requested = revision;
+        const latest = await drsBrowserRecipes.read();
+        if (requested !== revision || writing || sending || confirming || !dialog.open) return;
+        const duplicate = latest.find(item => item.name === recipe.name);
+        if (duplicate && duplicate.name !== selected?.name && !await confirmRecipeAction({
+          title: 'Replace saved recipe?',
+          message: `Replace ${recipe.name} in this browser with this draft?`,
+          action: 'Replace recipe',
+        })) return;
+        if ((activate && useRecipe.disabled) || !await saveDraft(recipe, selected, duplicate)) return;
+      }
+      if (dirty) loadDraft(recipe, original ? recipe.name : savedKey(recipe.name));
+      if (activate && useRecipe.disabled) {
+        if (savedNow) showStatus('Draft saved in this browser. The scale was not changed.', true);
+        return;
+      }
       if (activate) return transfer(recipe, savedNow);
       showStatus(savedNow ? 'Saved in this browser. The scale was not changed.' : 'Matches the built-in recipe. Nothing to save.');
       edit.focus();
@@ -518,8 +574,8 @@ const drsOpenRecipeDraft = (() => {
   useRecipe.addEventListener('click', () => commitDraft(true));
   saveRecipe.addEventListener('click', () => commitDraft(false));
   removeSaved.addEventListener('click', async () => {
-    const recipe = savedSelection(selection);
-    if (!recipe) return;
+    const recipe = openedSaved;
+    if (!recipe || writing) return;
     const preset = presetFor(recipe.name);
     try {
       if (!await confirmRecipeAction(preset ? {
@@ -531,7 +587,10 @@ const drsOpenRecipeDraft = (() => {
         message: `Delete ${recipe.name} from this browser?`,
         action: 'Delete recipe',
       })) return;
-      storeLibrary(saved.filter(item => item !== recipe));
+      if (!await storeLibrary(latest => {
+        unchangedRecipe(latest, recipe.name, recipe);
+        return latest.filter(item => item.name !== recipe.name);
+      })) return;
       loadDraft(preset ?? blank, preset?.name ?? '');
       showStatus(preset ? 'Edited copy deleted from this browser.' : 'Recipe deleted.');
     } catch (error) { showStatus(error.message, true); }

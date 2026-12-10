@@ -16,6 +16,7 @@ function makeDrsHistoryPanel(getLiveShot, onTraceChange, canUsePourTools, canTra
   const entries = byId('shot-history-entries');
   const list = byId('shot-history-list');
   const listStatus = byId('shot-history-status');
+  const saveStatus = byId('shot-history-save-status');
   const status = byId('settings-status');
   const menu = byId('shot-history-menu');
   const menuIcon = byId('shot-history-menu-icon');
@@ -51,30 +52,46 @@ function makeDrsHistoryPanel(getLiveShot, onTraceChange, canUsePourTools, canTra
   let transferring = false;
   let request = 0;
   let noticeTimer;
+  let noticeShot;
 
-  function notice(message) {
+  function notice(message, shot) {
     status.textContent = message;
+    noticeShot = shot;
     clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => { status.textContent = ''; }, 4500);
+    if (message) noticeTimer = setTimeout(() => {
+      status.textContent = '';
+      noticeShot = undefined;
+    }, 4500);
+  }
+
+  function updateSaveStatus(shot) {
+    if (!dialog.open) return;
+    const message = saved.get(shot)?.failed
+      ? 'Current shot not saved. Reopen this history to retry, or close and export the trace.' : '';
+    if (saveStatus.textContent !== message) saveStatus.textContent = message;
   }
 
   function record(shot, retry = false) {
+    updateSaveStatus(shot);
     if (!shot?.result || !shot.samples.length) return;
     const previous = saved.get(shot);
-    if (previous && !(retry && previous.failed)) return previous.pending;
+    if (previous && (previous.pending || !retry || !previous.failed)) return previous.pending;
     const traceId = previous?.traceId ?? makeDrsTraceId(shot);
     const pending = history.save(shot, traceId).catch(async () => {
       await new Promise(resolve => setTimeout(resolve, 1000));
       return history.save(shot, traceId);
     }).then(entry => {
       saved.set(shot, { traceId, entry });
+      if (noticeShot === shot) notice('');
+      updateSaveStatus(getLiveShot());
       return entry;
     }, () => {
       saved.set(shot, { traceId, failed: true });
-      notice('Shot not saved. Reopen Shot history to retry, or export the trace.');
+      notice('Shot not saved. Reopen Shot history to retry, or export the trace.', shot);
+      updateSaveStatus(getLiveShot());
       return null;
     });
-    saved.set(shot, { traceId, pending });
+    saved.set(shot, { traceId, pending, failed: previous?.failed });
     return pending;
   }
 
@@ -215,8 +232,8 @@ function makeDrsHistoryPanel(getLiveShot, onTraceChange, canUsePourTools, canTra
     listStatus.textContent = 'Loading traces...';
     try {
       const live = getLiveShot();
-      const capture = saved.get(live);
-      await (capture?.failed ? record(live, true) : capture?.pending);
+      updateSaveStatus(live);
+      await saved.get(live)?.pending;
       if (!isCurrent(token)) return;
       const records = await history.list();
       if (!isCurrent(token)) return;
@@ -341,6 +358,8 @@ function makeDrsHistoryPanel(getLiveShot, onTraceChange, canUsePourTools, canTra
     drsCloseMenu(settings);
     list.replaceChildren();
     dialog.showModal();
+    const live = getLiveShot();
+    if (saved.get(live)?.failed) record(live, true);
     return showList();
   });
   dialog.addEventListener('close', () => {

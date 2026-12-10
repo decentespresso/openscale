@@ -2,6 +2,9 @@ const DrsPhase = Object.freeze({ idle: 0, waiting: 1, brewing: 2, finished: 3 })
 const maxDrsSamples = 4096;
 const drsCaptureKey = Symbol();
 const drsPracticeKey = Symbol();
+const drsWallStartKey = Symbol();
+const drsPracticeIntentKey = 'openscale.drs-practice-intent/v1';
+const drsPracticeRunsKey = 'openscale.drs-practice-runs/v1';
 
 function drsUint32(value) {
   return Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
@@ -15,6 +18,68 @@ function drsTimerElapsed(timestamp, timing) {
   if (!drsUint32(timing.timer_start_ms)) return null;
   const elapsed = drsElapsed(timestamp, timing.origin_ms);
   return elapsed < 0x80000000 && elapsed >= timing.timer_start_ms ? elapsed - timing.timer_start_ms : null;
+}
+
+function drsReadPracticeStorage(area, key) {
+  try { return JSON.parse(window[area].getItem(key)); } catch { return null; }
+}
+
+function drsWritePracticeStorage(area, key, value) {
+  try {
+    if (value === null) window[area].removeItem(key);
+    else window[area].setItem(key, JSON.stringify(value));
+  } catch {}
+}
+
+function drsPracticeIdentity(shot) {
+  return shot?.mode === 0 && drsUint32(shot.id) && shot.id !== 0 && drsUint32(shot.origin_ms) &&
+    drsUint32(shot.timer_start_ms) && Number.isFinite(shot[drsWallStartKey])
+    ? { id: shot.id, origin: shot.origin_ms, offset: shot.timer_start_ms, startedAt: shot[drsWallStartKey] } : null;
+}
+
+function makeDrsPracticeRuns() {
+  const maxRuns = 16;
+  let intent = drsReadPracticeStorage('sessionStorage', drsPracticeIntentKey);
+  if (!Number.isFinite(intent?.sentAt)) intent = null;
+
+  function setIntent(next) {
+    intent = next;
+    drsWritePracticeStorage('sessionStorage', drsPracticeIntentKey, next);
+  }
+
+  function runs() {
+    const saved = drsReadPracticeStorage('localStorage', drsPracticeRunsKey);
+    return Array.isArray(saved) ? saved.slice(0, maxRuns) : [];
+  }
+
+  function matches(run, identity) {
+    return run?.id === identity.id && run.origin === identity.origin && run.offset === identity.offset &&
+      Math.abs(run.startedAt - identity.startedAt) <= 2500;
+  }
+
+  return {
+    start() { setIntent({ sentAt: Date.now(), armed: false }); },
+    cancel() { if (intent) setIntent(null); },
+    has(shot) {
+      const identity = drsPracticeIdentity(shot);
+      return identity !== null && runs().some(run => matches(run, identity));
+    },
+    observe(shot, state, free) {
+      if (!intent) return;
+      const { enabled, mode, startPhase, timerRunning } = state;
+      if (!enabled || mode !== 0 || !free || startPhase === 'tare_failed') return setIntent(null);
+      const arming = startPhase === 'taring' || startPhase === 'awaiting_water';
+      if (arming && !intent.armed) setIntent({ ...intent, armed: true });
+      if (arming) return;
+      const identity = drsPracticeIdentity(shot);
+      if (identity && identity.startedAt >= intent.sentAt && (intent.armed || identity.startedAt - intent.sentAt <= 2500)) {
+        const saved = runs().filter(run => !matches(run, identity));
+        drsWritePracticeStorage('localStorage', drsPracticeRunsKey, [identity, ...saved].slice(0, maxRuns));
+        return setIntent(null);
+      }
+      if (!timerRunning && (intent.armed || Date.now() - intent.sentAt > 2500)) setIntent(null);
+    },
+  };
 }
 
 function readDrsPosition(id, phase) {
@@ -125,13 +190,16 @@ function makeDrsRecorder() {
       requestedAt = null;
       return true;
     },
-    status(raw, cadence) {
+    status(raw, cadence, deviceMs, startFailed = false) {
       const meta = readDrsShot(raw);
       if (!meta) return;
       const newOrigin = active?.id === meta.id && active.origin_ms !== undefined && active.origin_ms !== meta.origin_ms;
       const waitingForStart = meta.phase === DrsPhase.waiting && meta.timer_start_ms === null;
-      if (position && (position.id !== meta.id || (!newOrigin && position.phase > meta.phase))) return;
+      const failedWaiting = startFailed && meta.phase === DrsPhase.idle && position?.phase === DrsPhase.waiting && !timerRunning;
+      if (position && !failedWaiting && (position.id !== meta.id || (!newOrigin && position.phase > meta.phase))) return;
       if (!newOrigin && timerRunning && position?.id === meta.id && waitingForStart) return;
+      const sinceStart = drsUint32(deviceMs) ? drsTimerElapsed(deviceMs, meta) : null;
+      if (sinceStart !== null) meta[drsWallStartKey] = Date.now() - sinceStart;
       requestedAt = null;
       if ([100, 200, 500].includes(cadence)) interval = cadence;
       if (!sameDrsPosition(position, meta)) arrive(meta);

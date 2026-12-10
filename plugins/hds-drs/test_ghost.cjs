@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
+const { makeRecipeDatabase } = require('./test_recipe_storage_fake.cjs');
 
 let focused;
 const makeNode = () => ({
@@ -36,25 +37,29 @@ const entry = { key: 1, mode: 0, name: 'Éthiopie long reference', weight: 20, p
 const espresso = { ...entry, key: 2, mode: 1 };
 const comparison = { ...entry, key: 3, name: 'Comparison shot' };
 const comparisonShot = { ...shot, samples: [point(250, 1.5), point(1250, 11.5), point(2250, 21.5)] };
-const elements = new Map();
 const frames = [];
 const docEvents = {};
 const library = new Map();
-let libraryWrites = 0;
-const get = id => {
-  if (!elements.has(id)) elements.set(id, Object.assign(makeNode(), { id }));
-  return elements.get(id);
-};
-get('recipe-step-template').content.firstElementChild = {
-  cloneNode() {
-    const controls = (field, keys) => keys.map(key => Object.assign(makeNode(), { dataset: { [field]: key } }));
-    const selectors = {
-      '[data-step-field]': controls('stepField', ['kind', 'advance', 'target', 'time', 'cue']),
-      '[data-step-action]': controls('stepAction', ['insert', 'duplicate', 'up', 'down', 'remove']),
-    };
-    return Object.assign(makeNode(), { querySelectorAll: selector => selectors[selector] ?? [] });
-  },
-};
+const recipeDb = makeRecipeDatabase();
+function makeDocumentNodes() {
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, Object.assign(makeNode(), { id }));
+    return elements.get(id);
+  };
+  get('recipe-step-template').content.firstElementChild = {
+    cloneNode() {
+      const controls = (field, keys) => keys.map(key => Object.assign(makeNode(), { dataset: { [field]: key } }));
+      const selectors = {
+        '[data-step-field]': controls('stepField', ['kind', 'advance', 'target', 'time', 'cue']),
+        '[data-step-action]': controls('stepAction', ['insert', 'duplicate', 'up', 'down', 'remove']),
+      };
+      return Object.assign(makeNode(), { querySelectorAll: selector => selectors[selector] ?? [] });
+    },
+  };
+  return get;
+}
+const get = makeDocumentNodes();
 let transfer;
 let finishTransfer;
 let failTransfer;
@@ -70,10 +75,11 @@ const save = get('recipe-save');
 use.textContent = html.match(/id="recipe-use"[^>]*>([^<]+)<\/button>/)[1];
 const context = {
   Event,
+  indexedDB: recipeDb,
   Option: function Option(text, value) { this.text = text; this.value = value; },
   window: {
     requestAnimationFrame(callback) { frames.push(callback); }, addEventListener() {},
-    localStorage: { getItem: key => library.get(key) ?? null, setItem(key, value) { libraryWrites++; library.set(key, value); } },
+    localStorage: { getItem: key => library.get(key) ?? null },
   },
   document: {
     getElementById: get, createElementNS: makeNode, createElement: makeNode,
@@ -311,19 +317,18 @@ async function checkHistorySelection() {
   form.input({ target: get('recipe-notes') });
   form.submit({ preventDefault() {} });
   await use.click();
-  assert.equal(libraryWrites, 0);
+  assert.equal(recipeDb.writes, 0);
   assert.equal(transfer, undefined);
   get('recipe-done').click();
   assert.equal(get('recipe-reader').hidden, false);
   assert.equal(save.hidden, false);
   await save.click();
   const expectedRecipe = { name: 'Edited Ghost', dose_dg: 160, timing: 'time', steps: [{ target_dg: 170, seconds: 3 }], notes };
-  const key = 'openscale.drs-recipe-library/v1';
-  assert.deepEqual(JSON.parse(library.get(key)), [expectedRecipe]);
+  assert.deepEqual(recipeDb.recipes, [expectedRecipe]);
   assert.equal(get('recipe-reader').hidden, false);
   assert.equal(transfer, undefined);
   assert.equal(save.hidden, true);
-  assert.equal(libraryWrites, 1);
+  assert.equal(recipeDb.writes, 1);
   assert.match(get('recipe-status').textContent, /this browser.*scale was not changed/i);
   connected = true;
   docEvents['drs-device'].forEach(notify => notify());
@@ -344,14 +349,14 @@ async function checkHistorySelection() {
   await firstApply;
   assert.equal(editor.open, true);
   assert.equal(get('recipe-status').textContent, 'The scale is busy.');
-  assert.equal(libraryWrites, 1);
+  assert.equal(recipeDb.writes, 1);
   assert.equal(save.hidden, true);
   const retry = use.click();
   finishTransfer();
   await retry;
   assert.equal(editor.open, false);
   assert.equal(dispatched.at(-1), 'drs-show-brew');
-  assert.equal(libraryWrites, 1);
+  assert.equal(recipeDb.writes, 1);
   await open();
   await actions(0);
   const pending = send.click();
@@ -417,7 +422,7 @@ async function checkHistorySelection() {
   assert.equal(save.hidden, true);
   get('recipe-done').click();
   assert.equal(save.hidden, true);
-  assert.equal(libraryWrites, 1);
+  assert.equal(recipeDb.writes, 1);
   for (const dose of [25, 27]) {
     assert.equal(get('recipe-reader').hidden, false);
     get('recipe-edit').click();
@@ -428,6 +433,7 @@ async function checkHistorySelection() {
     get('recipe-done').click();
     assert.equal(get('recipe-reader-facts').children[1].textContent, `${dose} g`);
     const applying = use.click();
+    await new Promise(setImmediate);
     assert.equal(transfer.recipe.dose_dg, dose * 10);
     assert.deepEqual(picker.children.filter(option => option.text.startsWith('Howell V60')).map(option => option.text),
       ['Howell V60 (original)', 'Howell V60 (edited)']);
@@ -446,7 +452,7 @@ async function checkHistorySelection() {
   assert.equal(transfer.recipe.steps.at(-1).target_dg, 3900);
   finishTransfer();
   await original;
-  const saved = JSON.parse(library.get(key));
+  const saved = recipeDb.recipes;
   assert.deepEqual(saved.filter(recipe => recipe.name === 'Howell V60').map(recipe => recipe.dose_dg), [270]);
   assert.deepEqual(saved.find(recipe => recipe.name === expectedRecipe.name), expectedRecipe);
 
@@ -460,7 +466,7 @@ async function checkHistorySelection() {
   assert.equal(use.disabled, false);
   await save.click();
   assert.strictEqual(transfer, beforeLocalSave);
-  assert.equal(JSON.parse(library.get(key)).find(recipe => recipe.name === 'Hoffmann 1-Cup').notes, noteField.value);
+  assert.equal(recipeDb.recipes.find(recipe => recipe.name === 'Hoffmann 1-Cup').notes, noteField.value);
   assert.equal(save.hidden, true);
   assert.equal(editor.open, true);
   editor.close();
@@ -481,7 +487,7 @@ async function checkHistorySelection() {
   form.input({ target: get('recipe-dose') });
   get('recipe-done').click();
   await save.click();
-  const savedLegacy = () => JSON.parse(library.get(key)).find(recipe => recipe.name === legacy.name);
+  const savedLegacy = () => recipeDb.recipes.find(recipe => recipe.name === legacy.name);
   assert.deepEqual(savedLegacy(), { ...legacy, dose_dg: 190 });
 
   get('recipe-edit').click();
@@ -535,4 +541,126 @@ async function checkFallbackMenus() {
   assert.equal(pickerOpened, true);
 }
 
-checkHistorySelection().then(checkFallbackMenus).catch(error => { console.error(error); process.exitCode = 1; });
+async function checkRecipeConcurrency() {
+  const db = makeRecipeDatabase();
+  const recipe = (name, dose_dg) => ({ name, dose_dg, timing: 'weight', steps: [{ target_dg: 2400, seconds: 0 }] });
+  const legacy = JSON.stringify([recipe('Legacy', 150)]);
+  const contents = () => Object.fromEntries(db.recipes.map(item => [item.name, item.dose_dg]));
+  const pending = new Map();
+  let transfers = 0;
+  const makeTab = (name, indexedDB = db) => {
+    const get = makeDocumentNodes();
+    const click = id => get(id).click();
+    const edit = (field, value) => {
+      get(field).value = String(value);
+      get('recipe-form').input({ target: get(field) });
+    };
+    runInNewContext(sources.join('\n'), {
+      ...context, indexedDB,
+      window: { ...context.window, localStorage: { getItem: () => legacy } },
+      document: { ...context.document, getElementById: get, addEventListener() {}, dispatchEvent() {} },
+      drsRecipeDeviceIssue: () => '',
+      drsSelectedRecipeName: () => null,
+      drsTransfer: async () => { transfers++; },
+      confirmDrsAction: options => new Promise(accept => pending.set(name, { options, accept })),
+    });
+    return {
+      open: () => click('open-recipes'),
+      async select(title) {
+        const picker = get('recipe-library');
+        picker.value = `saved:${title}`;
+        await picker.change();
+        click('recipe-edit');
+      },
+      async draft(title, dose) {
+        const file = get('recipe-file');
+        file.files = [{ text: async () => JSON.stringify({ format: 'openscale.drs-recipe/v2', recipe: recipe(title, dose) }) }];
+        await file.change();
+        assert.equal(get('recipe-status').textContent, 'Recipe imported.');
+        assert.equal(get('recipe-library').options[0].text, 'New recipe');
+      },
+      edit,
+      save: () => click('recipe-save'),
+      activate: () => click('recipe-use'),
+      remove: () => click('recipe-delete'),
+      field: id => get(id).value,
+      status: () => get('recipe-status').textContent,
+    };
+  };
+  const answer = async (tab, action, accepted) => {
+    await new Promise(setImmediate);
+    const prompt = pending.get(tab);
+    assert.equal(prompt?.options.action, action);
+    pending.delete(tab);
+    prompt.accept(accepted);
+  };
+  const a = makeTab('a');
+  const b = makeTab('b');
+  await Promise.all([a.open(), b.open()]);
+  await Promise.all([a.draft('Source', 160), b.draft('Target', 170)]);
+  await Promise.all([a.save(), b.save()]);
+  assert.deepEqual(contents(), { Target: 170, Source: 160, Legacy: 150 });
+
+  await Promise.all([a.select('Source'), b.select('Source')]);
+  a.edit('recipe-dose', 20);
+  b.edit('recipe-dose', 21);
+  await b.save();
+  await a.activate();
+  assert.equal(transfers, 0);
+  assert.equal(a.field('recipe-dose'), '20');
+  assert.match(a.status(), /changed in another tab/);
+  assert.deepEqual(contents(), { Source: 210, Target: 170, Legacy: 150 });
+
+  const discard = a.select('Source');
+  await answer('a', 'Discard changes', true);
+  await discard;
+  const deletion = a.remove();
+  await b.select('Source');
+  b.edit('recipe-dose', 22);
+  await b.save();
+  await answer('a', 'Delete recipe', true);
+  await deletion;
+  assert.match(a.status(), /changed in another tab/);
+  assert.deepEqual(contents(), { Source: 220, Target: 170, Legacy: 150 });
+
+  await a.select('Source');
+  a.edit('recipe-name', 'Target');
+  a.edit('recipe-dose', 23);
+  const replacement = a.activate();
+  await b.select('Target');
+  b.edit('recipe-dose', 24);
+  await b.save();
+  await answer('a', 'Replace recipe', true);
+  await replacement;
+  assert.equal(transfers, 0);
+  assert.match(a.status(), /changed in another tab/);
+  assert.deepEqual(contents(), { Target: 240, Source: 220, Legacy: 150 });
+
+  const retry = a.save();
+  await answer('a', 'Replace recipe', true);
+  await retry;
+  assert.deepEqual(contents(), { Target: 230, Legacy: 150 });
+  await Promise.all([a.select('Target'), b.select('Target')]);
+  a.edit('recipe-dose', 25);
+  const remove = b.remove();
+  await answer('b', 'Delete recipe', true);
+  await remove;
+  await a.activate();
+  assert.equal(transfers, 0);
+  assert.match(a.status(), /changed in another tab/);
+  assert.deepEqual(contents(), { Legacy: 150 });
+
+  const blocked = makeTab('blocked', { open() { throw new Error('Blocked'); } });
+  await blocked.open();
+  await blocked.select('Legacy');
+  blocked.edit('recipe-dose', 16);
+  await blocked.activate();
+  assert.equal(transfers, 0);
+  assert.match(blocked.status(), /could not be saved in this browser/);
+  assert.equal(blocked.field('recipe-dose'), '16');
+  assert.deepEqual(contents(), { Legacy: 150 });
+  console.log('Recipe saves merge across tabs and reject stale edits, replacements, and deletions.');
+}
+
+checkHistorySelection().then(checkFallbackMenus).then(checkRecipeConcurrency)
+  .catch(error => { console.error(error); process.exitCode = 1; });

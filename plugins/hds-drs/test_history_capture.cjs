@@ -12,29 +12,48 @@ const shot = {
   samples: [{ timer_elapsed_ms: 1000, weight_g: 10, flow_g_s: 10, segment: 0 }],
 };
 
+function makeElement() {
+  return {
+    children: [], textContent: '',
+    addEventListener(type, handler) { this[type === 'close' ? 'onclose' : type] = handler; },
+    setAttribute() {}, append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = children; },
+    content: { cloneNode: () => makeElement() },
+    showPopover({ source }) { this.source = source; }, hidePopover() { this.source = null; },
+    matches() { return Boolean(this.source); },
+    showModal() { this.open = true; }, close() { this.open = false; this.onclose?.(); }, focus() {}, select() {},
+  };
+}
+
 function openTab(database, failures = 0) {
   const live = structuredClone(shot);
   const timers = [];
   const attempts = [];
   const elements = new Map();
   function get(id) {
-    if (!elements.has(id)) elements.set(id, {
-      addEventListener(type, handler) { this[type] = handler; }, showPopover() {}, hidePopover() {}, replaceChildren() {},
-      showModal() { this.open = true; }, focus() {},
-    });
+    if (!elements.has(id)) elements.set(id, { id, ...makeElement() });
     return elements.get(id);
   }
   const panel = runInNewContext(source + '\nmakeDrsHistoryPanel(() => live, () => {}, () => false)', {
-    live, document: { getElementById: get, addEventListener() {} },
+    live, document: { getElementById: get, createElement: makeElement, addEventListener() {} },
+    formatHeldTimer: seconds => `${seconds}s`,
     setTimeout(task, delay) { if (delay === 1000) timers.push(task); return 1; }, clearTimeout() {},
     makeDrsHistory: () => ({
       async save(shot, traceId) {
         attempts.push(traceId);
-        if (attempts.length <= failures) throw new Error('Temporary storage failure');
-        if (!database.has(traceId)) database.set(traceId, { key: database.size + 1, traceId, shot });
+        if (typeof failures === 'function' ? failures() : attempts.length <= failures) throw new Error('Storage failure');
+        if (!database.has(traceId)) database.set(traceId, { key: database.size + 1, traceId, shot, name: '', savedAt: 0,
+          mode: shot.mode, weight: shot.result.weight_g, duration: shot.result.timer_seconds, precision: shot.precision });
         return database.get(traceId);
       },
-      async list() { return []; },
+      async list() { return Array.from(database.values()); },
+      async read(key) { return [...database.values()].find(record => record.key === key)?.shot; },
+      async rename(key, name) {
+        const record = [...database.values()].find(record => record.key === key);
+        const updated = { ...record, name };
+        database.set(record.traceId, updated);
+        return updated;
+      },
     }),
   });
   return { live, panel, attempts, timers, get };
@@ -75,9 +94,61 @@ async function checkRecovery(failures) {
   assert.equal(new Set(attempts).size, 1);
   assert.equal(panel.metadata(live).key, 1);
   assert.equal(timers.length, 0);
+  assert.equal(get('shot-history-save-status').textContent, '');
+  assert.equal(get('settings-status').textContent, '');
 }
 
-checkCaptures().then(() => checkRecovery(1)).then(() => checkRecovery(2)).catch(error => {
-  console.error(error);
-  process.exitCode = 1;
-});
+async function checkPersistentWarning(seedHistory) {
+  const database = new Map();
+  if (seedHistory) await openTab(database).panel.record({ ...shot, id: 20 });
+  let blocked = true;
+  const { get, panel, live, attempts, timers } = openTab(database, () => blocked);
+  const warning = get('shot-history-save-status');
+  const list = get('shot-history-list');
+  const listStatus = get('shot-history-status');
+  const reopen = get('open-shot-history').click;
+  const completeRetry = async pending => {
+    await new Promise(setImmediate);
+    assert.equal(timers.length, 1);
+    timers.shift()();
+    await pending;
+  };
+
+  await completeRetry(panel.record(live));
+  const retry = reopen();
+  await new Promise(setImmediate);
+  assert.match(warning.textContent, /Current shot not saved/);
+  get('shot-history').close();
+  const reopenWhilePending = reopen();
+  await completeRetry(Promise.all([retry, reopenWhilePending]));
+  assert.equal(attempts.length, 4);
+  assert.match(warning.textContent, /Current shot not saved/);
+  assert.equal(list.children.length, Number(seedHistory));
+  assert.equal(listStatus.textContent, seedHistory ? '' : 'No saved traces');
+
+  if (seedHistory) {
+    await list.children[0].children[1].click({ preventDefault() {} });
+    get('shot-history-rename').click();
+    get('shot-name').value = 'Existing brew';
+    await get('shot-name-form').submit({ preventDefault() {} });
+    assert.equal(list.children[0].children[0].children[0].textContent, 'Existing brew');
+    assert.equal(listStatus.textContent, '');
+    assert.match(warning.textContent, /Current shot not saved/);
+    assert.equal(attempts.length, 4);
+  }
+
+  get('shot-history').close();
+  blocked = false;
+  await reopen();
+  assert.equal(attempts.length, 5);
+  assert.equal(warning.textContent, '');
+  assert.equal(get('settings-status').textContent, '');
+  assert.equal(list.children.length, 1 + Number(seedHistory));
+}
+
+checkCaptures().then(() => checkRecovery(1)).then(() => checkRecovery(2))
+  .then(() => checkPersistentWarning(false)).then(() => checkPersistentWarning(true))
+  .then(() => console.log('History save retries keep their warning independent of saved shots and actions.')).catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+  });

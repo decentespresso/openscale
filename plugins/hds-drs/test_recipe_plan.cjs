@@ -94,3 +94,206 @@ for (const field of ['weight', 'flow']) {
 
 assert.equal([...read('index.html').matchAll(/class="chart-plan-label" hidden>Recipe plan/g)].length, 2);
 assert.match(read('style.css'), /\.chart-plan\s*\{[^}]*--target-below[^}]*stroke-dasharray:\s*6 3/);
+
+async function checkScaleGuideChanges() {
+  const elements = new Map();
+  const element = id => {
+    if (!elements.has(id)) {
+      const attributes = new Map();
+      const style = new Map();
+      elements.set(id, Object.assign(new EventTarget(), {
+        classList: { toggle() {} },
+        style: { setProperty: (name, value) => style.set(name, value), getPropertyValue: name => style.get(name) },
+        getAttribute: name => attributes.get(name) ?? null,
+        setAttribute: (name, value) => attributes.set(name, value),
+        removeAttribute: name => attributes.delete(name),
+        append(child) { child.parentElement = this; },
+      }));
+    }
+    return elements.get(id);
+  };
+  element('recipe-action').parentElement = element('recipe-guide');
+  element('timer-action').dataset = {};
+  let socket;
+  class WebSocket extends EventTarget {
+    static OPEN = 1;
+    readyState = WebSocket.OPEN;
+    sent = [];
+    constructor() { super(); socket = this; }
+    send(command) { this.sent.push(command); }
+  }
+
+  const recipe = fromDevice(drsRecipePresets[0]);
+  const guide = { name: recipe.name, phase: 'setup', count: recipe.steps.length, dose_g: recipe.dose_dg / 10 };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  let deviceMode = 'recipe';
+  let requests = 0;
+  let holdNext;
+  let chartPlan;
+  let chartShot;
+  const saved = new Map();
+  const noop = () => {};
+  runInNewContext(['recording.js', 'device-transfer.js', 'recipes.js', 'recipe-guide.js', 'app.js'].map(read).join('\n'), {
+    document: Object.assign(new EventTarget(), {
+      getElementById: element, querySelectorAll: () => [element('timer-action')],
+    }),
+    window: { localStorage: { getItem: () => null }, renderDrsCharts(shot, ghost, target, plan) {
+      chartShot = shot;
+      chartPlan = plan;
+    } },
+    location: { protocol: 'http:', host: 'hds.local' },
+    Event, CustomEvent, WebSocket, AbortSignal, setTimeout, clearTimeout,
+    makeDrsTargets: () => ({ settings: noop, showWeight: noop, weightReady: () => true }),
+    makeDrsBrewTools: () => ({ selected: () => false, select: noop, observe: noop, targetFor: noop, clearPractice: noop }),
+    makeDrsHistoryPanel: () => ({
+      record(shot) { if (shot?.result && shot.samples.length) saved.set(shot.id, shot); },
+      isArchived: () => false, displayed: shot => shot, reference: noop, updateMode: noop,
+    }),
+    async fetch() {
+      requests++;
+      const mode = deviceMode;
+      const held = holdNext;
+      holdNext = null;
+      await held;
+      return { ok: true, status: 200, json: async () => ({ version: 2, device_id: 'scale', boot_id: 1,
+        id: 0, ready: true, state: 'idle', mode, name: mode === 'recipe' ? recipe.name : mode === 'ghost' ? 'Other brew' : null,
+        custom_recipe: null, recipe_plan: mode === 'recipe' ? recipe : null }) };
+    },
+  });
+  const frame = data => socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(data) }));
+  const status = guide => frame({ type: 'status', drs_enabled: true, drs_start: 'idle', drs_mode: 0,
+    drs_extraction: false, timer_running: false, drs_shot: { id: 0, phase: 0 }, drs_guide: guide });
+  const weight = guide => frame({ grams: 0, drs: { enabled: 1, extract: 0, mode: 0, trun: 0,
+    shot_id: 0, phase: 0, start: 'idle', guide } });
+
+  socket.dispatchEvent(new Event('open'));
+  status(guide);
+  await settle();
+  assert.equal(requests, 1);
+  assert.equal(chartPlan.durationMs, 120000);
+  weight({ ...guide, phase: 'ready' });
+  assert.equal(requests, 1);
+  assert.equal(chartPlan.durationMs, 120000);
+
+  deviceMode = 'free';
+  weight(null);
+  await settle();
+  assert.equal(requests, 2);
+  assert.equal(chartPlan, null);
+  assert.equal(element('open-recipes').getAttribute('aria-pressed'), 'false');
+  assert.equal(element('drs-use-free').getAttribute('aria-pressed'), 'true');
+  assert.equal(element('drs-brew-status').textContent, '');
+  status(null);
+  weight(null);
+  assert.equal(requests, 2);
+
+  deviceMode = 'recipe';
+  status(guide);
+  await settle();
+  assert.equal(requests, 3);
+  let release;
+  holdNext = new Promise(resolve => { release = resolve; });
+  element('drs-settings').dispatchEvent(new Event('drs-menu-open'));
+  deviceMode = 'ghost';
+  status(null);
+  assert.equal(requests, 4);
+  release();
+  await settle();
+  assert.equal(requests, 5);
+  assert.equal(chartPlan, null);
+  assert.equal(element('open-recipes').getAttribute('aria-pressed'), 'false');
+  assert.equal(element('drs-brew-status').textContent, 'Ghost: Other brew');
+  status(null);
+  weight(null);
+  assert.equal(requests, 5);
+
+  const action = element('timer-action');
+  const idle = { id: 0, phase: 0 };
+  const setup = { ...guide, phase: 'setup' };
+  const result = { weight_g: 26, timer_seconds: 1, ratio: 1.6, average_flow_g_s: 2, peak_flow_g_s: 4 };
+  const snapshot = ({ mode = 0, phase = 'idle', shot = idle, running = false, details = null, ms = 1000 }) =>
+    frame({ type: 'status', status: 'ok', ms, interval_ms: 500, drs_enabled: true, drs_extraction: true,
+      drs_mode: mode, drs_start: phase, drs_shot: shot, drs_guide: details, timer_running: running });
+  const sample = ({ mode = 0, phase = 2, startPhase = 'idle', id, ms, grams, details = null, running = true }) =>
+    frame({ grams, ms, drs: { enabled: 1, extract: 1, mode, weight: grams, flow: 2, shot_id: id, phase,
+      sample_ms: running ? ms : null, trun: Number(running), guide: details, start: startPhase } });
+  const start = () => {
+    assert.equal(action.textContent, 'Tare & start');
+    assert.equal(action.disabled, false);
+    action.dispatchEvent(new Event('click'));
+    assert.equal(socket.sent.at(-1), 'drs brew start');
+  };
+  const newShot = (id, mode, origin) => ({ id, phase: 2, mode, dose_g: mode === 1 ? 18 : 15,
+    origin_ms: origin, timer_start_ms: 0, first_drop_ms: null, precision: 1, result: null });
+
+  deviceMode = 'recipe';
+  snapshot({ details: setup });
+  await settle();
+  start();
+  snapshot({ phase: 'taring', details: { ...setup, phase: 'taring' } });
+  snapshot({ phase: 'awaiting_water', details: { ...setup, phase: 'awaiting_water', step: 1, target_g: 50 } });
+  assert.equal(action.textContent, 'Stop');
+  assert.equal(element('recipe-guide-action').textContent, 'Waiting for first pour');
+  assert.equal(chartShot, null);
+  snapshot({ phase: 'tare_failed', details: { ...setup, phase: 'tare_failed' } });
+  assert.equal(element('recipe-guide-action').textContent, 'Tare did not complete. Try again.');
+  assert.equal(saved.size, 0);
+  assert.equal(chartShot, null);
+  start();
+  snapshot({ phase: 'awaiting_water', details: { ...setup, phase: 'awaiting_water', step: 1, target_g: 50 } });
+  const pour = { ...setup, phase: 'pour', step: 3, target_g: 100, pace_g: 50, pace_g_s: 5, pace_state: 'in-range' };
+  const freshPour = newShot(21, 0, 2000);
+  sample({ id: 21, ms: 2000, grams: 50, details: pour });
+  snapshot({ shot: freshPour, running: true, details: pour, ms: 2080 });
+  assert.equal(element('recipe-pace-state').textContent, 'In range');
+  assert.equal(element('recipe-pace-meter').getAttribute('data-target'), 'in-range');
+  assert.equal(element('recipe-pace-meter').style.getPropertyValue('--pace-position'), '50%');
+  assert.match(element('recipe-pace-target').textContent, /Now 50/);
+  sample({ id: 21, ms: 2500, grams: 50, details: { ...pour, pace_g: 58, pace_state: 'below' } });
+  assert.equal(element('recipe-pace-state').textContent, 'Below');
+  assert.equal(element('recipe-pace-meter').getAttribute('data-target'), 'below');
+  assert.equal(element('recipe-pace-meter').style.getPropertyValue('--pace-position'), '0%');
+  snapshot({ shot: freshPour, running: true, details: { ...pour, pace_g: 62, pace_state: null }, ms: 2600 });
+  assert.equal(element('recipe-pace-state').textContent, 'No fresh weight');
+  assert.equal(element('recipe-pace-meter').getAttribute('data-target'), null);
+  snapshot({ shot: { ...freshPour, phase: 3, result }, details: { ...setup, phase: 'finished' }, ms: 2600 });
+  assert.deepEqual(Array.from(saved.get(21).samples, sample => sample.timestamp), [2000, 2500]);
+
+  deviceMode = 'free';
+  sample({ id: 0, phase: 0, startPhase: 'idle', mode: 1, running: false, ms: 3000, grams: 0 });
+  snapshot({ mode: 1, ms: 3000 });
+  start();
+  const waiting = { ...newShot(22, 1, 3200), phase: 1, timer_start_ms: null };
+  sample({ id: 22, phase: 1, startPhase: 'awaiting_drop', mode: 1, running: false, ms: 3200, grams: 7 });
+  snapshot({ mode: 1, phase: 'awaiting_drop', shot: waiting, ms: 3200 });
+  assert.equal(element('recipe-start-status').textContent, 'Waiting for first drops');
+  assert.equal(chartShot.samples.length, 0);
+  assert.equal(action.textContent, 'Stop');
+  snapshot({ mode: 1, ms: 3100 });
+  assert.equal(element('shot-status').textContent, 'Waiting for first drop');
+  assert.equal(chartShot.id, 22);
+  snapshot({ mode: 1, phase: 'tare_failed', ms: 3400 });
+  assert.equal(element('recipe-start-status').textContent, 'Tare did not complete. Try again.');
+  assert.equal(element('export-json').disabled, true);
+  assert.equal(element('shot-status').textContent, 'No recorded shot');
+  assert.equal(chartShot, null);
+  assert.deepEqual([...saved.keys()], [21]);
+  assert.deepEqual(Array.from(saved.get(21).samples, sample => sample.timestamp), [2000, 2500]);
+  start();
+
+  const resumed = { ...newShot(23, 1, 3600), timer_start_ms: 200, first_drop_ms: 200 };
+  sample({ id: 23, mode: 1, phase: 1, startPhase: 'awaiting_drop', running: false, ms: 3600, grams: 9 });
+  snapshot({ mode: 1, phase: 'awaiting_drop', shot: { ...resumed, phase: 1, timer_start_ms: null, first_drop_ms: null }, ms: 3600 });
+  sample({ id: 23, mode: 1, ms: 3800, grams: 1 });
+  snapshot({ mode: 1, shot: resumed, running: true, ms: 3800 });
+  sample({ id: 23, mode: 1, ms: 4300, grams: 6 });
+  snapshot({ mode: 1, shot: { ...resumed, phase: 3, result }, ms: 4400 });
+  assert.deepEqual([...saved.keys()], [21, 23]);
+  const samples = saved.get(23).samples;
+  assert.deepEqual(Array.from(samples, sample => [sample.timer_elapsed_ms, sample.weight_g]), [[0, 1], [500, 6]]);
+}
+
+checkScaleGuideChanges().then(() => console.log('DRS dashboard follows guidance, failure, and pace status'), error => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -1,3 +1,20 @@
+function drsMatchRecipePrep(guide, recipes, deviceSteps, knownFactory) {
+  if (!Number.isFinite(guide.dose_g)) return null;
+  const dose_dg = Math.round(guide.dose_g * 10);
+  const preset = drsRecipePresets.find(recipe => recipe.name === guide.name);
+  const candidates = [preset, ...recipes.filter(recipe => recipe.name === guide.name)]
+    .filter(recipe => recipe?.dose_dg === dose_dg && recipe.steps.length === guide.count);
+  if (!deviceSteps) return knownFactory && candidates.includes(preset) ? preset : null;
+  const steps = drsReadRecipePlanSteps({ name: guide.name, dose_dg, steps: deviceSteps });
+  if (!steps || steps.length !== guide.count) return null;
+  const matches = candidates.filter(recipe => steps.every((step, index) => {
+    const candidate = recipe.steps[index];
+    return step.target_dg === candidate.target_dg && step.seconds === candidate.seconds &&
+      drsRecipeStepPace(step) === drsRecipeStepPace(candidate);
+  }));
+  return matches.length === 1 && (matches[0] !== preset || knownFactory) ? matches[0] : null;
+}
+
 function makeDrsRecipeGuide(send, render, clearPreviousTrace) {
   const byId = id => document.getElementById(id);
   const panel = byId('recipe-guide');
@@ -23,8 +40,6 @@ function makeDrsRecipeGuide(send, render, clearPreviousTrace) {
   const setText = (element, text) => {
     if (element.textContent !== text) element.textContent = text;
   };
-  let prepStorage;
-  try { prepStorage = window.localStorage; } catch {}
   let guide = null;
   let observedGoal = null;
   let supported = false;
@@ -34,6 +49,10 @@ function makeDrsRecipeGuide(send, render, clearPreviousTrace) {
   let prepKey;
   let prepChoice;
   let prepRecipe;
+  let prepLibrary;
+  let prepSteps;
+  let prepFactory;
+  let prepRequest;
   let modernControls = false;
   const awaitingWater = () => guide?.phase === 'awaiting_water';
   const inProgress = () => ['taring', 'awaiting_water', 'pour', 'wait', 'drawdown'].includes(guide?.phase);
@@ -79,12 +98,29 @@ function makeDrsRecipeGuide(send, render, clearPreviousTrace) {
     if (prepKey !== key || prepChoice !== confirmed) {
       prepKey = key;
       prepChoice = confirmed;
+      prepLibrary = undefined;
+      prepSteps = undefined;
+      prepFactory = undefined;
       prep.open = false;
-      const preset = drsRecipePresets.find(recipe => recipe.name === guide.name);
-      const saved = loadDrsRecipeLibrary(prepStorage).find(recipe => recipe.name === guide.name);
-      const matches = recipe => recipe.steps.length === guide.count &&
-        (!Number.isFinite(guide.dose_g) || recipe.dose_dg === Math.round(guide.dose_g * 10));
-      prepRecipe = confirmed ?? (preset && saved ? [preset, saved].find(matches) : preset ?? saved);
+      prepRecipe = confirmed;
+      if (!confirmed) {
+        const request = drsBrowserRecipes.read();
+        prepRequest = request;
+        request.then(recipes => {
+          if (prepRequest !== request || prepKey !== key || prepChoice !== confirmed) return;
+          prepLibrary = recipes;
+          render();
+        });
+      }
+    }
+    if (!confirmed && prepLibrary) {
+      const steps = drsSelectedRecipeSteps(guide);
+      const factory = drsSelectedRecipeName() === guide.name && drsCustomRecipeName() !== guide.name;
+      if (prepSteps !== steps || prepFactory !== factory) {
+        prepSteps = steps;
+        prepFactory = factory;
+        prepRecipe = drsMatchRecipePrep(guide, prepLibrary, steps, factory);
+      }
     }
     prep.hidden = locked || !['setup', 'ready'].includes(phase);
     if (prep.hidden) {

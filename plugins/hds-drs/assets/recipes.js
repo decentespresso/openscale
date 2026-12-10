@@ -118,14 +118,18 @@ function drsRecipeNeedsStepSupport(recipe) {
   return recipe.timing === 'mixed' || recipe.steps.some(step => step.cue || step.pace_s !== undefined);
 }
 
-function drsBuildRecipePlan(recipe) {
+function drsReadRecipePlanSteps(recipe) {
   if (!Array.isArray(recipe?.steps) || recipe.steps.length > drsRecipeStepLimit ||
       recipe.steps.some(step => !drsRecipeInteger(step?.pace_s, 0, 600))) return null;
-  let steps;
   try {
-    ({ steps } = validateDrsRecipe({ name: recipe.name, dose_dg: recipe.dose_dg,
-      timing: drsRecipeTiming(recipe.steps), steps: recipe.steps }));
+    return validateDrsRecipe({ name: recipe.name, dose_dg: recipe.dose_dg,
+      timing: drsRecipeTiming(recipe.steps), steps: recipe.steps }).steps;
   } catch { return null; }
+}
+
+function drsBuildRecipePlan(recipe) {
+  const steps = drsReadRecipePlanSteps(recipe);
+  if (!steps) return null;
   let durationMs = 0;
   let mass = 0;
   let weight = [[0, 0]];
@@ -203,15 +207,94 @@ function encodeDrsRecipeFile(recipe) {
   return JSON.stringify({ format: drsRecipeFormat, recipe: validateDrsRecipe(recipe) }, null, 2);
 }
 
-function loadDrsRecipeLibrary(storage) {
-  try {
-    const raw = JSON.parse(storage.getItem(drsRecipeLibraryKey));
-    if (!Array.isArray(raw)) return [];
-    const recipes = raw.slice(0, drsRecipeLibraryLimit).flatMap(entry => {
-      try { return [validateDrsRecipe(entry)]; } catch { return []; }
-    });
-    return recipes.filter((recipe, index) => recipes.findIndex(item => item.name === recipe.name) === index);
-  } catch {
-    return [];
-  }
+function readDrsLegacyRecipeLibrary(storage) {
+  const raw = JSON.parse(storage?.getItem(drsRecipeLibraryKey) ?? 'null');
+  if (raw === null) return [];
+  if (!Array.isArray(raw)) throw new Error('Invalid recipe library.');
+  const recipes = raw.slice(0, drsRecipeLibraryLimit).flatMap(entry => {
+    try { return [validateDrsRecipe(entry)]; } catch { return []; }
+  });
+  return recipes.filter((recipe, index) => recipes.findIndex(item => item.name === recipe.name) === index);
 }
+
+function loadDrsRecipeLibrary(storage) {
+  try { return readDrsLegacyRecipeLibrary(storage); } catch { return []; }
+}
+
+function makeDrsRecipeLibrary(legacyStorage, idb = globalThis.indexedDB) {
+  const storeName = 'library';
+  const recordKey = 'recipes';
+  const unavailable = () => new Error('Recipe library could not be saved in this browser.');
+  let connection;
+
+  function open() {
+    if (!connection) {
+      connection = new Promise((resolve, reject) => {
+        const request = idb.open('openscale-drs-recipes', 1);
+        let blocked = false;
+        request.onupgradeneeded = () => request.result.createObjectStore(storeName);
+        request.onblocked = () => {
+          blocked = true;
+          reject(unavailable());
+        };
+        request.onerror = () => reject(unavailable());
+        request.onsuccess = () => {
+          const db = request.result;
+          if (blocked) {
+            db.close();
+            return;
+          }
+          db.onclose = () => { connection = undefined; };
+          db.onversionchange = () => {
+            db.close();
+            connection = undefined;
+          };
+          resolve(db);
+        };
+      }).catch(() => {
+        connection = undefined;
+        throw unavailable();
+      });
+    }
+    return connection;
+  }
+
+  async function access(edit) {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      let transaction;
+      try { transaction = db.transaction(storeName, edit ? 'readwrite' : 'readonly'); } catch {
+        reject(unavailable());
+        return;
+      }
+      const store = transaction.objectStore(storeName);
+      const request = store.get(recordKey);
+      let result;
+      let reason;
+      transaction.onabort = () => reject(reason ?? unavailable());
+      transaction.oncomplete = () => resolve(result);
+      request.onsuccess = () => {
+        try {
+          const current = request.result ?? readDrsLegacyRecipeLibrary(legacyStorage);
+          if (!Array.isArray(current)) throw unavailable();
+          result = edit ? edit(current) : current;
+          if (edit && result) store.put(result, recordKey);
+        } catch (error) {
+          reason = error;
+          transaction.abort();
+        }
+      };
+    });
+  }
+
+  return {
+    async read() {
+      try { return await access(); } catch { return loadDrsRecipeLibrary(legacyStorage); }
+    },
+    update: access,
+  };
+}
+
+let drsLegacyRecipeStorage;
+try { drsLegacyRecipeStorage = globalThis.window?.localStorage; } catch {}
+const drsBrowserRecipes = makeDrsRecipeLibrary(drsLegacyRecipeStorage);

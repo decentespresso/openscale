@@ -43,10 +43,10 @@ index 91a43cd..a5b2bc5 100644
      t_tareByButton = millis();
 diff --git a/include/hds_drs.h b/include/hds_drs.h
 new file mode 100644
-index 0000000..f6ba3fc
+index 0000000..74ba83a
 --- /dev/null
 +++ b/include/hds_drs.h
-@@ -0,0 +1,779 @@
+@@ -0,0 +1,780 @@
 +#ifndef HDS_DRS_H
 +#define HDS_DRS_H
 +
@@ -217,6 +217,7 @@ index 0000000..f6ba3fc
 +      if (guide.paceDg >= 0 && drsShotTiming.sampleValid &&
 +          static_cast<uint32_t>(drsShotTiming.sampleMs - drsGuideRun.stepAt) < 0x80000000UL &&
 +          static_cast<uint32_t>(now - drsShotTiming.sampleMs) <= HDS_DRS_FLOW_GAP_MS) {
++        guide.paceDg = drsGuidePaceDg(*recipe, drsGuideRun, drsShotTiming.sampleMs);
 +        const auto difference = lroundf(drsExtractionWeight * 10) - guide.paceDg;
 +        guide.paceState = difference < -20 ? DrsGuidePaceState::Below :
 +                          difference > 20 ? DrsGuidePaceState::Above : DrsGuidePaceState::InRange;
@@ -762,7 +763,7 @@ index 0000000..f6ba3fc
 +  scale.tareNoDelay();
 +}
 +
-+inline bool hdsDrsSample(float driftCorrectedWeight, bool recipeButtonActive) {
++inline bool hdsDrsSample(float driftCorrectedWeight, bool brewButtonActive) {
 +  drsShotTiming.sampleValid = false;
 +  if (drsEspressoPrimeTarePending || b_weight_quick_zero || b_bootTare) {
 +    drsExtractionWeight = 0.0f;
@@ -771,7 +772,7 @@ index 0000000..f6ba3fc
 +    hdsDrsResetFlow();
 +    return false;
 +  }
-+  if (b_adc_recovery_active || !isfinite(driftCorrectedWeight)) {
++  if (b_adc_recovery_active || !isfinite(driftCorrectedWeight) || brewButtonActive) {
 +    drsRecipeWater = drsRecipeLift = {};
 +    drsEspressoRearm.settling = false;
 +    hdsDrsResetFlow();
@@ -791,7 +792,7 @@ index 0000000..f6ba3fc
 +  }
 +  if (drsRecipeStart == DrsRecipeStart::AwaitingWater) {
 +    const float minimum = drsBrewMode ? HDS_DRS_MIN_BREW_GAIN_G : HDS_DRS_POUR_START_MIN_G;
-+    if (!drsGuideConfirmSignal(drsRecipeWater, now, !recipeButtonActive && drsExtractionWeight >= minimum,
++    if (!drsGuideConfirmSignal(drsRecipeWater, now, drsExtractionWeight >= minimum,
 +                               HDS_DRS_FLOW_GAP_MS)) return false;
 +    hdsDrsStartClock(now);
 +  }
@@ -828,16 +829,25 @@ index 0000000..f6ba3fc
 +#endif
 diff --git a/include/hds_drs_brew_start.h b/include/hds_drs_brew_start.h
 new file mode 100644
-index 0000000..6aca23f
+index 0000000..d01a430
 --- /dev/null
 +++ b/include/hds_drs_brew_start.h
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,82 @@
 +#ifndef HDS_DRS_BREW_START_H
 +#define HDS_DRS_BREW_START_H
++
++#if HDS_FEATURE_WEBSOCKET
++class AsyncWebSocketClient;
++void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status);
++#endif
 +
 +inline void hdsDrsFailRecipeStart() {
 +  drsRecipeStart = DrsRecipeStart::Failed;
 +  b_ready_to_brew = false;
++  hdsDrsRefreshSnapshots();
++#if HDS_FEATURE_WEBSOCKET
++  sendWebsocketStatus(nullptr, "ok");
++#endif
 +}
 +
 +inline void hdsDrsRequestStart(bool legacyRecipe) {
@@ -2362,7 +2372,7 @@ index a553c16..f68f667 100644
        if (!activeOtaUpload && (wifiSetupBusy() || b_ota) &&
            (url == "/setup/name" || url == "/setup/wifi" || url == "/setup/wifi/activate" ||
 diff --git a/include/websocket.h b/include/websocket.h
-index 78e3c23..82225ae 100644
+index 78e3c23..5c52c28 100644
 --- a/include/websocket.h
 +++ b/include/websocket.h
 @@ -5,6 +5,9 @@
@@ -2509,7 +2519,7 @@ index 78e3c23..82225ae 100644
    if (mask & WSP_SET_SAMPLES) {
      if (setScaleSamplesInUseWhenReady(samplesInUse, "remote samples")) {
        Serial.print("Samples in use set to: ");
-@@ -527,9 +600,102 @@ const char *websocketWifiModeName() {
+@@ -527,9 +600,106 @@ const char *websocketWifiModeName() {
    return "off";
  }
  
@@ -2603,17 +2613,22 @@ index 78e3c23..82225ae 100644
 +#endif
 +
  void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
-   if (!wsClientHeapOk()) return;
+-  if (!wsClientHeapOk()) return;
++  if (client ? !wsClientHeapOk() : !b_wifiEnabled || !websocketHasClients() || !wsBroadcastHeapOk()) return;
++  const auto send = [client](auto... args) {
++    if (client) client->printf(args...);
++    else websocket.printfAll(args...);
++  };
 -  client->printf("{\"type\":\"status\",\"status\":\"%s\",\"protocol_version\":1,\"firmware_version\":\"%s\",\"grams\":%.2f,\"ms\":%lu,\"battery_percent\":%d,\"battery_voltage\":%.2f,\"charging\":%s,\"timer_running\":%s,\"timer_seconds\":%lu,\"display_on\":%s,\"low_power\":%s,\"soft_sleep\":%s,\"events_enabled\":%s,\"rate_hz\":%lu,\"interval_ms\":%lu,\"wifi_on_boot\":%s,\"wifi_active\":%s,\"wifi_connected\":%s,\"wifi_mode\":\"%s\",\"wifi_credentials_saved\":%s,\"mdns_name\":\"%s\",\"ble_enabled\":%s,\"ble_connected\":%s,\"ble_buttons_enabled\":%s,\"ble_heartbeat_required\":%s,\"auto_sleep_enabled\":%s,\"auto_sleep_minutes\":15,\"quick_boot_enabled\":%s,\"time_on_top\":%s,\"drift_compensation_max_grams\":%.3f}",
 +#if HDS_ENABLE_HDS_DRS
 +  const DrsStatusSnapshot drs = hdsDrsReadSnapshot();
 +  char timerStart[11], firstDrop[11], result[192], target[72], guide[drsGuideJsonSize];
 +#endif
-+  client->printf("{\"type\":\"status\",\"status\":\"%s\",\"protocol_version\":1,\"firmware_version\":\"%s\",\"grams\":%.2f,\"ms\":%lu,\"battery_percent\":%d,\"battery_voltage\":%.2f,\"charging\":%s,\"timer_running\":%s,\"timer_seconds\":%lu,\"display_on\":%s,\"low_power\":%s,\"soft_sleep\":%s,\"events_enabled\":%s,\"rate_hz\":%lu,\"interval_ms\":%lu,\"wifi_on_boot\":%s,\"wifi_active\":%s,\"wifi_connected\":%s,\"wifi_mode\":\"%s\",\"wifi_credentials_saved\":%s,\"mdns_name\":\"%s\",\"ble_enabled\":%s,\"ble_connected\":%s,\"ble_buttons_enabled\":%s,\"ble_heartbeat_required\":%s,\"auto_sleep_enabled\":%s,\"auto_sleep_minutes\":15,\"quick_boot_enabled\":%s,\"time_on_top\":%s,\"drift_compensation_max_grams\":%.3f" HDS_DRS_WS_STATUS_JSON "}",
++  send("{\"type\":\"status\",\"status\":\"%s\",\"protocol_version\":1,\"firmware_version\":\"%s\",\"grams\":%.2f,\"ms\":%lu,\"battery_percent\":%d,\"battery_voltage\":%.2f,\"charging\":%s,\"timer_running\":%s,\"timer_seconds\":%lu,\"display_on\":%s,\"low_power\":%s,\"soft_sleep\":%s,\"events_enabled\":%s,\"rate_hz\":%lu,\"interval_ms\":%lu,\"wifi_on_boot\":%s,\"wifi_active\":%s,\"wifi_connected\":%s,\"wifi_mode\":\"%s\",\"wifi_credentials_saved\":%s,\"mdns_name\":\"%s\",\"ble_enabled\":%s,\"ble_connected\":%s,\"ble_buttons_enabled\":%s,\"ble_heartbeat_required\":%s,\"auto_sleep_enabled\":%s,\"auto_sleep_minutes\":15,\"quick_boot_enabled\":%s,\"time_on_top\":%s,\"drift_compensation_max_grams\":%.3f" HDS_DRS_WS_STATUS_JSON "}",
                   status,
                   FIRMWARE_VER,
                   f_displayedValue,
-@@ -537,8 +703,13 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+@@ -537,8 +707,13 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
                   websocketBatteryPercent(),
                   f_batteryVoltage,
                   websocketIsCharging() ? "true" : "false",
@@ -2627,7 +2642,7 @@ index 78e3c23..82225ae 100644
                   b_u8g2Sleep ? "false" : "true",
                   b_websocketLowPowerEnabled ? "true" : "false",
                   b_softSleep ? "true" : "false",
-@@ -558,15 +729,30 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+@@ -558,15 +733,30 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
                   b_autoSleep ? "true" : "false",
                   b_quickBoot ? "true" : "false",
                   b_timeOnTop ? "true" : "false",
@@ -2659,7 +2674,7 @@ index 78e3c23..82225ae 100644
    if (messageLength <= 0 ||
        static_cast<size_t>(messageLength) >= sizeof(message)) return;
    websocket.textAll(message, static_cast<size_t>(messageLength));
-@@ -706,6 +892,52 @@ bool handleWebsocketControlCommand(
+@@ -706,6 +896,52 @@ bool handleWebsocketControlCommand(
      return true;
    }
  
@@ -2730,7 +2745,7 @@ index 3afe261..2ad9432 100644
  extends = env:esp32s3
  custom_sdkconfig = file://sdkconfig.energy-menu.defaults
 diff --git a/src/hds.ino b/src/hds.ino
-index 305e028..33112dd 100644
+index 305e028..b4098d7 100644
 --- a/src/hds.ino
 +++ b/src/hds.ino
 @@ -4,6 +4,10 @@
@@ -2923,7 +2938,7 @@ index 305e028..33112dd 100644
  
 +#if HDS_ENABLE_HDS_DRS
 +    if (b_extraction && !drsWebTarePending) {
-+      const bool brewButtonActive = hdsDrsBrewStartBusy() &&
++      const bool brewButtonActive = (hdsDrsBrewStartBusy() || stopWatch.isRunning()) &&
 +        (square_press_data.active || circle_press_data.active || anyScaleButtonPressed());
 +      drsEspressoCupTareRequested = hdsDrsSample(temperature_compensated, brewButtonActive);
 +    }
@@ -3488,10 +3503,10 @@ index 305e028..33112dd 100644
      u8g2.setFont(FONT_S);
 diff --git a/tools/test_hds_drs_extraction.py b/tools/test_hds_drs_extraction.py
 new file mode 100644
-index 0000000..b71d648
+index 0000000..ef0a7b9
 --- /dev/null
 +++ b/tools/test_hds_drs_extraction.py
-@@ -0,0 +1,775 @@
+@@ -0,0 +1,683 @@
 +import os
 +import re
 +import shutil
@@ -3523,6 +3538,7 @@ index 0000000..b71d648
 +#include "hds_drs_guide.h"
 +
 +#define HDS_ENABLE_HDS_DRS 1
++#define HDS_FEATURE_WEBSOCKET 1
 +#define portENTER_CRITICAL(mux) ((void)0)
 +#define portEXIT_CRITICAL(mux) ((void)0)
 +
@@ -3563,6 +3579,8 @@ index 0000000..b71d648
 +bool drsContainerEnabled, drsContainerCapture;
 +float drsContainerWeight;
 +bool b_extraction, b_ready_to_brew, b_weight_quick_zero, b_tareByButton;
++struct { bool active; } square_press_data, circle_press_data;
++bool anyScaleButtonPressed() { return false; }
 +bool b_menu, b_calibration, b_ota, b_softSleep, b_bootTare, b_adc_recovery_active;
 +int drsBrewMode, i_decimal_precision = 1;
 +const DrsGuideRecipe *drsGuideActiveRecipe = nullptr;
@@ -3595,18 +3613,51 @@ index 0000000..b71d648
 +bool hdsDrsStoreMode(int) { ++modeWrites; return false; }
 +bool b_wifiEnabled = true;
 +bool websocketHasClients() { return true; }
-+bool wsBroadcastHeapOk() { return true; }
-+struct {
++bool wsBroadcastHeapAvailable = true;
++bool wsBroadcastHeapOk() { return wsBroadcastHeapAvailable; }
++bool wsClientHeapOk() { return true; }
++constexpr char FIRMWARE_VER[] = "host";
++constexpr int WL_CONNECTED = 1;
++struct { int status() const { return WL_CONNECTED; } } WiFi;
++int websocketBatteryPercent() { return 100; }
++bool websocketIsCharging() { return false; }
++unsigned long websocketRateForInterval(unsigned long interval) { return 1000 / interval; }
++const char *websocketWifiModeName() { return "sta"; }
++bool wifiCredentialsSaved() { return true; }
++const char *wifiDeviceName() { return "host"; }
++unsigned long weightWebsocketNotifyInterval = 100, g_timerElapsed;
++bool g_timerRunning, b_u8g2Sleep, b_websocketLowPowerEnabled, b_websocketEventsEnabled,
++  b_wifiOnBoot, b_ble_enabled, deviceConnected, b_btnFuncWhileConnected, b_requireHeartBeat,
++  b_autoSleep, b_quickBoot, b_timeOnTop;
++float f_batteryVoltage, f_maxDriftCompensation;
++
++class AsyncWebSocketClient {
++public:
++  std::string frame;
++  template <typename... Args>
++  void printf(const char *format, Args... args) {
++    char body[2048];
++    const int size = snprintf(body, sizeof(body), format, args...);
++    assert(size > 0 && static_cast<size_t>(size) < sizeof(body));
++    frame.assign(body, size);
++  }
++} statusBroadcast;
++void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status);
++
++struct Websocket {
 +  std::string frame;
 +  void textAll(const char *data, size_t size) { frame.assign(data, size); }
++  template <typename... Args>
++  void printfAll(Args... args) { statusBroadcast.printf(args...); }
 +} websocket;
 +"""
 +
 +SCENARIOS = r"""
-+bool sample(unsigned long now, float weight, bool recipeButtonActive = false) {
++bool sample(unsigned long now, float weight, bool squarePressSampling = false) {
 +  clockMs = now;
 +  scale.info.lastConversionTimestamp = now;
-+  return hdsDrsSample(weight, recipeButtonActive);
++  square_press_data.active = squarePressSampling;
++  return sampleFromScale(weight);
 +}
 +
 +DrsStatusSnapshot snapshot() {
@@ -3673,188 +3724,6 @@ index 0000000..b71d648
 +  assert(!stopWatch.isRunning() && drsEspressoAwaitingDrop && snapshot().start == DrsBrewStartPhase::AwaitingDrop);
 +}
 +
-+void testRecipeStart() {
-+  hdsDrsExitExtraction();
-+  const DrsGuideRecipe recipe{"V60 \"test\\\"", 150, 3, DrsGuideTiming::Time,
-+    {{500, 10, 10, "Bloom"}, {0, 20, 0, "Swirl \"gently\""}, {1000, 10, 10, ""}}};
-+  drsGuideActiveRecipe = &recipe;
-+  f_displayedValue = 400.0f;
-+  clockMs = 190000;
-+  tareAccepted = true;
-+  const int requests = tareRequests;
-+  const int discards = staleTareDiscards;
-+  const int writes = modeWrites;
-+  assert(snapshot().guide.phase == DrsGuideDisplayPhase::Setup);
-+  hdsDrsRequestRecipeStart();
-+  assert(b_extraction && snapshot().guide.phase == DrsGuideDisplayPhase::Taring && !stopWatch.isRunning());
-+  hdsDrsServiceRecipeStart();
-+  hdsDrsRequestRecipeStart();
-+  hdsDrsServiceRecipeStart();
-+  assert(tareRequests == requests + 1 && staleTareDiscards == discards + 1 && !stopWatch.isRunning());
-+  assert(!hdsDrsSetMode(1, false) && !hdsDrsSetMode(1) && modeWrites == writes && drsBrewMode == 0);
-+  hdsDrsOnTareComplete(false);
-+  auto guide = snapshot().guide;
-+  assert(guide.phase == DrsGuideDisplayPhase::AwaitingWater && guide.step == 1 && guide.targetDg == 500);
-+  assert(guide.paceDg == -1 && guide.remainingMs == 0 && !stopWatch.isRunning() && stopWatch.elapsed() == 0);
-+  assert(!drsShotTiming.sampleValid && drsShotTiming.id == 0 && drsFlowWindow.count == 0);
-+  sendWebsocketWeightAll(0.0f, clockMs);
-+  assert(websocket.frame.find("\"phase\":\"awaiting_water\",\"step\":1") != std::string::npos);
-+  sample(196000, 0.3f);
-+  hdsDrsCheckRecipeStart(clockMs);
-+  assert(snapshot().guide.phase == DrsGuideDisplayPhase::AwaitingWater && !hdsDrsSetMode(1, false));
-+  sample(196010, 1.2f);
-+  sample(196010, 1.4f);
-+  assert(!stopWatch.isRunning());
-+  sample(196020, 0.2f);
-+  sample(196030, 1.2f);
-+  sample(196481, 1.4f);
-+  assert(!stopWatch.isRunning());
-+  sample(196500, INFINITY);
-+  sample(196510, 1.4f);
-+  assert(!stopWatch.isRunning() && !drsShotTiming.sampleValid && f_flow_rate == 0.0f);
-+  sample(196610, 3.2f, true);
-+  sample(196710, 4.0f, true);
-+  sample(196810, 1.2f);
-+  assert(!stopWatch.isRunning());
-+  sample(199900, 1.2f);
-+  sample(200000, 1.8f);
-+  assert(stopWatch.isRunning() && drsShotTiming.originMs == 200000 && drsShotTiming.timerStartMs == 0);
-+  assert(drsShotTiming.sampleValid && drsBrewCapture.hasDrink && drsBrewCapture.lastWeight == 1.8f);
-+  assert(drsFlowWindow.count == 1 && f_flow_rate == 0.0f && !hdsDrsSetMode(1, false));
-+  sample(200250, 3.05f);
-+  assert(fabsf(f_flow_rate - 5.0f) < 0.01f);
-+
-+  sample(204000, 18.0f);
-+  guide = snapshot().guide;
-+  assert(guide.phase == DrsGuideDisplayPhase::Pour && guide.paceDg == 200 && guide.remainingMs == 6000);
-+  assert(guide.paceState == DrsGuidePaceState::InRange && guide.targetDg == 500 && !guide.nextDg);
-+  sample(204010, 17.8f);
-+  assert(snapshot().guide.paceState == DrsGuidePaceState::Below);
-+  sample(204020, 22.2f);
-+  assert(snapshot().guide.paceState == DrsGuidePaceState::Above);
-+  sendWebsocketWeightAll(22.2f, clockMs);
-+  assert(websocket.frame.find("\"name\":\"V60 \\\"test\\\\\\\"\"") != std::string::npos);
-+  assert(websocket.frame.find("\"pace_state\":\"above\",\"next_g\":null") != std::string::npos);
-+  assert(websocket.frame.find("\"dose_g\":15.0,\"cue\":\"Bloom\",\"pace_g_s\":5.0") != std::string::npos);
-+  clockMs = 204400;
-+  assert(snapshot().guide.paceState == DrsGuidePaceState::None);
-+  sample(210000, 50.0f);
-+  guide = snapshot().guide;
-+  assert(guide.phase == DrsGuideDisplayPhase::Wait && guide.step == 2 && guide.nextDg == 1000 && guide.paceDg == -1);
-+  sendWebsocketWeightAll(50.0f, clockMs);
-+  assert(websocket.frame.find("\"cue\":\"Swirl \\\"gently\\\"\",\"pace_g_s\":null") != std::string::npos);
-+  sample(234000, 70.0f);
-+  guide = snapshot().guide;
-+  assert(guide.phase == DrsGuideDisplayPhase::Pour && guide.step == 3 && guide.paceDg == 700);
-+  sample(240000, 100.0f);
-+  guide = snapshot().guide;
-+  assert(guide.phase == DrsGuideDisplayPhase::Drawdown && guide.targetDg == 1000 && !hdsDrsSetMode(1, false));
-+  sendWebsocketWeightAll(100.0f, clockMs);
-+  assert(websocket.frame.find("\"phase\":\"drawdown\",\"step\":0,\"count\":3,\"target_g\":100.0") != std::string::npos);
-+  sample(241100, 100.0f);
-+  assert(stopWatch.isRunning() && drsPourStable);
-+  sample(241200, 0.0f);
-+  assert(stopWatch.isRunning());
-+  sample(241300, 100.0f);
-+  assert(stopWatch.isRunning());
-+  sample(241400, -150.0f);
-+  assert(stopWatch.isRunning());
-+  sample(241500, -150.0f);
-+  assert(!stopWatch.isRunning() && drsBrewMode == 0 && drsBrewResult.weight == 100.0f);
-+  assert(hdsDrsSetMode(1, false) && hdsDrsSetMode(0, false));
-+
-+  hdsDrsTimerReset();
-+  hdsDrsOnTareComplete(false);
-+  assert(snapshot().guide.phase == DrsGuideDisplayPhase::Ready);
-+  hdsDrsRequestRecipeStart();
-+  hdsDrsServiceRecipeStart();
-+  assert(!stopWatch.isRunning() && drsRecipeStart == DrsRecipeStart::AwaitingWater && tareRequests == requests + 1);
-+  scaleTimer();
-+  sample(241600, 1.6f);
-+  sample(241700, 2.0f);
-+  assert(!stopWatch.isRunning() && drsRecipeStart == DrsRecipeStart::Idle);
-+
-+  hdsDrsOnTareComplete(false);
-+  sample(241800, 4.0f);
-+  assert(snapshot().guide.phase == DrsGuideDisplayPhase::Setup);
-+  hdsDrsRequestRecipeStart();
-+  hdsDrsServiceRecipeStart();
-+  assert(drsRecipeStart == DrsRecipeStart::AwaitingTare && tareRequests == requests + 2);
-+  hdsDrsOnTareComplete(false);
-+  assert(!stopWatch.isRunning() && drsRecipeStart == DrsRecipeStart::AwaitingWater);
-+
-+  hdsDrsPrepareManualTare();
-+  b_tareByButton = b_weight_quick_zero = true;
-+  hdsDrsRequestRecipeStart();
-+  hdsDrsServiceRecipeStart();
-+  assert(tareRequests == requests + 2 && !stopWatch.isRunning());
-+  b_tareByButton = b_weight_quick_zero = false;
-+  hdsDrsOnTareComplete(false);
-+  assert(tareRequests == requests + 2 && !stopWatch.isRunning() && drsRecipeStart == DrsRecipeStart::AwaitingWater);
-+
-+  hdsDrsTimerReset();
-+  drsBrewResult = {60.0f, 4.0f, 1.0f, 2.0f, 30, true};
-+  tareAccepted = false;
-+  hdsDrsRequestRecipeStart();
-+  hdsDrsServiceRecipeStart();
-+  assert(!stopWatch.isRunning() && drsBrewResult.valid && snapshot().guide.phase == DrsGuideDisplayPhase::TareFailed);
-+  tareAccepted = true;
-+  scaleTimerLegacy();
-+  assert(hdsDrsRecipeStartPending() && drsBrewResult.valid);
-+  hdsDrsServiceRecipeStart();
-+  clockMs += 5000;
-+  hdsDrsCheckRecipeStart(clockMs);
-+  hdsDrsOnTareComplete(false);
-+  assert(!stopWatch.isRunning() && snapshot().guide.phase == DrsGuideDisplayPhase::TareFailed);
-+
-+  hdsDrsRequestRecipeStart();
-+  hdsDrsServiceRecipeStart();
-+  hdsDrsTimerStop();
-+  hdsDrsOnTareComplete(false);
-+  assert(!stopWatch.isRunning() && !hdsDrsRecipeStartPending());
-+  assert(drsBrewResult.valid && snapshot().guide.phase == DrsGuideDisplayPhase::Finished);
-+  hdsDrsTimerReset();
-+  hdsDrsRequestRecipeStart();
-+  hdsDrsServiceRecipeStart();
-+  hdsDrsExitExtraction();
-+  hdsDrsOnTareComplete(false);
-+  assert(!stopWatch.isRunning() && !b_extraction && snapshot().guide.phase == DrsGuideDisplayPhase::Setup);
-+  assert(hdsDrsSetMode(1, false));
-+  hdsDrsRequestRecipeStart();
-+  assert(!b_extraction && snapshot().guide.phase == DrsGuideDisplayPhase::None);
-+  sendWebsocketWeightAll(0.0f, clockMs);
-+  assert(websocket.frame.find("\"guide\":null") != std::string::npos);
-+  drsGuideActiveRecipe = nullptr;
-+}
-+
-+void testKasuyaFirstPour() {
-+  const DrsGuideRecipe recipe{"Kasuya 4:6", 200, 5, DrsGuideTiming::Time,
-+    {{500, 45, 0, ""}, {1200, 45, 0, ""}, {1800, 40, 0, ""}, {2400, 30, 0, ""}, {3000, 50, 0, ""}}};
-+  assert(hdsDrsSetMode(0, false));
-+  drsGuideActiveRecipe = &recipe;
-+  f_displayedValue = 400.0f;
-+  hdsDrsRequestRecipeStart();
-+  hdsDrsServiceRecipeStart();
-+  hdsDrsOnTareComplete(false);
-+  const auto armedAt = clockMs;
-+  sample(armedAt + 8000, 0.0f);
-+  assert(!stopWatch.isRunning() && snapshot().guide.phase == DrsGuideDisplayPhase::AwaitingWater);
-+  sample(armedAt + 8100, 1.0f);
-+  const auto start = armedAt + 8200;
-+  sample(start, 2.0f);
-+  assert(stopWatch.isRunning() && drsShotTiming.originMs == start);
-+  sample(start + 10000, 50.0f);
-+  sample(start + 11000, 50.0f);
-+  sample(start + 44999, 50.0f);
-+  auto guide = snapshot().guide;
-+  assert(stopWatch.isRunning() && guide.step == 1 && guide.reached && guide.remainingMs == 1);
-+  sample(start + 45000, 50.0f);
-+  guide = snapshot().guide;
-+  assert(stopWatch.isRunning() && drsBrewMode == 0 && guide.step == 2 && guide.targetDg == 1200 && guide.remainingMs == 45000);
-+  hdsDrsExitExtraction();
-+  drsGuideActiveRecipe = nullptr;
-+}
-+
 +void testBrewStart(int mode) {
 +  hdsDrsExitExtraction();
 +  assert(hdsDrsSetMode(mode, false));
@@ -3915,8 +3784,16 @@ index 0000000..b71d648
 +    assert(snapshot().firstDropMs == 300 && snapshot().shotTiming.timerStartMs == 300);
 +    assert(drsEspressoRearm.cupWeight == 60.0f);
 +  }
-+  hdsDrsTimerStop();
-+  assert(drsBrewResult.valid);
++  sample(taredAt + 550, 10.0f);
++  const float peak = drsBrewCapture.peakFlow;
++  assert(peak > 0.0f);
++  sample(taredAt + 650, 40.0f, true);
++  const auto held = snapshot();
++  assert(!held.shotTiming.sampleValid && held.flow == 0.0f && held.weight == 10.0f);
++  sendWebsocketWeightAll(40.0f, clockMs);
++  assert(websocket.frame.find("\"sample_ms\":null") != std::string::npos);
++  scaleTimer();
++  assert(drsBrewResult.valid && drsBrewResult.weight == 10.0f && drsBrewResult.peakFlow == peak);
 +  hdsDrsRequestBrewStart();
 +  assert(!drsBrewResult.valid && snapshot().start == DrsBrewStartPhase::Taring);
 +  hdsDrsExitExtraction();
@@ -3930,17 +3807,51 @@ index 0000000..b71d648
 +  }
 +}
 +
-+void testGuidePaceJson() {
-+  DrsGuideSnapshot guide{};
-+  guide.phase = DrsGuideDisplayPhase::Pour;
-+  char buffer[drsGuideJsonSize];
-+  const auto json = [&]() { return std::string(websocketDrsGuide(buffer, guide)); };
-+  guide.paceDg = -1;
-+  assert(json().find("\"pace_g\":null,") != std::string::npos);
-+  guide.paceDg = 0;
-+  assert(json().find("\"pace_g\":0.0,") != std::string::npos);
-+  guide.paceDg = INT16_MAX;
-+  assert(json().find("\"pace_g\":3276.7,") != std::string::npos);
++#include "test_hds_drs_guide_scenarios.h"
++
++void testAdcStartFailure(int mode, bool guided, bool heapAvailable = true) {
++  hdsDrsExitExtraction();
++  assert(hdsDrsSetMode(mode, false));
++  const DrsGuideRecipe recipe{"Failure", 150, 1, DrsGuideTiming::Time, {{500, 10, 10, ""}}};
++  drsGuideActiveRecipe = guided ? &recipe : nullptr;
++  f_displayedValue = 400.0f;
++  tareAccepted = true;
++  scaleTimer();
++  hdsDrsServiceRecipeStart();
++  hdsDrsOnTareComplete(false);
++  const auto armed = snapshot();
++  const auto expected = mode ? DrsBrewStartPhase::AwaitingDrop : DrsBrewStartPhase::AwaitingWater;
++  assert(armed.start == expected && !armed.timerRunning);
++  if (mode) assert(armed.shotPhase == DrsShotPhase::Waiting && armed.shotTiming.id);
++
++  statusBroadcast.frame.clear();
++  websocket.frame.clear();
++  wsBroadcastHeapAvailable = heapAvailable;
++  b_adc_recovery_active = true;
++  hdsDrsCheckRecipeStart(clockMs);
++  const auto failed = hdsDrsReadSnapshot();
++  assert(failed.start == DrsBrewStartPhase::TareFailed && !failed.timerRunning);
++  assert(failed.shotPhase == DrsShotPhase::Idle && !failed.shotTiming.id && !failed.shotTiming.sampleValid);
++  assert(websocket.frame.empty());
++  if (heapAvailable) {
++    const auto &frame = statusBroadcast.frame;
++    assert(frame.find("\"type\":\"status\"") != std::string::npos);
++    assert(frame.find("\"drs_start\":\"tare_failed\"") != std::string::npos);
++    assert(frame.find("\"drs_shot\":{\"id\":0,\"phase\":0") != std::string::npos);
++    if (guided) assert(frame.find("\"phase\":\"tare_failed\"") != std::string::npos);
++  } else {
++    assert(statusBroadcast.frame.empty());
++    AsyncWebSocketClient client;
++    sendWebsocketStatus(&client, "ok");
++    assert(client.frame.find("\"drs_start\":\"tare_failed\"") != std::string::npos);
++  }
++  statusBroadcast.frame.clear();
++  hdsDrsCheckRecipeStart(clockMs);
++  assert(statusBroadcast.frame.empty());
++  wsBroadcastHeapAvailable = true;
++  b_adc_recovery_active = false;
++  hdsDrsExitExtraction();
++  drsGuideActiveRecipe = nullptr;
 +}
 +
 +int main() {
@@ -4213,6 +4124,10 @@ index 0000000..b71d648
 +  testKasuyaFirstPour();
 +  testBrewStart(0);
 +  testBrewStart(1);
++  testAdcStartFailure(0, true);
++  testAdcStartFailure(0, false);
++  testAdcStartFailure(1, false);
++  testAdcStartFailure(1, false, false);
 +}
 +"""
 +
@@ -4229,6 +4144,12 @@ index 0000000..b71d648
 +    main_source = (ROOT / "src" / "hds.ino").read_text(encoding="utf-8")
 +    square_timers = re.findall(r"^void scaleTimer(?:Legacy)?\(\) \{.*?^\}", main_source, re.M | re.S)
 +    assert len(square_timers) == 2
++    sample_body = re.search(
++        r"^      const bool brewButtonActive = .*?^      drsEspressoCupTareRequested = hdsDrsSample\([^\n]+;",
++        main_source, re.M | re.S).group()
++    scale_sample = ("bool sampleFromScale(float temperature_compensated) {\n"
++                    f"  bool drsEspressoCupTareRequested;\n{sample_body}\n"
++                    "  return drsEspressoCupTareRequested;\n}")
 +    definitions = re.search(r"^enum class DrsShotPhase.*?^volatile DrsStatusSnapshot drsStatusSnapshot\{\};",
 +                            parameters, re.M | re.S).group()
 +    recipe_start_state = re.search(r"^DrsRecipeStart drsRecipeStart.+\nunsigned long drsRecipeStartAt.+\nDrsGuideSignal.+", parameters, re.M).group()
@@ -4241,18 +4162,20 @@ index 0000000..b71d648
 +    ]
 +    wire_helpers = re.search(r"^template<size_t N>\ninline void websocketDrsEscapeGuideText.*?^constexpr size_t drsGuideJsonSize = \d+;",
 +                             websocket, re.M | re.S).group()
++    status_macros = re.search(r"^#define HDS_DRS_WS_STATUS_JSON .*?(?=^#else)", websocket, re.M | re.S).group()
 +    wire_functions = [
 +        re.search(rf"^{signature}\([^;\n]*\) \{{.*?^\}}", websocket, re.M | re.S).group()
 +        for signature in ("inline const char \\*websocketDrsStart", "inline const char \\*websocketDrsMillis", "inline const char \\*websocketDrsResult",
 +                          "inline const char \\*websocketDrsTarget", "inline const char \\*websocketDrsGuide",
-+                          "void sendWebsocketWeightAll")
++                          "void sendWebsocketStatus", "void sendWebsocketWeightAll")
 +    ]
-+    source = "\n".join([GLOBALS, definitions, recipe_start_state, state, *constants, dose_valid, *functions, wire_helpers, *wire_functions,
-+                        *square_timers, SCENARIOS])
++    source = "\n".join([GLOBALS, definitions, recipe_start_state, state, *constants, dose_valid, *functions, wire_helpers, status_macros, *wire_functions,
++                        *square_timers, scale_sample, SCENARIOS])
 +    with tempfile.TemporaryDirectory() as directory:
 +        binary = Path(directory) / "hds_drs_extraction.exe"
 +        subprocess.run(
-+            [compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "include"), "-x", "c++", "-", "-o", str(binary)],
++            [compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "include"), "-I", str(ROOT / "tools"),
++             "-x", "c++", "-", "-o", str(binary)],
 +            input=source, text=True, check=True,
 +        )
 +        subprocess.run([str(binary)], check=True)
@@ -4455,6 +4378,217 @@ index 0000000..8a0274d
 +  checkMixedRecipe();
 +  checkGhost();
 +}
+diff --git a/tools/test_hds_drs_guide_scenarios.h b/tools/test_hds_drs_guide_scenarios.h
+new file mode 100644
+index 0000000..e412618
+--- /dev/null
++++ b/tools/test_hds_drs_guide_scenarios.h
+@@ -0,0 +1,205 @@
++#ifndef TEST_HDS_DRS_GUIDE_SCENARIOS_H
++#define TEST_HDS_DRS_GUIDE_SCENARIOS_H
++
++void testRecipeStart() {
++  hdsDrsExitExtraction();
++  const DrsGuideRecipe recipe{"V60 \"test\\\"", 150, 3, DrsGuideTiming::Time,
++    {{500, 10, 10, "Bloom"}, {0, 20, 0, "Swirl \"gently\""}, {1000, 10, 10, ""}}};
++  drsGuideActiveRecipe = &recipe;
++  f_displayedValue = 400.0f;
++  clockMs = 190000;
++  tareAccepted = true;
++  const int requests = tareRequests;
++  const int discards = staleTareDiscards;
++  const int writes = modeWrites;
++  assert(snapshot().guide.phase == DrsGuideDisplayPhase::Setup);
++  hdsDrsRequestRecipeStart();
++  assert(b_extraction && snapshot().guide.phase == DrsGuideDisplayPhase::Taring && !stopWatch.isRunning());
++  hdsDrsServiceRecipeStart();
++  hdsDrsRequestRecipeStart();
++  hdsDrsServiceRecipeStart();
++  assert(tareRequests == requests + 1 && staleTareDiscards == discards + 1 && !stopWatch.isRunning());
++  assert(!hdsDrsSetMode(1, false) && !hdsDrsSetMode(1) && modeWrites == writes && drsBrewMode == 0);
++  hdsDrsOnTareComplete(false);
++  auto guide = snapshot().guide;
++  assert(guide.phase == DrsGuideDisplayPhase::AwaitingWater && guide.step == 1 && guide.targetDg == 500);
++  assert(guide.paceDg == -1 && guide.remainingMs == 0 && !stopWatch.isRunning() && stopWatch.elapsed() == 0);
++  assert(!drsShotTiming.sampleValid && drsShotTiming.id == 0 && drsFlowWindow.count == 0);
++  sendWebsocketWeightAll(0.0f, clockMs);
++  assert(websocket.frame.find("\"phase\":\"awaiting_water\",\"step\":1") != std::string::npos);
++  sample(196000, 0.3f);
++  hdsDrsCheckRecipeStart(clockMs);
++  assert(snapshot().guide.phase == DrsGuideDisplayPhase::AwaitingWater && !hdsDrsSetMode(1, false));
++  sample(196010, 1.2f);
++  sample(196010, 1.4f);
++  assert(!stopWatch.isRunning());
++  sample(196020, 0.2f);
++  sample(196030, 1.2f);
++  sample(196481, 1.4f);
++  assert(!stopWatch.isRunning());
++  sample(196500, INFINITY);
++  sample(196510, 1.4f);
++  assert(!stopWatch.isRunning() && !drsShotTiming.sampleValid && f_flow_rate == 0.0f);
++  sample(196610, 3.2f, true);
++  sample(196710, 4.0f, true);
++  sample(196810, 1.2f);
++  assert(!stopWatch.isRunning());
++  sample(199900, 1.2f);
++  sample(200000, 1.8f);
++  assert(stopWatch.isRunning() && drsShotTiming.originMs == 200000 && drsShotTiming.timerStartMs == 0);
++  assert(drsShotTiming.sampleValid && drsBrewCapture.hasDrink && drsBrewCapture.lastWeight == 1.8f);
++  assert(drsFlowWindow.count == 1 && f_flow_rate == 0.0f && !hdsDrsSetMode(1, false));
++  sample(200250, 3.05f);
++  assert(fabsf(f_flow_rate - 5.0f) < 0.01f);
++  sample(200350, 60.0f, true);
++  assert(drsGuideRun.step == 0 && !drsGuideRun.reached && !drsShotTiming.sampleValid);
++
++  sample(204000, 18.0f);
++  guide = snapshot().guide;
++  assert(guide.phase == DrsGuideDisplayPhase::Pour && guide.paceDg == 200 && guide.remainingMs == 6000);
++  assert(guide.paceState == DrsGuidePaceState::InRange && guide.targetDg == 500 && !guide.nextDg);
++  sample(204010, 17.8f);
++  assert(snapshot().guide.paceState == DrsGuidePaceState::Below);
++  sample(204020, 22.2f);
++  assert(snapshot().guide.paceState == DrsGuidePaceState::Above);
++  sendWebsocketWeightAll(22.2f, clockMs);
++  assert(websocket.frame.find("\"name\":\"V60 \\\"test\\\\\\\"\"") != std::string::npos);
++  assert(websocket.frame.find("\"pace_state\":\"above\",\"next_g\":null") != std::string::npos);
++  assert(websocket.frame.find("\"dose_g\":15.0,\"cue\":\"Bloom\",\"pace_g_s\":5.0") != std::string::npos);
++  clockMs = 204100;
++  guide = snapshot().guide;
++  assert(guide.paceDg == 201 && guide.paceState == DrsGuidePaceState::Above);
++  clockMs = 204400;
++  guide = snapshot().guide;
++  assert(guide.paceDg == 220 && guide.paceState == DrsGuidePaceState::None);
++  sample(210000, 50.0f);
++  guide = snapshot().guide;
++  assert(guide.phase == DrsGuideDisplayPhase::Wait && guide.step == 2 && guide.nextDg == 1000 && guide.paceDg == -1);
++  sendWebsocketWeightAll(50.0f, clockMs);
++  assert(websocket.frame.find("\"cue\":\"Swirl \\\"gently\\\"\",\"pace_g_s\":null") != std::string::npos);
++  sample(234000, 70.0f);
++  guide = snapshot().guide;
++  assert(guide.phase == DrsGuideDisplayPhase::Pour && guide.step == 3 && guide.paceDg == 700);
++  sample(240000, 100.0f);
++  guide = snapshot().guide;
++  assert(guide.phase == DrsGuideDisplayPhase::Drawdown && guide.targetDg == 1000 && !hdsDrsSetMode(1, false));
++  sendWebsocketWeightAll(100.0f, clockMs);
++  assert(websocket.frame.find("\"phase\":\"drawdown\",\"step\":0,\"count\":3,\"target_g\":100.0") != std::string::npos);
++  sample(241100, 100.0f);
++  assert(stopWatch.isRunning() && drsPourStable);
++  sample(241200, 0.0f);
++  assert(stopWatch.isRunning());
++  sample(241300, 100.0f);
++  assert(stopWatch.isRunning());
++  sample(241400, -150.0f);
++  assert(stopWatch.isRunning());
++  sample(241500, -150.0f);
++  assert(!stopWatch.isRunning() && drsBrewMode == 0 && drsBrewResult.weight == 100.0f);
++  assert(hdsDrsSetMode(1, false) && hdsDrsSetMode(0, false));
++
++  hdsDrsTimerReset();
++  hdsDrsOnTareComplete(false);
++  assert(snapshot().guide.phase == DrsGuideDisplayPhase::Ready);
++  hdsDrsRequestRecipeStart();
++  hdsDrsServiceRecipeStart();
++  assert(!stopWatch.isRunning() && drsRecipeStart == DrsRecipeStart::AwaitingWater && tareRequests == requests + 1);
++  scaleTimer();
++  sample(241600, 1.6f);
++  sample(241700, 2.0f);
++  assert(!stopWatch.isRunning() && drsRecipeStart == DrsRecipeStart::Idle);
++
++  hdsDrsOnTareComplete(false);
++  sample(241800, 4.0f);
++  assert(snapshot().guide.phase == DrsGuideDisplayPhase::Setup);
++  hdsDrsRequestRecipeStart();
++  hdsDrsServiceRecipeStart();
++  assert(drsRecipeStart == DrsRecipeStart::AwaitingTare && tareRequests == requests + 2);
++  hdsDrsOnTareComplete(false);
++  assert(!stopWatch.isRunning() && drsRecipeStart == DrsRecipeStart::AwaitingWater);
++
++  hdsDrsPrepareManualTare();
++  b_tareByButton = b_weight_quick_zero = true;
++  hdsDrsRequestRecipeStart();
++  hdsDrsServiceRecipeStart();
++  assert(tareRequests == requests + 2 && !stopWatch.isRunning());
++  b_tareByButton = b_weight_quick_zero = false;
++  hdsDrsOnTareComplete(false);
++  assert(tareRequests == requests + 2 && !stopWatch.isRunning() && drsRecipeStart == DrsRecipeStart::AwaitingWater);
++
++  hdsDrsTimerReset();
++  drsBrewResult = {60.0f, 4.0f, 1.0f, 2.0f, 30, true};
++  tareAccepted = false;
++  hdsDrsRequestRecipeStart();
++  hdsDrsServiceRecipeStart();
++  assert(!stopWatch.isRunning() && drsBrewResult.valid && snapshot().guide.phase == DrsGuideDisplayPhase::TareFailed);
++  tareAccepted = true;
++  scaleTimerLegacy();
++  assert(hdsDrsRecipeStartPending() && drsBrewResult.valid);
++  hdsDrsServiceRecipeStart();
++  clockMs += 5000;
++  hdsDrsCheckRecipeStart(clockMs);
++  hdsDrsOnTareComplete(false);
++  assert(!stopWatch.isRunning() && snapshot().guide.phase == DrsGuideDisplayPhase::TareFailed);
++
++  hdsDrsRequestRecipeStart();
++  hdsDrsServiceRecipeStart();
++  hdsDrsTimerStop();
++  hdsDrsOnTareComplete(false);
++  assert(!stopWatch.isRunning() && !hdsDrsRecipeStartPending());
++  assert(drsBrewResult.valid && snapshot().guide.phase == DrsGuideDisplayPhase::Finished);
++  hdsDrsTimerReset();
++  hdsDrsRequestRecipeStart();
++  hdsDrsServiceRecipeStart();
++  hdsDrsExitExtraction();
++  hdsDrsOnTareComplete(false);
++  assert(!stopWatch.isRunning() && !b_extraction && snapshot().guide.phase == DrsGuideDisplayPhase::Setup);
++  assert(hdsDrsSetMode(1, false));
++  hdsDrsRequestRecipeStart();
++  assert(!b_extraction && snapshot().guide.phase == DrsGuideDisplayPhase::None);
++  sendWebsocketWeightAll(0.0f, clockMs);
++  assert(websocket.frame.find("\"guide\":null") != std::string::npos);
++  drsGuideActiveRecipe = nullptr;
++}
++
++void testKasuyaFirstPour() {
++  const DrsGuideRecipe recipe{"Kasuya 4:6", 200, 5, DrsGuideTiming::Time,
++    {{500, 45, 0, ""}, {1200, 45, 0, ""}, {1800, 40, 0, ""}, {2400, 30, 0, ""}, {3000, 50, 0, ""}}};
++  assert(hdsDrsSetMode(0, false));
++  drsGuideActiveRecipe = &recipe;
++  f_displayedValue = 400.0f;
++  hdsDrsRequestRecipeStart();
++  hdsDrsServiceRecipeStart();
++  hdsDrsOnTareComplete(false);
++  const auto armedAt = clockMs;
++  sample(armedAt + 8000, 0.0f);
++  assert(!stopWatch.isRunning() && snapshot().guide.phase == DrsGuideDisplayPhase::AwaitingWater);
++  sample(armedAt + 8100, 1.0f);
++  const auto start = armedAt + 8200;
++  sample(start, 2.0f);
++  assert(stopWatch.isRunning() && drsShotTiming.originMs == start);
++  sample(start + 10000, 50.0f);
++  sample(start + 11000, 50.0f);
++  sample(start + 44999, 50.0f);
++  auto guide = snapshot().guide;
++  assert(stopWatch.isRunning() && guide.step == 1 && guide.reached && guide.remainingMs == 1);
++  sample(start + 45000, 50.0f);
++  guide = snapshot().guide;
++  assert(stopWatch.isRunning() && drsBrewMode == 0 && guide.step == 2 && guide.targetDg == 1200 && guide.remainingMs == 45000);
++  hdsDrsExitExtraction();
++  drsGuideActiveRecipe = nullptr;
++}
++
++void testGuidePaceJson() {
++  DrsGuideSnapshot guide{};
++  guide.phase = DrsGuideDisplayPhase::Pour;
++  char buffer[drsGuideJsonSize];
++  const auto json = [&]() { return std::string(websocketDrsGuide(buffer, guide)); };
++  guide.paceDg = -1;
++  assert(json().find("\"pace_g\":null,") != std::string::npos);
++  guide.paceDg = 0;
++  assert(json().find("\"pace_g\":0.0,") != std::string::npos);
++  guide.paceDg = INT16_MAX;
++  assert(json().find("\"pace_g\":3276.7,") != std::string::npos);
++}
++
++#endif
 diff --git a/tools/test_hds_drs_guide_transfer.py b/tools/test_hds_drs_guide_transfer.py
 new file mode 100644
 index 0000000..5c6b17a
@@ -5083,10 +5217,10 @@ index 0000000..2a69455
 +    main()
 diff --git a/tools/test_hds_drs_oled.py b/tools/test_hds_drs_oled.py
 new file mode 100644
-index 0000000..cbfd755
+index 0000000..a1896fe
 --- /dev/null
 +++ b/tools/test_hds_drs_oled.py
-@@ -0,0 +1,727 @@
+@@ -0,0 +1,728 @@
 +from pathlib import Path
 +import re
 +import shutil
@@ -5300,6 +5434,7 @@ index 0000000..cbfd755
 +void drawDebug() {}
 +void drawShutdownFail();
 +void menuActionMessageChanged() {}
++void hdsDrsRefreshSnapshots() {}
 +bool hdsDrsGuideSelectBrew(uint8_t choice) {
 +  if (b_extraction) return false;
 +  drsGuideBrewChoice = choice;

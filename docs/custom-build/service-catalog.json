@@ -439,19 +439,19 @@
       },
       "patches": {
         "main": {
-          "sha256": "53ee5e2d553b4d6cc6d0b0c290fcaf1993ddee7a8220285fdf046a610edf5126"
+          "sha256": "f6f78fecfe5a6334248488b95f3d6461bfe703adf36e5afc6a68d62dbee7d7bf"
         },
         "v3.1.17": {
-          "sha256": "dabb25168e932412d8dbe7a89b22d0d466281c5f84ddcf428bc10e68890ea5d2"
+          "sha256": "794ce66381a76d0dc34026ba6230c4ad0b8b5ee772b601e238896f36c4d4a473"
         },
         "v3.1.18": {
-          "sha256": "53ee5e2d553b4d6cc6d0b0c290fcaf1993ddee7a8220285fdf046a610edf5126"
+          "sha256": "f6f78fecfe5a6334248488b95f3d6461bfe703adf36e5afc6a68d62dbee7d7bf"
         }
       },
       "assets": [
         {
           "target": "apps/hds-drs/app.js",
-          "sha256": "6e3a4a5734e37a221ff56333a0de18c5a72b2b4b9ef1852c31ba682f1f65653c"
+          "sha256": "52885c60f53a61d0a46823a496f43728b3e40101ada72384bee772e6cf930195"
         },
         {
           "target": "apps/hds-drs/brew-tools.css",
@@ -487,7 +487,7 @@
         },
         {
           "target": "apps/hds-drs/history-panel.js",
-          "sha256": "f8b8dae3037434ffc3f7ec17f3d0e08eb8d304f94d22775be7137d198b56609c"
+          "sha256": "3d1f5f8c5584353c8d42cecf483f7b0fd0fd76668b6564c644ebaf9417be5826"
         },
         {
           "target": "apps/hds-drs/history.js",
@@ -495,15 +495,15 @@
         },
         {
           "target": "apps/hds-drs/index.html",
-          "sha256": "0e760c52f113be1c96b2a0c68b0c2d946db30d43dc8c059d874c4092dead4a00"
+          "sha256": "ec472138316c9147c73a01af888e8b7910a7f10f42cf465a736fcad3a38d0262"
         },
         {
           "target": "apps/hds-drs/recipe-guide.js",
-          "sha256": "07c79bb1ef0aea5db2b09c49a522ae36cb14008bd9968d1ae64f852380c447f3"
+          "sha256": "a90aaae7a0a3b09a5faf3ad514e1a404a29226b81e06dd94e28df67aee7acadb"
         },
         {
           "target": "apps/hds-drs/recipe-panel.js",
-          "sha256": "19da080497e47f93e377106d4dcc22ff67b95c7e3a4f6971e9c0b5cb1d23ace7"
+          "sha256": "a7caef7c92918ecbe63b61174831c9df5494c295eee599d6b3320eb83abdfbee"
         },
         {
           "target": "apps/hds-drs/recipes.css",
@@ -511,15 +511,15 @@
         },
         {
           "target": "apps/hds-drs/recipes.js",
-          "sha256": "bdfeb4875ecae4b59812e6bd73331280f9f98261bcf53189841c100d23d72232"
+          "sha256": "4f02eb7dce62a331cc5af3d7a73fea4aee11962383f29a7b2102de74aa45ee37"
         },
         {
           "target": "apps/hds-drs/recording.js",
-          "sha256": "ec0a512463a31a3f213c1ac7cd599e5530e414acdfcc60e13209641e89dcbd43"
+          "sha256": "7242459c8380ff9b63bf201bbeac17456683dd5c1fd6ae10b869ceba7b39e801"
         },
         {
           "target": "apps/hds-drs/style.css",
-          "sha256": "7917d4887f80bedb582cbff7fc52dda6b5a1bd3d395cf09c9a1f735585b5545f"
+          "sha256": "c38393d63a8afc95cce1f27e04422a0a703e4487662b69313dd1a30d51b74c8e"
         },
         {
           "target": "apps/hds-drs/theme.js",

@@ -55,6 +55,7 @@ const controls = document.querySelectorAll('[data-command]');
 const brewModeButtons = [[elements.modePour, 0, 'drs pour'], [elements.modeEspresso, 1, 'drs espresso']];
 const workflowButtons = [['free', elements.useFree], ['recipe', elements.openRecipes], ['practice', elements.viewPractice]];
 const recorder = makeDrsRecorder();
+const practiceRuns = makeDrsPracticeRuns();
 const state = {
   enabled: false,
   weight: 0,
@@ -105,7 +106,7 @@ function formatHeldTimer(seconds) {
 
 function visibleBrew() {
   const shot = recorder.visible();
-  return shot?.[drsPracticeKey] ? null : shot;
+  return shot?.[drsPracticeKey] || (shot?.result && practiceRuns.has(shot)) ? null : shot;
 }
 
 function showableTrace(shot) {
@@ -120,14 +121,19 @@ function clearPreviousTrace(shot = visibleBrew()) {
   if (historyPanel.isArchived()) historyPanel.showLive();
 }
 
-function refreshRecipePlan() {
+function refreshRecipePlan(recheckDeparture = false) {
   const pending = drsRefreshDevice();
-  if (recipePlanRequest === pending) return;
-  recipePlanRequest = pending;
+  if (recipePlanRequest?.pending === pending) {
+    recipePlanRequest.recheckDeparture ||= recheckDeparture;
+    return;
+  }
+  const request = { pending, recheckDeparture };
+  recipePlanRequest = request;
   pending.finally(() => {
-    if (recipePlanRequest !== pending) return;
+    if (recipePlanRequest !== request) return;
     recipePlanRequest = null;
-    showShot();
+    if (request.recheckDeparture && !recipeGuide.selected() && drsScaleGuideMode() === 'recipe') refreshRecipePlan();
+    else showShot();
   });
 }
 
@@ -309,6 +315,7 @@ function trackTimerAction(wasActive, legacyStart, modern = false) {
   if (legacyStart) elements.recipeStartStatus.textContent = 'Starting recipe...';
   const timeout = setTimeout(() => {
     timerRequest = undefined;
+    if (!wasActive) practiceRuns.cancel();
     if (modern) timerMessage = wasActive ? 'Stop not confirmed. Check the scale.' : 'Start not confirmed. Check the scale.';
     if (legacyStart) elements.recipeStartStatus.textContent = 'Start not confirmed. Check the scale.';
     render();
@@ -546,7 +553,7 @@ function applyStatus(message) {
   if (Number.isFinite(message.drs_dose)) state.dose = message.drs_dose;
   if (state.enabled) {
     recipeGuide.observe(message, 'drs_guide');
-    recorder.status(message.drs_shot, message.interval_ms);
+    recorder.status(message.drs_shot, message.interval_ms, message.ms, message.drs_start === 'tare_failed');
   } else {
     recorder.disable();
   }
@@ -594,10 +601,12 @@ function handleMessage(event) {
   observeBrewStart(message, wasRunning);
   const arming = !wasArming && brewArming();
   if (arming) clearPreviousTrace(previousBrew);
-  if (state.enabled && state.mode === 0 && recipeGuide.selected() && (arming || previousRecipe !== recipeGuide.identity()))
-    refreshRecipePlan();
+  const currentRecipe = recipeGuide.identity();
+  if (state.enabled && state.mode === 0 && (previousRecipe !== currentRecipe || (arming && currentRecipe)))
+    refreshRecipePlan(previousRecipe !== null && currentRecipe === null);
   if (state.enabled && state.mode === 0 && recipeGuide.inProgress() && brewTools.selected()) brewTools.select(false);
   brewTools.observe(state);
+  practiceRuns.observe(recorder.visible(), state, pourGuideMode() === 'free');
   const live = visibleBrew();
   if (state.mode === 0 && historyPanel.isArchived() && historyPanel.reference() && live?.phase === DrsPhase.brewing &&
       (previousBrew?.phase !== live.phase || previousBrew[drsCaptureKey] !== live[drsCaptureKey])) historyPanel.showLive();
@@ -670,6 +679,11 @@ controls.forEach(button => {
     const command = button.dataset.command;
     if (button.disabled || !sendCommand(command)) return;
     if (button === elements.timerAction) {
+      if (command === 'drs timer stop') {
+        if (!state.timerRunning) practiceRuns.cancel();
+      } else if (brewTools.selected()) {
+        practiceRuns.start();
+      }
       if (modernBrewControls()) {
         trackTimerAction(command === 'drs timer stop', false, true);
         return;

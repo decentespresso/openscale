@@ -245,14 +245,14 @@ body {
 
 .storage-caption, #ghost-send small { display: block; color: var(--muted); font-size: .85rem; }
 
-#shot-history-status {
+.history-status {
   margin: 0;
   color: var(--muted);
   font-size: 0.85rem;
   overflow-wrap: anywhere;
 }
 
-#shot-history-status:not(:empty) {
+.history-status:not(:empty) {
   margin-bottom: 8px;
 }
 

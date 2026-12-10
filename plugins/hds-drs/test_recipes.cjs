@@ -160,7 +160,91 @@ async function checkTransfer() {
   assert.equal(client.drsSelectedRecipeSteps(active), null);
 }
 
-checkTransfer().then(() => console.log('SofronioDRS recipe model and transfer checks passed')).catch(error => {
+async function checkActiveRecipePreparation() {
+  const original = drsV60Example;
+  const edited = { ...original, notes: 'Notes for 260 g.', prep: { grind: 'Fine' },
+    steps: original.steps.map((step, index) => index === original.steps.length - 1
+      ? { ...step, target_dg: 2600 } : step) };
+  const withPace = { ...original, notes: 'Pace set to five seconds.',
+    steps: original.steps.map((step, index) => index === 0 ? { ...step, pace_s: 5 } : step) };
+  const samePlan = { ...original, notes: 'Unsynced alternatives.',
+    steps: original.steps.map((step, index) => index === 0 ? { ...step, cue: 'Other cue' } : step) };
+  const plan = recipe => recipe.steps.map(({ target_dg, seconds, ...step }) => ({
+    target_dg, seconds, pace_s: drsRecipeStepPace({ target_dg, seconds, ...step }),
+  }));
+  const elements = new Map();
+  const events = {};
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, { addEventListener() {} });
+    return elements.get(id);
+  };
+  let local = edited;
+  let deviceSteps = null;
+  let confirmed = null;
+  let customSlot = original.name;
+  const source = readFileSync(join(__dirname, 'assets', 'recipe-guide.js'), 'utf8');
+  const makeGuide = runInNewContext(`${script}\n${source}\nmakeDrsRecipeGuide`, {
+    document: { getElementById: get, addEventListener(type, handler) { events[type] = handler; } },
+    window: { localStorage: { getItem: () => JSON.stringify([local]) } },
+    drsConfirmedRecipe: () => confirmed,
+    drsSelectedRecipeSteps: () => deviceSteps,
+    drsSelectedRecipeName: () => original.name,
+    drsCustomRecipeName: () => customSlot,
+  });
+  const render = () => guide.show(true, 0);
+  const guide = makeGuide(() => {}, render);
+  const notes = () => get('recipe-guide-notes').textContent;
+  const settled = () => new Promise(setImmediate);
+  guide.observe({ drs_guide: { name: original.name, count: original.steps.length, dose_g: 15, phase: 'setup' } }, 'drs_guide');
+  render();
+  assert.equal(notes(), '');
+  await settled();
+  assert.equal(notes(), '');
+  deviceSteps = plan(edited);
+  render();
+  assert.equal(notes(), edited.notes);
+  assert.equal(get('recipe-guide-setup').textContent, 'Fine');
+  deviceSteps = plan(original);
+  render();
+  assert.equal(notes(), '');
+  customSlot = 'Other recipe';
+  render();
+  assert.equal(notes(), original.notes);
+
+  local = null;
+  customSlot = original.name;
+  events['drs-recipe-prep']();
+  await settled();
+  assert.equal(notes(), '');
+
+  local = withPace;
+  deviceSteps = plan(withPace);
+  events['drs-recipe-prep']();
+  assert.equal(notes(), '');
+  await settled();
+  assert.equal(notes(), withPace.notes);
+  deviceSteps = plan(withPace).map(({ pace_s, ...step }) => step);
+  render();
+  assert.equal(notes(), '');
+
+  local = samePlan;
+  deviceSteps = plan(original);
+  events['drs-recipe-prep']();
+  await settled();
+  assert.equal(notes(), '');
+  assert.equal(get('recipe-guide-dose').textContent, 'Preparation \u00b7 15 g coffee');
+  confirmed = samePlan;
+  render();
+  assert.equal(notes(), samePlan.notes);
+  confirmed = null;
+  deviceSteps = null;
+  customSlot = 'Other recipe';
+  render();
+  await settled();
+  assert.equal(notes(), original.notes);
+}
+
+checkTransfer().then(checkActiveRecipePreparation).then(() => console.log('SofronioDRS recipe model, preparation, and transfer checks passed')).catch(error => {
   console.error(error);
   process.exitCode = 1;
 });

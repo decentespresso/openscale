@@ -106,7 +106,7 @@ const traceFile = runInNewContext([...sources, '({ readDrsTraceFile, drsExportCs
   } },
   drsProbeOnConnect() { probeCalls++; },
   drsProbeOnClose() {},
-  drsSelectedRecipeName: () => selectedRecipe,
+  drsSelectedRecipeName: () => selectedRecipe, drsCustomRecipeName: () => null,
   drsConfirmedRecipe: () => null,
   drsSelectedRecipeSteps: () => deviceSteps,
   drsSelectedRecipePlan: () => null,

@@ -16,19 +16,37 @@ show **Confirm Stop**. Confirm the grinder has stopped before retrying.
 
 ## Controls
 
+### `main` and `v3.1.18`
+
 - **Square, short:** Tare and wait for the first pour or espresso drop. Press
   again to cancel the wait or stop a running brew.
-- **Square, long:** Leave extraction or cancel container capture.
 - **Circle, short:** Manual tare. It is not required before starting a brew.
-- **Circle, long:** Switch between pour-over and espresso. App Text takes
-  display priority while its prompt is visible, except during guided
-  extraction. Long press dismisses a visible App Text prompt.
 
 For pour-over, put the dosed dripper and server on the scale before pressing
 **Square**. For espresso, put the empty cup on the scale first. Wait until
 the scale is ready before pouring or starting the machine. The timer stays
 at zero until the scale detects liquid. Espresso still shows the delay from
 tare to the first drop. The former **Start** menu setting is no longer needed.
+
+### `v3.1.17`
+
+- **Square, short:** Enter extraction from weighing. In extraction, press to
+  start the timer, stop it, or reset the finished result, in that order.
+- **Circle, short:** Tare. In extraction, this also stops or resets the timer.
+
+For pour-over, place the dosed dripper and server on the scale, enter
+extraction with **Square**, then tare with **Circle**. Once the scale is ready,
+press **Square** to start manually, or let the timer start when it detects
+water. For espresso, enter extraction with the platform empty, then place the
+cup and let the scale tare it. The **Start** setting chooses between **Cup
+tare** and **1st drop**.
+
+### All supported versions
+
+- **Square, long:** Leave extraction or cancel container capture.
+- **Circle, long:** Switch between pour-over and espresso. If an App Text
+  prompt is visible, dismiss it instead. Guided extraction takes display
+  priority over App Text.
 
 Automatic stop still works when lifting the pour-over vessel and when
 espresso flow has settled after the minimum shot time. The OLED shows
@@ -40,9 +58,9 @@ is lifted. It shows the final net weight, time, ratio, and average and peak
 flow. Start another brew or leave extraction to clear the result.
 It is not saved across restarts.
 
-The dashboard uses **Tare & start** and **Stop** on the same button. No
-separate extraction or reset action is needed. This workflow requires the
-updated DRS firmware; older builds retain the previous dashboard controls.
+On `main` and `v3.1.18`, the dashboard uses **Tare & start** and **Stop** on
+the same button without a separate extraction or reset action. On `v3.1.17`,
+use the separate extraction, tare, and timer controls.
 
 Open `/apps/hds-drs/` before brewing to record net weight and flow in the
 browser. The settings cog contains the theme toggle, shot history, and
@@ -107,6 +125,8 @@ override without changing the OLED settings.
 
 In **Pour over > Practice**, use **Flow target** to enable the rate and
 tolerance, or leave it off. Place your vessel, then select **Tare & start**.
+On `v3.1.17`, use **Prepare practice**, tare the vessel, then select
+**Start practice** before pouring.
 The flow chart shows the enabled target as a dashed line. The line and score
 keep the target for that run even when you edit the next one. Selecting
 Practice on an idle scale turns off any active recipe or
