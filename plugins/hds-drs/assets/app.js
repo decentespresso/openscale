@@ -1,7 +1,10 @@
 const elements = {
   connection: document.getElementById('connection'),
+  connectionLabel: document.getElementById('connection-label'),
+  settings: document.getElementById('drs-settings'),
   weight: document.getElementById('weight-value'),
   targetStatus: document.getElementById('target-status'),
+  targetProgress: document.getElementById('target-progress'),
   timer: document.getElementById('timer'),
   flow: document.getElementById('flow'),
   ratio: document.getElementById('ratio'),
@@ -14,12 +17,15 @@ const elements = {
   shotResult: document.getElementById('shot-result'),
   shotResultWeight: document.getElementById('shot-result-weight'),
   shotResultDetail: document.getElementById('shot-result-detail'),
+  shotResultFlow: document.getElementById('shot-result-flow'),
   shotResultTarget: document.getElementById('shot-result-target'),
+  shotResultRange: document.getElementById('shot-result-range'),
   exportCsv: document.getElementById('export-csv'),
   exportJson: document.getElementById('export-json'),
 };
 const controls = document.querySelectorAll('[data-command]');
 const recorder = makeDrsRecorder();
+const historyPanel = makeDrsHistoryPanel(() => recorder.visible(), showShot);
 
 const state = {
   enabled: false,
@@ -47,30 +53,45 @@ function formatHeldTimer(seconds) {
   return seconds < 60 ? `${seconds}s` : formatMinutes(seconds, 1);
 }
 
-function showTarget(weight, status, shot, formattedWeight) {
+function showTarget(weight, status, shot, formattedWeight, rangeStatus) {
   if (!Number.isFinite(shot?.target_g)) {
     const text = shot?.target_g === null ? 'No target set' : '';
     weight.removeAttribute('data-target');
     if (status.textContent !== text) status.textContent = text;
+    if (rangeStatus) rangeStatus.hidden = true;
     return Boolean(text);
   }
   const value = Number(formattedWeight);
   const kind = value < shot.target_min_g ? 'below' : value > shot.target_g ? 'above' : 'in-range';
   const difference = Math.abs(value - shot.target_g).toFixed(shot.precision);
   const label = kind === 'in-range' ? 'In range' : `${difference} g ${kind === 'below' ? 'under' : 'over'}`;
-  const text = `Target ${shot.target_g.toFixed(shot.precision)} g | ${label}`;
+  const target = `Target ${shot.target_g.toFixed(shot.precision)} g`;
+  const text = rangeStatus ? target : `${target} | ${label}`;
   weight.setAttribute('data-target', kind);
   if (status.textContent !== text) status.textContent = text;
+  if (rangeStatus) {
+    if (rangeStatus.textContent !== label) rangeStatus.textContent = label;
+    rangeStatus.hidden = false;
+  }
   return true;
 }
 
 function showShot() {
-  const shot = recorder.visible();
+  const live = recorder.visible();
+  historyPanel.record(live);
+  const shot = historyPanel.displayed(live);
   const liveShot = state.enabled && state.extraction && state.mode === 1 &&
-    (shot?.phase === DrsPhase.waiting || shot?.phase === DrsPhase.brewing) ? shot : null;
+    (live?.phase === DrsPhase.waiting || live?.phase === DrsPhase.brewing) ? live : null;
   const liveWeight = state.weight.toFixed(Number.isFinite(liveShot?.target_g) ? liveShot.precision : 1);
   elements.weight.textContent = liveWeight;
   showTarget(elements.weight, elements.targetStatus, liveShot, liveWeight);
+  const progress = elements.targetProgress;
+  progress.hidden = !Number.isFinite(liveShot?.target_g);
+  if (!progress.hidden) {
+    progress.value = Math.max(0, Math.min(1, Number(liveWeight) / liveShot.target_g));
+    const tone = elements.weight.getAttribute('data-target');
+    if (progress.getAttribute('data-target') !== tone) progress.setAttribute('data-target', tone);
+  }
 
   if (chartShot !== shot) {
     chartShot = shot;
@@ -80,7 +101,8 @@ function showShot() {
   const canExport = Boolean(result && shot.samples.length);
   elements.exportCsv.disabled = !canExport;
   elements.exportJson.disabled = !canExport;
-  const status = !shot ? 'No recorded shot' : result ?
+  const status = historyPanel.isArchived() ? (shot.partial ? 'Saved partial shot' : 'Saved shot') :
+    !shot ? 'No recorded shot' : result ?
     (canExport ? (shot.partial ? 'Partial recording' : 'Shot complete') : 'No curve recorded') :
     (shot.phase === DrsPhase.waiting ? 'Waiting for first drop' :
       shot.phase === DrsPhase.finished ? 'Waiting for result' :
@@ -88,12 +110,14 @@ function showShot() {
   if (elements.shotStatus.textContent !== status) elements.shotStatus.textContent = status;
   const finalWeight = result ? result.weight_g.toFixed(shot.precision) : '';
   const detail = result ? ` | ${formatHeldTimer(result.timer_seconds)} | ` +
-    `1:${result.ratio.toFixed(shot.precision)} | Avg ${result.average_flow_g_s.toFixed(2)} g/s | ` +
+    `1:${result.ratio.toFixed(shot.precision)}` : '';
+  const flow = result ? `Avg ${result.average_flow_g_s.toFixed(2)} g/s | ` +
     `Peak ${result.peak_flow_g_s.toFixed(2)} g/s` : '';
   elements.shotResultWeight.textContent = result ? `${finalWeight} g` : '';
   elements.shotResultDetail.textContent = detail;
+  elements.shotResultFlow.textContent = flow;
   elements.shotResultTarget.hidden = !showTarget(
-    elements.shotResultWeight, elements.shotResultTarget, result ? shot : null, finalWeight);
+    elements.shotResultWeight, elements.shotResultTarget, result ? shot : null, finalWeight, elements.shotResultRange);
   elements.shotResult.hidden = !result;
 }
 
@@ -114,7 +138,8 @@ function render() {
 }
 
 function setConnection(connected) {
-  elements.connection.textContent = connected ? 'online' : 'offline';
+  elements.connectionLabel.textContent = connected ? 'online' : 'offline';
+  elements.connection.title = connected ? 'Online' : 'Offline';
   elements.connection.classList.toggle('online', connected);
   elements.connection.classList.toggle('offline', !connected);
 }
@@ -204,10 +229,10 @@ function scheduleReconnect() {
 }
 
 function downloadShot(format) {
-  const shot = recorder.visible();
+  const shot = historyPanel.displayed(recorder.visible());
   if (!shot?.result || !shot.samples.length) return;
-  const data = drsExportData(shot);
   const csv = format === 'csv';
+  const data = drsTraceJson(shot, historyPanel.metadata(shot));
   const body = csv ? drsExportCsv(data) : JSON.stringify(data, null, 2);
   const file = new Blob([body], { type: csv ? 'text/csv;charset=utf-8' : 'application/json' });
   const url = URL.createObjectURL(file);
@@ -217,6 +242,7 @@ function downloadShot(format) {
   document.body.append(link);
   link.click();
   link.remove();
+  elements.settings.hidePopover();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 

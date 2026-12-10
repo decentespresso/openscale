@@ -326,10 +326,13 @@
       "asset_targets": [
         "apps/hds-drs/app.js",
         "apps/hds-drs/chart.js",
+        "apps/hds-drs/history-panel.js",
+        "apps/hds-drs/history.js",
         "apps/hds-drs/index.html",
         "apps/hds-drs/recording.js",
         "apps/hds-drs/style.css",
-        "apps/hds-drs/theme.js"
+        "apps/hds-drs/theme.js",
+        "apps/hds-drs/trace-file.js"
       ],
       "webapp": {
         "name": "SofronioDRS",
