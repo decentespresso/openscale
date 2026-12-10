@@ -8,10 +8,12 @@
 
 #drs-recipes[open] {
   --recipe-gutter: 16px;
+  --recipe-block-inset: 12px;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   width: min(36rem, calc(100% - 24px));
-  max-height: calc(100dvh - 24px);
+  max-height: calc(100dvh - 2 * var(--recipe-block-inset));
+  margin-block: var(--recipe-block-inset) auto;
   padding: 0;
   border-radius: 16px;
   overflow: hidden;
@@ -42,6 +44,7 @@
   gap: 12px;
   padding: 8px var(--recipe-gutter) 16px;
   overflow: auto;
+  scrollbar-gutter: stable;
   scroll-padding: 12px;
   overscroll-behavior: contain;
 }
@@ -366,16 +369,16 @@
 @media (max-width: 359px) {
   #drs-recipes[open] {
     --recipe-gutter: 12px;
+    --recipe-block-inset: 8px;
     width: calc(100% - 16px);
-    max-height: calc(100dvh - 16px);
   }
 }
 
 @media (min-width: 760px) {
   #drs-recipes[open] {
     --recipe-gutter: 20px;
+    --recipe-block-inset: 16px;
     width: min(74rem, calc(100% - 48px));
-    max-height: calc(100dvh - 32px);
   }
 
   #drs-recipes > header { padding-block: 12px; }

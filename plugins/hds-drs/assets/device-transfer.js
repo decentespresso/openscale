@@ -43,10 +43,6 @@ function drsDeviceSupportsIdleRecipeSwitch() {
   return drsDevice?.idle_recipe_switch === true;
 }
 
-function drsDeviceSupportsRecipeSteps() {
-  return drsDevice?.recipe_steps === 2;
-}
-
 function drsCustomRecipeName() {
   return drsDevice?.custom_recipe ?? null;
 }
@@ -189,14 +185,12 @@ async function drsTransfer(choice, restoreGhost = false) {
   if (!drsDeviceAvailable()) throw new Error('Scale guidance unavailable.');
   const connection = drsConnection;
   const expected = drsDevice;
-  const mode = choice.mode === 'custom' ? 'recipe' : choice.mode;
   drsTransferLink = connection;
   drsNotifyDevice();
   try {
     const device = await drsRefreshDevice();
     if (!drsSameBoot(device, expected) || connection !== drsConnection) throw new Error('Scale connection changed. Try again.');
     if (restoreGhost && device.mode !== 'free') throw new Error('Select Free brewing before restoring Ghost.');
-    if (choice.mode === 'custom' && !device.custom_recipe) throw new Error('No custom recipe on this scale.');
     if (!device.ready) throw new Error('The scale is busy. Try again when it is idle.');
     const recipe = choice.mode === 'recipe' ? drsRecipeForScale(choice.recipe) : null;
     if (recipe && device.recipe_steps !== 2 && drsRecipeNeedsStepSupport(recipe)) {
@@ -219,7 +213,7 @@ async function drsTransfer(choice, restoreGhost = false) {
         if (!drsSameBoot(state, expected) || state.id !== id || state.state === 'rejected') {
           throw new Error('The scale did not apply the guidance change.');
         }
-        if (state.state === 'applied' && state.mode === mode) {
+        if (state.state === 'applied' && state.mode === choice.mode) {
           drsAppliedRecipe = recipe ? { recipe: choice.recipe, device: state } : null;
           if (choice.mode === 'ghost') drsRememberGhost(choice, state);
           return;

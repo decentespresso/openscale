@@ -87,6 +87,7 @@ function mountWeightControls() {
     elements[id] = Object.assign(document.createElement(tag), { id });
   }
   const makeControls = runInNewContext(readAsset('drs-targets.js') + '\nmakeDrsTargets', {
+    Option: function Option(text, value) { Object.assign(this, { textContent: text, value }); },
     document, window: { localStorage: { getItem: id => storage.get(id), setItem: (id, value) => storage.set(id, value) } },
   });
   let mode = 0;

@@ -71,13 +71,6 @@ function drsWeightTarget(settings, dose) {
   };
 }
 
-function drsSelectOption(value, label) {
-  const option = document.createElement('option');
-  option.value = String(value);
-  option.textContent = label;
-  return option;
-}
-
 function makeDrsTargets(currentDose, onChange) {
   const byId = id => document.getElementById(id);
   const weightControls = byId('weight-target-controls');
@@ -143,11 +136,11 @@ function makeDrsTargets(currentDose, onChange) {
       const values = saved && !presets.includes(Number(saved))
         ? [...presets, Number(saved)].sort((a, b) => a - b) : presets;
       picker.replaceChildren();
-      if (!saved) picker.append(drsSelectOption('', 'Saved band'));
+      if (!saved) picker.append(new Option('Saved band', ''));
       for (const value of values) {
-        picker.append(drsSelectOption(value, field === 'ratio' ? '1:' + value : '\u00b1' + value + ' g'));
+        picker.append(new Option(field === 'ratio' ? '1:' + value : '\u00b1' + value + ' g', String(value)));
       }
-      picker.append(drsSelectOption('other', 'Other\u2026'));
+      picker.append(new Option('Other\u2026', 'other'));
       picker.value = saved;
     };
   }
@@ -289,7 +282,7 @@ function makeDrsTargets(currentDose, onChange) {
   });
   for (const [field, [min, max]] of Object.entries(drsPracticeRanges)) {
     for (let value = min; value <= max; ++value) {
-      practice[field].append(drsSelectOption(value, `${field === 'tolerance' ? '\u00b1' : ''}${value} g/s`));
+      practice[field].append(new Option(`${field === 'tolerance' ? '\u00b1' : ''}${value} g/s`, String(value)));
     }
   }
   setFields(practice, settings.flow);

@@ -47,8 +47,6 @@ function makeDrsHistoryPanel(getLiveShot, onTraceChange, canUsePourTools, canTra
   let archived = null;
   let reference = null;
   let selected = null;
-  let ghostPacket = null;
-  let ghostRecipe = null;
   let transferring = false;
   let request = 0;
   let noticeTimer;
@@ -116,9 +114,9 @@ function makeDrsHistoryPanel(getLiveShot, onTraceChange, canUsePourTools, canTra
     ghostCompare.hidden = !canReference(selected?.shot) || (isReference && !pourOver);
     ghostCompare.disabled = !selected || transferring;
     ghostCompare.textContent = isReference ? 'Compare live' : 'Use as dashboard reference';
-    ghostSend.hidden = !pourOver || !ghostPacket || !drsDeviceAvailable();
+    ghostSend.hidden = !pourOver || !selected?.ghostPacket || !drsDeviceAvailable();
     ghostSend.disabled = ghostSend.hidden || transferring || !canTransferGuidance() || !drsDeviceCanApply();
-    ghostEdit.hidden = !pourOver || !ghostRecipe;
+    ghostEdit.hidden = !pourOver || !selected?.ghostRecipe;
     ghostEdit.disabled = ghostEdit.hidden || transferring;
   }
 
@@ -138,12 +136,12 @@ function makeDrsHistoryPanel(getLiveShot, onTraceChange, canUsePourTools, canTra
   }
 
   function prepareActions(shot, entry, source) {
-    selected = { shot, entry, source };
-    ghostPacket = canReference(shot) ? drsGhostPacket(shot, entry.name) : null;
-    ghostRecipe = null;
+    const ghostPacket = canReference(shot) ? drsGhostPacket(shot, entry.name) : null;
+    let ghostRecipe = null;
     if (ghostPacket) {
       try { ghostRecipe = drsRecipeFromGhost(ghostPacket.ghost, shot.dose_g); } catch {}
     }
+    selected = { shot, entry, source, ghostPacket, ghostRecipe };
     updateActions();
   }
 
@@ -225,8 +223,6 @@ function makeDrsHistoryPanel(getLiveShot, onTraceChange, canUsePourTools, canTra
     const token = ++request;
     selected = null;
     drsCloseMenu(menu);
-    ghostPacket = null;
-    ghostRecipe = null;
     setRenameMode(false);
     updateActions();
     listStatus.textContent = 'Loading traces...';
@@ -292,7 +288,6 @@ function makeDrsHistoryPanel(getLiveShot, onTraceChange, canUsePourTools, canTra
         title: 'Delete shot?',
         message: `${title} (${meta}) will be removed from this browser's history. This cannot be undone.`,
         action: 'Delete shot',
-        destructive: true,
       });
       if (!confirmed || !isCurrent(token)) return;
       const removed = await history.remove(entry.key);
@@ -313,14 +308,14 @@ function makeDrsHistoryPanel(getLiveShot, onTraceChange, canUsePourTools, canTra
   }
 
   async function sendGhost() {
-    if (ghostSend.disabled || ghostSend.hidden) return;
     const requested = selected;
+    if (!requested?.ghostPacket || ghostSend.disabled || ghostSend.hidden) return;
     drsCloseMenu(menu);
     transferring = true;
     updateActions();
     listStatus.textContent = 'Applying Ghost...';
     try {
-      await drsTransfer(ghostPacket);
+      await drsTransfer(requested.ghostPacket);
       if (dialog.open && selected === requested) listStatus.textContent = 'OLED ghost active until the scale restarts. Restore it from this browser in Settings.';
     } catch (error) {
       if (dialog.open && selected === requested) listStatus.textContent = error.message || 'Could not apply this Ghost.';
@@ -419,7 +414,8 @@ function makeDrsHistoryPanel(getLiveShot, onTraceChange, canUsePourTools, canTra
   });
   ghostSend.addEventListener('click', sendGhost);
   ghostEdit.addEventListener('click', () => {
-    if (!ghostEdit.disabled && !ghostEdit.hidden) return drsOpenRecipeDraft(ghostRecipe, () => {
+    const recipe = selected?.ghostRecipe;
+    if (recipe && !ghostEdit.disabled && !ghostEdit.hidden) return drsOpenRecipeDraft(recipe, () => {
       drsCloseMenu(menu);
       dialog.close();
     });

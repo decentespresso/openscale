@@ -75,13 +75,13 @@
   color: var(--muted);
   font: inherit;
   font-size: .95rem;
+  font-weight: 600;
   cursor: pointer;
   overflow-wrap: anywhere;
 }
 
 .mode-selector button[aria-pressed="true"] {
   color: var(--accent);
-  font-weight: 600;
 }
 
 .mode-selector button:focus-visible {
@@ -107,6 +107,13 @@
   min-height: 0;
   overflow: hidden;
 }
+
+#workflow-status {
+  min-block-size: 1.35em;
+  line-height: 1.35;
+}
+
+#workflow-status:empty { position: static; }
 
 .brew-connector {
   display: block;
@@ -340,18 +347,8 @@
   font-size: .85rem;
 }
 
-.readout.practice {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-}
-
-.readout.practice .timer {
-  grid-column: 2;
-  grid-row: 1;
-}
-
 .readout.practice .weight {
+  grid-row: 2;
   grid-column: 1 / -1;
   font-size: 1.05rem;
 }
@@ -359,9 +356,10 @@
 .readout.practice .target-status { display: none; }
 
 #practice-flow {
+  grid-area: 1 / 1;
   font-size: 2.35rem;
   font-weight: 700;
-  line-height: 1.15;
+  line-height: 1;
   overflow-wrap: anywhere;
 }
 
@@ -390,7 +388,6 @@
 }
 
 #recipe-guide {
-  flex-basis: 100%;
   grid-column: 1 / -1;
   min-width: 0;
   margin-top: 4px;
@@ -461,17 +458,22 @@
 
 #recipe-pace-meter:not([data-target]) span { display: none; }
 
-:is(#recipe-action, #recipe-guide > #timer-action) {
+:is(#recipe-action, #timer-action) {
   width: 100%;
   min-height: 44px;
-  margin-top: 6px;
   padding: 6px;
-  border: 0;
   border-radius: 6px;
+  font-family: inherit;
+  font-size: .95rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+:is(#recipe-action, #recipe-guide > #timer-action) {
+  margin-top: 6px;
+  border: 0;
   background: var(--primary-fill);
   color: var(--primary-text);
-  font: inherit;
-  font-weight: 600;
 }
 
 .readout:has(#recipe-guide:not([hidden])) > .target-status:empty { display: none; }

@@ -126,7 +126,7 @@ async function checkTransfer() {
     custom_recipe: null, state: 'idle', id: 0 };
   const file = name => readFileSync(join(__dirname, 'assets', name), 'utf8');
   const client = runInNewContext(`${script}\n${file('recording.js')}\n${file('device-transfer.js')}\n` +
-      '({ drsProbeOnConnect, drsRefreshDevice, drsDeviceSupportsRecipeSteps, drsConfirmedRecipe, drsSelectedRecipeSteps, drsTransfer })', {
+      '({ drsProbeOnConnect, drsRefreshDevice, drsConfirmedRecipe, drsSelectedRecipeSteps, drsTransfer })', {
     AbortSignal, Event, performance, setTimeout, clearTimeout,
     document: { addEventListener() {}, dispatchEvent() {}, getElementById: () => ({ addEventListener() {} }) },
     fetch: async (_url, options) => {
@@ -139,7 +139,6 @@ async function checkTransfer() {
   });
   const use = recipe => client.drsTransfer({ version: 2, mode: 'recipe', recipe });
   await client.drsProbeOnConnect();
-  assert.equal(client.drsDeviceSupportsRecipeSteps(), false);
   for (const recipe of [mixed, ...drsRecipePresets]) {
     await assert.rejects(use(recipe), /Update the scale firmware/);
   }
@@ -148,7 +147,6 @@ async function checkTransfer() {
   assert.deepEqual(sent[0].recipe, timed);
   status = { ...status, recipe_steps: 2 };
   await use(mixed);
-  assert.equal(client.drsDeviceSupportsRecipeSteps(), true);
   assert.deepEqual(sent[1].recipe, structuredClone(drsRecipeForScale(mixed)));
   assert.equal(client.drsConfirmedRecipe(mixed.name), mixed);
   const active = { name: mixed.name, count: mixed.steps.length, dose_g: mixed.dose_dg / 10 };

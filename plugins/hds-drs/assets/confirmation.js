@@ -5,12 +5,11 @@ const confirmDrsAction = (() => {
   const accept = document.getElementById('drs-confirm-accept');
   let pending = false;
 
-  return ({ title, message, action, destructive = false }) => {
+  return ({ title, message, action }) => {
     if (pending) return Promise.resolve(false);
     heading.textContent = title;
     detail.textContent = message;
     accept.textContent = action;
-    accept.toggleAttribute('data-danger', destructive);
     dialog.returnValue = '';
     dialog.showModal();
     pending = true;

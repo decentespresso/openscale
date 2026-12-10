@@ -79,7 +79,6 @@ const document = {
   querySelectorAll() { return buttons; },
   body: { append() {} },
   createElement(tag) {
-    if (tag === 'option') return { tagName: 'OPTION' };
     assert.equal(tag, 'a');
     return { click() { downloads.push({ name: this.download, ...file }); }, remove() {} };
   },
@@ -89,6 +88,7 @@ const sources = ['recording.js', 'trace-file.js', 'history-panel.js', 'recipes.j
 let deviceSteps = null;
 const traceFile = runInNewContext([...sources, '({ readDrsTraceFile, drsExportCsv, drsSavedTargets, makeDrsTargets })'].join('\n'), {
   document,
+  Option: function Option(text, value) { Object.assign(this, { tagName: 'OPTION', textContent: text, value }); },
   Event,
   CustomEvent,
   crypto: webcrypto,
@@ -143,7 +143,7 @@ assert.equal(espressoButton.disabled, true);
 espressoButton.click();
 assert.deepEqual(socket.sent, ['status']);
 
-frame({ type: 'status', drs_enabled: true, drs_weight: 38, grams: 32 });
+frame({ type: 'status', drs_enabled: true, drs_mode: 0, drs_weight: 38, grams: 32 });
 assert.equal(buttons.length, 3);
 assert.ok(buttons.every(button => button.disabled === (button === timerAction)));
 timerAction.click();
@@ -177,7 +177,7 @@ const metadata = {
   timer_start_ms: 0, first_drop_ms: null, precision: 2, result: null,
 };
 const finished = { weight_g: 37.1, timer_seconds: 29, ratio: 2.06, average_flow_g_s: 1.28, peak_flow_g_s: 2.1 };
-const status = shot => frame({ type: 'status', drs_enabled: true, drs_shot: shot, interval_ms: 500 });
+const status = shot => frame({ type: 'status', drs_enabled: true, drs_mode: shot.mode ?? 1, drs_shot: shot, interval_ms: 500 });
 const sample = (id, phase, timestamp, weight = 23, flow = 2, now = timestamp, mode = 1, running = phase === 1 || phase === 2) =>
   frame({ grams: 99, ms: now,
     drs: { enabled: 1, extract: 1, mode, weight, flow, shot_id: id, phase, sample_ms: timestamp, trun: Number(running) },
@@ -516,7 +516,6 @@ async function checkDeviceGuidance() {
   const timers = new Map();
   const posts = [];
   const free = { version: 2, mode: 'free' };
-  const custom = { version: 2, mode: 'custom' };
   const ghost = { version: 2, mode: 'ghost', ghost: { name: 'Measured', start_s: 0, weights_dg: [0, 40] } };
   const recipe = { version: 2, mode: 'recipe', recipe: {
     name: 'Test pour', dose_dg: 160, timing: 'weight', steps: [{ target_dg: 500, seconds: 0 }],
@@ -567,7 +566,7 @@ async function checkDeviceGuidance() {
   const applied = () => {
     const choice = posts.at(-1).choice;
     const stored = choice.mode === 'recipe' ? choice.recipe.name : state.custom_recipe;
-    const mode = choice.mode === 'custom' ? 'recipe' : choice.mode;
+    const mode = choice.mode;
     const name = mode === 'recipe' ? stored : (choice.ghost?.name ?? null);
     state = { ...state, ready: true, state: 'applied', mode, name, custom_recipe: stored };
     runTimer(400);
@@ -608,19 +607,13 @@ async function checkDeviceGuidance() {
   assert.equal(timers.size, 0);
   assert.deepEqual(posts, []);
   assert.equal(restoreGhost.hidden, false);
-  const activate = device.drsTransfer(custom);
-  await tick();
-  assert.deepEqual(posts, [{ device: 'scale-A', choice: custom }]);
-  applied();
-  await activate;
-  assert.equal(restoreGhost.hidden, true);
-  assert.equal(JSON.parse(storage.get(choiceKey)).bootId, 1);
-
   const apply = device.drsTransfer(recipe);
   await tick();
-  assert.deepEqual(posts.at(-1), { device: 'scale-A', choice: recipe });
+  assert.deepEqual(posts, [{ device: 'scale-A', choice: recipe }]);
   applied();
   await apply;
+  assert.equal(restoreGhost.hidden, true);
+  assert.equal(JSON.parse(storage.get(choiceKey)).bootId, 1);
   assert.equal(state.custom_recipe, recipe.recipe.name);
   assert.deepEqual(JSON.parse(storage.get(choiceKey)).choice, ghost);
 
@@ -691,7 +684,7 @@ async function checkBrewTools() {
   assert.equal(ratio.value, '15');
   assert.equal(tolerance.value, '2');
   assert.equal(preview.textContent, '');
-  assert.equal(targetSettings.size, 0);
+  assert.equal(targetSettings.has('openscale.drs-targets/v1'), false);
   const beforeSaving = socket.sent.length;
   weightEnabled.checked = true;
   weightEnabled.change();
@@ -856,11 +849,12 @@ async function checkBrewTools() {
   socket.handlers.close();
   assert.equal(elements['shot-status'].textContent, 'Partial practice');
   assert.equal(elements['practice-meter'].hidden, true);
-  assert.equal(practiceSetup.hidden, false);
+  assert.equal(practiceSetup.hidden, true);
   assert.equal(historyWrites.length, before);
 
   scheduled.at(-1).callback();
   socket.handlers.open();
+  frame({ type: 'status', drs_enabled: true, drs_mode: 0, drs_extraction: false, timer_running: false });
   elements['drs-use-free'].click();
   const checksBeforeLateJoin = modeChecks;
   const midway = start(98, 40000);

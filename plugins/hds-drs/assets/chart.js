@@ -161,11 +161,14 @@
     });
   }
 
-  window.renderDrsCharts = (shot, reference, target, plan) => {
+  window.renderDrsCharts = (shot = null, reference = null, target, plan = null) => {
+    const nextTarget = Number.isFinite(target) && target > 0 ? target : null;
+    if (currentShot === shot && referenceShot === reference &&
+        flowTarget === nextTarget && recipePlan === plan) return;
     currentShot = shot;
     referenceShot = reference;
-    flowTarget = Number.isFinite(target) && target > 0 ? target : null;
-    recipePlan = plan ?? null;
+    flowTarget = nextTarget;
+    recipePlan = plan;
     scheduleRender();
   };
 

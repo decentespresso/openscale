@@ -340,7 +340,7 @@ const drsOpenRecipeDraft = (() => {
     const requested = revision;
     confirming = true;
     try {
-      const accepted = await confirmDrsAction({ ...options, destructive: true });
+      const accepted = await confirmDrsAction(options);
       return accepted && requested === revision && isOpen();
     } finally {
       confirming = false;

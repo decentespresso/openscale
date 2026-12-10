@@ -19,10 +19,15 @@ const get = id => {
   });
   return nodes.get(id);
 };
-const window = { requestAnimationFrame(callback) { frames.push(callback); }, addEventListener() {} };
+let resize;
+class ResizeObserver {
+  constructor(callback) { resize = callback; }
+  observe() {}
+}
+const window = { requestAnimationFrame(callback) { frames.push(callback); } };
 const { drsBuildRecipePlan, drsRecipeStepPace, drsRecipePresets } = runInNewContext(
   `${read('recipes.js')}\n${read('ghost.js')}\n${read('chart.js')}\n({ drsBuildRecipePlan, drsRecipeStepPace, drsRecipePresets })`, {
-    document: { getElementById: get, createElementNS: () => ({ setAttribute() {} }) }, window,
+    document: { getElementById: get, createElementNS: () => ({ setAttribute() {} }) }, window, ResizeObserver,
   });
 
 const fromDevice = ({ name, dose_dg, steps }) => ({ name, dose_dg,
@@ -59,9 +64,13 @@ for (const invalid of [null, recipe([]), recipe([step(500, 0, 0), step(0, 10, 0)
 const trace = grams => ({ timer_start_ms: 0, samples: [0, grams].map((weight_g, index) => ({
   timer_elapsed_ms: index * 1000, weight_g, flow_g_s: weight_g, segment: 0,
 })) });
-const render = (actual, ghost, target, plan) => {
-  window.renderDrsCharts(actual, ghost, target, plan);
+const flush = () => {
+  assert.equal(frames.length, 1);
   frames.shift()();
+};
+const render = (...args) => {
+  window.renderDrsCharts(...args);
+  flush();
 };
 const graph = id => get(`${id}-chart`);
 const value = (id, selector) => graph(id).querySelector(selector).getAttribute('d');
@@ -91,6 +100,30 @@ for (const field of ['weight', 'flow']) {
   assert.ok(value(field, '.chart-ghost'));
   assert.ok(value(field, '.chart-trace'));
 }
+
+const actual = trace(8);
+const ghost = trace(11);
+window.renderDrsCharts(actual, null, null, mixed);
+render(actual, ghost, 7, hoffmann);
+assert.ok(value('weight', '.chart-ghost'));
+assert.ok(value('flow', '.chart-flow-target'));
+assert.ok(labels('weight').includes('150 s'));
+window.renderDrsCharts(actual, ghost, 7, hoffmann);
+assert.equal(frames.length, 0);
+
+graph('weight').clientWidth = 480;
+resize();
+flush();
+assert.equal(graph('weight').getAttribute('viewBox'), '0 0 480 132');
+render(actual, null, 7, hoffmann);
+assert.equal(value('weight', '.chart-ghost'), '');
+render(actual, null, NaN, hoffmann);
+assert.equal(value('flow', '.chart-flow-target'), '');
+render(actual, null, null);
+assert.equal(value('weight', '.chart-plan'), '');
+assert.ok(value('weight', '.chart-trace'));
+window.renderDrsCharts(actual, undefined, -1, undefined);
+assert.equal(frames.length, 0);
 
 assert.equal([...read('index.html').matchAll(/class="chart-plan-label" hidden>Recipe plan/g)].length, 2);
 assert.match(read('style.css'), /\.chart-plan\s*\{[^}]*--target-below[^}]*stroke-dasharray:\s*6 3/);
@@ -127,10 +160,16 @@ async function checkScaleGuideChanges() {
   const guide = { name: recipe.name, phase: 'setup', count: recipe.steps.length, dose_g: recipe.dose_dg / 10 };
   const settle = () => new Promise(resolve => setImmediate(resolve));
   let deviceMode = 'recipe';
+  let deviceRecipe = recipe;
   let requests = 0;
   let holdNext;
+  let holdTransfer;
+  let rejectTransfer = false;
+  let transferId = 0;
+  let practiceSelected = false;
   let chartPlan;
   let chartShot;
+  const workflowTimers = new Map();
   const saved = new Map();
   const noop = () => {};
   runInNewContext(['recording.js', 'device-transfer.js', 'recipes.js', 'recipe-guide.js', 'app.js'].map(read).join('\n'), {
@@ -142,22 +181,44 @@ async function checkScaleGuideChanges() {
       chartPlan = plan;
     } },
     location: { protocol: 'http:', host: 'hds.local' },
-    Event, CustomEvent, WebSocket, AbortSignal, setTimeout, clearTimeout,
-    makeDrsTargets: () => ({ settings: noop, showWeight: noop, weightReady: () => true }),
-    makeDrsBrewTools: () => ({ selected: () => false, select: noop, observe: noop, targetFor: noop, clearPractice: noop }),
+    Event, CustomEvent, WebSocket, AbortSignal, performance,
+    setTimeout(callback, delay) {
+      if (delay !== 2500 || element('workflow-mode').getAttribute('aria-busy') !== 'true') return setTimeout(callback, delay);
+      const handle = Symbol();
+      workflowTimers.set(handle, callback);
+      return handle;
+    },
+    clearTimeout(handle) {
+      if (typeof handle === 'symbol') workflowTimers.delete(handle);
+      else clearTimeout(handle);
+    },
+    makeDrsTargets: () => ({ settings: noop, showWeight: noop, weightReady: () => true, practiceReady: () => true }),
+    makeDrsBrewTools: () => ({
+      selected: () => practiceSelected, select: value => { practiceSelected = value; }, practice: () => ({ status: 'Ready' }),
+      observe: noop, targetFor: noop, clearPractice: noop,
+    }),
     makeDrsHistoryPanel: () => ({
       record(shot) { if (shot?.result && shot.samples.length) saved.set(shot.id, shot); },
       isArchived: () => false, displayed: shot => shot, reference: noop, updateMode: noop,
     }),
-    async fetch() {
+    async fetch(url, options) {
+      if (options.method === 'POST') {
+        assert.deepEqual(JSON.parse(options.body), { version: 2, mode: 'free' });
+        await holdTransfer;
+        if (rejectTransfer) return { status: 409 };
+        deviceMode = 'free';
+        const id = ++transferId;
+        return { status: 202, json: async () => ({ id }) };
+      }
       requests++;
       const mode = deviceMode;
       const held = holdNext;
       holdNext = null;
       await held;
       return { ok: true, status: 200, json: async () => ({ version: 2, device_id: 'scale', boot_id: 1,
-        id: 0, ready: true, state: 'idle', mode, name: mode === 'recipe' ? recipe.name : mode === 'ghost' ? 'Other brew' : null,
-        custom_recipe: null, recipe_plan: mode === 'recipe' ? recipe : null }) };
+        id: transferId, ready: true, state: transferId ? 'applied' : 'idle', mode,
+        name: mode === 'recipe' ? deviceRecipe.name : mode === 'ghost' ? 'Other brew' : null,
+        custom_recipe: null, recipe_plan: mode === 'recipe' ? deviceRecipe : null }) };
     },
   });
   const frame = data => socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(data) }));
@@ -291,6 +352,145 @@ async function checkScaleGuideChanges() {
   assert.deepEqual([...saved.keys()], [21, 23]);
   const samples = saved.get(23).samples;
   assert.deepEqual(Array.from(samples, sample => [sample.timer_elapsed_ms, sample.weight_g]), [[0, 1], [500, 6]]);
+
+  const workflow = element('workflow-mode');
+  const workflowStatus = element('workflow-status');
+  const practice = element('view-practice');
+  const free = element('drs-use-free');
+  const openRecipe = async () => {
+    await settle();
+    deviceMode = 'recipe';
+    deviceRecipe = recipe;
+    snapshot({ details: setup });
+    await settle();
+  };
+  const expectPending = button => {
+    assert.equal(workflow.getAttribute('aria-busy'), 'true');
+    assert.equal(workflow.getAttribute('data-mode'), 'recipe');
+    assert.equal(button.getAttribute('aria-disabled'), 'true');
+    assert.equal(button.disabled, false);
+    assert.equal(action.disabled, true);
+    assert.equal(action.parentElement, element('recipe-guide'));
+    assert.equal(element('recipe-guide').hidden, false);
+    assert.equal(chartPlan.durationMs, 120000);
+    assert.equal(practiceSelected, false);
+  };
+  await openRecipe();
+  practice.dispatchEvent(new Event('click'));
+  await settle();
+  expectPending(practice);
+  assert.equal(socket.sent.at(-1), 'status');
+  assert.equal(workflowStatus.textContent, 'Switching to Practice...');
+  const firstTransfer = transferId;
+  practice.dispatchEvent(new Event('click'));
+  await settle();
+  assert.equal(transferId, firstTransfer);
+  snapshot({ details: null });
+  assert.equal(workflow.getAttribute('data-mode'), 'practice');
+  assert.equal(workflow.getAttribute('aria-busy'), null);
+  assert.equal(practice.getAttribute('aria-disabled'), null);
+  assert.equal(workflowTimers.size, 0);
+  assert.equal(element('shot-status').textContent, 'Ready');
+
+  await openRecipe();
+  holdTransfer = new Promise(resolve => { release = resolve; });
+  free.dispatchEvent(new Event('click'));
+  await settle();
+  snapshot({ details: null });
+  await settle();
+  expectPending(free);
+  const sentBeforeAck = socket.sent.length;
+  release();
+  await settle();
+  holdTransfer = null;
+  assert.equal(socket.sent.length, sentBeforeAck);
+  assert.equal(workflow.getAttribute('data-mode'), 'free');
+  assert.equal(action.parentElement, element('brew-actions'));
+  assert.equal(chartPlan, null);
+
+  await openRecipe();
+  holdTransfer = new Promise(resolve => { release = resolve; });
+  free.dispatchEvent(new Event('click'));
+  await settle();
+  deviceMode = 'free';
+  snapshot({ details: null });
+  await settle();
+  expectPending(free);
+  rejectTransfer = true;
+  release();
+  await settle();
+  holdTransfer = null;
+  rejectTransfer = false;
+  assert.equal(workflow.getAttribute('aria-busy'), null);
+  assert.equal(workflow.getAttribute('data-mode'), 'free');
+  assert.match(workflowStatus.textContent, /scale is busy/i);
+
+  await openRecipe();
+  rejectTransfer = true;
+  practice.dispatchEvent(new Event('click'));
+  await settle();
+  assert.equal(workflow.getAttribute('aria-busy'), null);
+  assert.equal(workflow.getAttribute('data-mode'), 'recipe');
+  assert.match(workflowStatus.textContent, /scale is busy/i);
+  rejectTransfer = false;
+  practice.dispatchEvent(new Event('click'));
+  await settle();
+  expectPending(practice);
+  assert.equal(workflowTimers.size, 1);
+  workflowTimers.values().next().value();
+  assert.match(workflowStatus.textContent, /did not confirm/);
+  assert.equal(workflow.getAttribute('aria-busy'), null);
+  assert.equal(action.disabled, true);
+  snapshot({ phase: 'awaiting_water', details: { ...setup, phase: 'awaiting_water', step: 1, target_g: 50 } });
+  assert.equal(action.textContent, 'Stop');
+  assert.equal(action.disabled, false);
+  action.dispatchEvent(new Event('click'));
+  assert.equal(socket.sent.at(-1), 'drs timer stop');
+  snapshot({ details: setup });
+  assert.equal(action.disabled, true);
+  snapshot({ details: null });
+  assert.equal(workflow.getAttribute('data-mode'), 'free');
+  assert.equal(practiceSelected, false);
+  assert.equal(action.disabled, false);
+
+  await openRecipe();
+  practice.dispatchEvent(new Event('click'));
+  await settle();
+  workflowTimers.values().next().value();
+  assert.equal(action.disabled, true);
+  snapshot({ details: { ...setup, name: 'Another recipe' } });
+  assert.equal(action.disabled, false);
+  await settle();
+
+  await openRecipe();
+  practice.dispatchEvent(new Event('click'));
+  await settle();
+  expectPending(practice);
+  assert.equal(workflowTimers.size, 1);
+  deviceMode = 'recipe';
+  deviceRecipe = { ...recipe, name: 'Concurrent recipe' };
+  snapshot({ details: { ...setup, name: deviceRecipe.name } });
+  await settle();
+  assert.equal(workflow.getAttribute('aria-busy'), null);
+  assert.equal(workflowTimers.size, 0);
+  assert.equal(element('recipe-guide-name').textContent, deviceRecipe.name);
+  assert.equal(action.disabled, false);
+  assert.equal(practiceSelected, false);
+
+  await openRecipe();
+  holdTransfer = new Promise(resolve => { release = resolve; });
+  practice.dispatchEvent(new Event('click'));
+  await settle();
+  snapshot({ phase: 'awaiting_water', details: { ...setup, phase: 'awaiting_water', step: 1, target_g: 50 } });
+  assert.equal(workflow.getAttribute('aria-busy'), null);
+  assert.equal(action.textContent, 'Stop');
+  assert.equal(action.disabled, false);
+  action.dispatchEvent(new Event('click'));
+  assert.equal(socket.sent.at(-1), 'drs timer stop');
+  release();
+  await settle();
+  snapshot({ details: null });
+  assert.equal(practiceSelected, false);
 }
 
 checkScaleGuideChanges().then(() => console.log('DRS dashboard follows guidance, failure, and pace status'), error => {
