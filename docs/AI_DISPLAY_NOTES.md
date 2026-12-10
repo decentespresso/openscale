@@ -235,11 +235,12 @@ Adding a category requires all of these:
 
 Do not add a third ordinary menu level. Dedicated calibration, discovery, OTA, and numeric editors may temporarily own their own interaction flow.
 
-`showMenu()` currently uses four rows per page, a `>` marker, and a top-right page count. Long labels do not wrap. After changing font, row spacing, or labels, check every menu and the page indicator.
+`showMenu()` uses four rows per page. The selected row's `>` sits one pixel above the label baseline. On multi-page menus, the counter sits just left of the right button strip, on the first row with room for it. This can be an empty row; if no row has room, the counter is omitted. Labels do not wrap or move to fit the counter.
 
 Inside that frame, `drawMenuButtonIndicators()` runs after list or action-feedback
-content. While held, Circle XORs a 12-pixel full-height strip at the left edge;
-Square XORs the strip starting at `LCDWidth - 13`. Text beneath those strips
+content. Each full-height strip is as wide as `>` measured in `FONT_S`
+(8 pixels with the current font). Holding Circle XORs the strip at the left edge;
+holding Square XORs the strip one pixel in from the right edge. Text beneath those strips
 inverts. The helper restores draw color 1 and must not start a page loop.
 Nonblocking information pages return before this overlay, and weighing-mode
 button icons remain unchanged. Check text overlap and both display rotations.
