@@ -288,7 +288,9 @@ async function checkDefaultDose() {
     }),
   };
   const dosePanel = 'drs-default-dose-controls';
-  assert.equal(mountWeightControls(device).elements[dosePanel].hidden, true);
+  const legacy = mountWeightControls(device).elements;
+  assert.equal(legacy[dosePanel].hidden, true);
+  assert.equal(legacy.dose.hidden, false);
   const { document, elements, controls, show } = mountWeightControls({ modern: true, ...device });
   const picker = elements['drs-default-dose-select'];
   const custom = elements['drs-default-dose-custom'];
@@ -296,14 +298,18 @@ async function checkDefaultDose() {
   const notice = elements['drs-default-dose-status'];
   const preview = elements['pour-target-preview'];
   assert.equal(elements[dosePanel].hidden, false);
+  assert.equal(elements.dose.hidden, true);
   assert.equal(picker.value, '182');
   assert.equal(picker.options.find(option => option.value === '182').textContent, '18.2 g');
   assert.equal(save.disabled, true);
+  assert.equal(save.hidden, true);
   assert.equal(custom['aria-invalid'], undefined);
 
   available = false;
   show(0);
   assert.equal(elements[dosePanel].hidden, true);
+  assert.equal(elements.dose.hidden, false);
+  assert.equal(notice.hidden, true);
   assert.match(preview.textContent, /^Example:/);
   available = true;
   show(1);
@@ -319,9 +325,16 @@ async function checkDefaultDose() {
   custom.input();
   assert.equal(save.disabled, true);
   assert.equal(custom['aria-invalid'], 'true');
+  custom.keydown({ key: 'Escape', preventDefault() {} });
+  assert.equal(picker.value, '170');
+  assert.equal(elements['drs-default-dose-entry'].hidden, true);
+  assert.equal(document.activeElement, picker);
+  assert.equal(writes.length, 0);
+  choose(picker, 'other');
   custom.value = '19.5';
   custom.input();
   assert.equal(save.disabled, false);
+  assert.equal(save.hidden, false);
   assert.match(preview.textContent, /^Default: 34 g target/);
   controls.showWeight(1, true, true);
   assert.equal(elements['weight-target-controls'].hidden, false);
@@ -356,6 +369,8 @@ async function checkDefaultDose() {
   assert.equal(document.activeElement, picker);
   assert.equal(controls.doseSaving(), false);
   assert.equal(picker.value, '195');
+  assert.equal(save.hidden, true);
+  assert.equal(elements.dose.hidden, true);
   assert.match(notice.textContent, /saved on the scale/);
   assert.match(preview.textContent, /^Default: 39 g target.*at 19\.5 g dose/);
   liveDose = 15;
@@ -374,6 +389,7 @@ async function checkDefaultDose() {
   assert.match(preview.textContent, /^Default: 39 g target/);
   show(null);
   assert.equal(elements[dosePanel].hidden, true);
+  assert.equal(elements.dose.hidden, false);
   show(0);
   assert.equal(picker.value, '182');
   assert.equal(notice.textContent, '');

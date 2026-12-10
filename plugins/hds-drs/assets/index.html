@@ -168,18 +168,6 @@
         <button type="button" id="follow-espresso-target" hidden>Use scale target</button>
         <p class="target-error" id="drs-targets-status" role="status"></p>
       </fieldset>
-      <fieldset id="drs-default-dose-controls" class="target-tools" hidden>
-        <legend class="visually-hidden">Scale default dose</legend>
-        <div class="target-controls-row dose-controls-row">
-          <div class="target-cell target-choice">
-            <label class="target-caption" for="drs-default-dose-select">Default dose</label>
-            <select id="drs-default-dose-select" aria-label="Default dose (g)"></select>
-            <label id="drs-default-dose-entry" class="target-entry" hidden><input id="drs-default-dose-custom" type="number" min="1" max="100" step="0.5" inputmode="decimal" aria-label="Custom default dose (g)" aria-describedby="drs-default-dose-status"><span class="target-unit" aria-hidden="true">g</span></label>
-          </div>
-          <button type="button" id="drs-default-dose-save" disabled>Save dose</button>
-        </div>
-        <p id="drs-default-dose-status" role="status"></p>
-      </fieldset>
       <section id="brew-actions" class="actions">
         <button data-command="drs toggle" class="primary" id="extraction" disabled>DRS unavailable</button>
         <button data-command="drs tare" id="drs-tare" disabled>Tare</button>
@@ -196,10 +184,20 @@
           <span class="metric-label">Live ratio</span>
           <span id="ratio" class="metric-value">1:0.0</span>
         </div>
-        <div class="metric">
+        <div class="metric dose-metric" id="drs-dose-metric">
           <span class="metric-label">Dose</span>
           <span id="dose" class="metric-value">0.0 g</span>
+          <div id="drs-default-dose-controls" hidden>
+            <div class="dose-picker target-choice">
+              <select id="drs-default-dose-select" aria-label="Default dose (g)" aria-describedby="drs-default-dose-status"></select>
+              <label id="drs-default-dose-entry" class="target-entry" hidden><input id="drs-default-dose-custom" type="number" min="1" max="100" step="0.5" inputmode="decimal" aria-label="Custom default dose (g)" aria-describedby="drs-default-dose-status"><span class="target-unit" aria-hidden="true">g</span></label>
+            </div>
+            <button type="button" id="drs-default-dose-save" aria-label="Save default dose" title="Save default dose" hidden disabled>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>
+            </button>
+          </div>
         </div>
+        <p id="drs-default-dose-status" role="status" hidden></p>
       </section>
 
     </div>

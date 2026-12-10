@@ -124,8 +124,8 @@ for custom values. It follows the scale target until you switch **Use target**
 on. The browser override starts at 1:2 with a tolerance of 2 g. **Use scale
 target** removes the override without changing the OLED settings.
 
-On `main` and `v3.1.18`, choose a **Default dose** in idle **Espresso** or
-**Pour over > Free**, then select **Save dose**. Each mode saves its own
+On `main` and `v3.1.18`, open the selector in **Dose** in idle **Espresso** or
+**Pour over > Free**, then select the checkmark to save. Each mode saves its own
 value on the scale, from 1 to 100 g in 0.5 g steps. The dashboard waits for
 the scale to confirm the save. The OLED dose setting edits the same value.
 This does not replace a recipe dose or change the dose in an active or

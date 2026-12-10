@@ -73,6 +73,7 @@ function drsWeightTarget(settings, dose) {
 }
 
 function makeDrsDoseControl(onChange) {
+  const readout = document.getElementById('dose');
   const controls = document.getElementById('drs-default-dose-controls');
   const picker = document.getElementById('drs-default-dose-select');
   const customEntry = document.getElementById('drs-default-dose-entry');
@@ -92,6 +93,7 @@ function makeDrsDoseControl(onChange) {
   function update() {
     const dose = editedDose();
     const valid = dose === current.decigrams || (drsDoseInRange(dose) && dose % 5 === 0);
+    save.hidden = !saving && dose === current.decigrams;
     save.disabled = saving || controls.inert || !valid || dose === current.decigrams || !drsDeviceCanApply();
     picker.disabled = custom.disabled = saving || controls.inert;
     if (valid) custom.removeAttribute('aria-invalid');
@@ -104,7 +106,8 @@ function makeDrsDoseControl(onChange) {
   function show(mode, locked) {
     const next = mode === null ? null : drsDefaultDoseState(mode);
     controls.inert = locked;
-    controls.hidden = !next;
+    status.hidden = controls.hidden = !next;
+    readout.hidden = Boolean(next);
     if (!next) return;
     if (!sameSource(current, next)) { notice = ''; failed = false; }
     if (!sameSource(current, next) || current.decigrams !== next.decigrams) {
@@ -131,7 +134,7 @@ function makeDrsDoseControl(onChange) {
   }
 
   picker.addEventListener('change', () => {
-    if (controls.hidden || saving) return;
+    if (controls.hidden || controls.inert || saving) return;
     const input = picker.value === 'other';
     customEntry.hidden = !input;
     picker.classList.toggle('custom-value', input);
@@ -141,11 +144,21 @@ function makeDrsDoseControl(onChange) {
     } else custom.value = grams(Number(picker.value));
     edited();
   });
-  custom.addEventListener('input', () => { if (!controls.hidden && !saving) edited(); });
+  custom.addEventListener('input', () => { if (!controls.hidden && !controls.inert && !saving) edited(); });
   custom.addEventListener('keydown', event => {
-    if (event.key !== 'Enter' || controls.hidden) return;
-    event.preventDefault();
-    save.click();
+    if (controls.hidden || controls.inert || saving) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      save.click();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      picker.value = String(current.decigrams);
+      custom.value = grams(current.decigrams);
+      customEntry.hidden = true;
+      picker.classList.toggle('custom-value', false);
+      edited();
+      picker.focus();
+    }
   });
   save.addEventListener('click', async () => {
     if (save.disabled || controls.hidden || saving) return;
