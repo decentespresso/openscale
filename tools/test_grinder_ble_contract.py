@@ -59,7 +59,7 @@ def test_start_settings_runtime_contract():
 #include "grinder_protocol.h"
 enum State { GRINDER_STATE_CONNECTED, GRINDER_STATE_ARMED, GRINDER_STATE_ERROR };
 enum Command { GRINDER_COMMAND_NONE, GRINDER_COMMAND_ON };
-struct { float zeroMaxGrams, targetGrams = 15.0f, safetyMarginGrams = 2.0f; } grinderSettings;
+struct { float zeroMaxGrams, targetGrams = 15.0f, safetyMarginGrams = 2.0f, maxRateGps = 9.0f; } grinderSettings;
 bool connected = true, offSucceeds = true;
 int order = 0, offAt = 0, closeAt = 0, onCount = 0;
 bool grinderBleConnected() { return connected; }
@@ -69,7 +69,26 @@ struct {
   uint32_t lastCommandAt = 100;
   GrinderRecoveryState recovery = grinderRecoveryStart();
   bool resumeAfterRecovery = true;
+  bool settingsDirty = false;
 } grinderRuntime;
+bool canOpen = false;
+size_t written = 0;
+float storedRate = grinderSettings.maxRateGps;
+const char *notice = nullptr;
+struct Preferences {
+  bool begin(const char *ns, bool readOnly) { assert(!strcmp(ns, "grinder") && !readOnly); return canOpen; }
+  size_t putFloat(const char *key, float value) {
+    assert(canOpen && !strcmp(key, "max_rate"));
+    if (written == sizeof(value)) storedRate = value;
+    return written;
+  }
+  void end() {}
+};
+void grinderSaveSettings() { assert(false); }
+#include "grinder_settings_persistence.h"
+bool grinderEditNumber(const char*, float *value, float, float, const char*) { *value = 8.29f; return true; }
+void grinderSetActionMessage(const char *message) { notice = message; }
+void grinderMaxRateMenu() { @MAX_RATE_MENU@ }
 struct Logger {
   void println(const char*) {}
   void printf(const char*, const char*) {}
@@ -87,6 +106,17 @@ bool grinderSendSimpleCommand(const char*, Command command) {
 void grinderEnterError(const char *status) { @ERROR@ }
 void grinderStartFromZero() { @START@ }
 int main() {
+  for (bool open : {false, true}) {
+    canOpen = open;
+    for (size_t count : {size_t(0), size_t(1), sizeof(float)}) {
+      written = count;
+      grinderMaxRateMenu();
+      const bool saved = open && count == sizeof(float);
+      assert(notice && !strcmp(notice, saved ? "Max Rate Saved" : "Save Failed"));
+      assert(grinderSettings.maxRateGps == (saved ? 8.3f : 9.0f));
+      assert(storedRate == grinderSettings.maxRateGps);
+    }
+  }
   for (float zero : {20.0f, 13.0f, 1.0f}) {
     for (bool offSuccess : {false, true}) {
       grinderSettings.zeroMaxGrams = zero;
@@ -109,6 +139,7 @@ int main() {
 }
 '''.replace("@ERROR@", block_after(source(RUNTIME_HEADER), "void grinderEnterError("))
     harness = harness.replace("@START@", block_after(source(REARM_HEADER), "void grinderStartFromZero("))
+    harness = harness.replace("@MAX_RATE_MENU@", block_after(source(MENU_HEADER), "void grinderMaxRateMenu() {"))
     with tempfile.TemporaryDirectory() as directory:
         cpp, executable = Path(directory) / "armed.cpp", Path(directory) / "armed.exe"
         cpp.write_text(harness, encoding="utf-8")
@@ -168,23 +199,23 @@ def test_low_latency_cutoff_source_contracts():
     assert 'grinderSendCommand("!", 1, GRINDER_COMMAND_OFF)' in low_latency
     assert 'return grinderSendSimpleCommand("OFF", GRINDER_COMMAND_OFF);' in low_latency
     assert low_latency.index("grinderSendOff()", cutoff_start) < low_latency.index("[grinder] cutoff", cutoff_start)
-    assert low_latency.index("grinderPlugConnectionStale(millis())", fresh_start) < low_latency.index("grinderTickGrindingCutoff(weight);", fresh_start)
+    assert low_latency.index("grinderPlugConnectionStale(millis())", fresh_start) < low_latency.index("grinderTickGrindingCutoff(weight, sampleAt);", fresh_start)
     assert_contains(PROTOCOL_HEADER, "GRINDER_CUTOFF_ZERO_EXIT_PROTECTION_MS 1500")
     assert "GRINDER_CONFIRM_MIN_DURATION_MS 750" in low_latency
     assert "GRINDER_CONFIRM_MIN_RISE_GRAMS 1.0f" in low_latency
     assert "GRINDER_CONFIRM_MIN_POSITIVE_SAMPLES 3" in low_latency
     assert "grinderRuntime.tarePending" in low_latency
-    assert "grinderRuntime.setupMassBlocked" in low_latency
+    assert "grinderRuntime.cutoffGuard.setupMassBlocked" in low_latency
     cutoff = low_latency[cutoff_start:fresh_start]
-    blocked_start = cutoff.index("if (grinderRuntime.setupMassBlocked)")
-    blocked_end = cutoff.index("const uint32_t now")
+    blocked_start = cutoff.index("if (grinderRuntime.cutoffGuard.setupMassBlocked)")
+    blocked_end = cutoff.index("grinderUpdateRate(weight, sampleAt)")
     blocked = cutoff[blocked_start:blocked_end]
     assert 'grinderSetStatus("tare cup")' not in cutoff
     assert "grinderZeroStable(weight)" in blocked
     assert "grinderResetCutoffGuard()" in blocked
     assert 'grinderSetStatus("ready")' in blocked
     assert "grinderSendOff()" not in blocked
-    assert "averageRate > grinderSettings.maxRateGps" in low_latency[:cutoff_start]
+    assert "grinderRiseExceedsRate(rise, grinderSettings.maxRateGps, duration)" in low_latency[:cutoff_start]
     assert "grinderRuntime.grindConfirmed = true" in low_latency
     assert "grinderWeightInPositiveDoseRange(weight)" in low_latency
     assert "grinderCutoffShouldStop" in low_latency
@@ -244,7 +275,7 @@ def test_pending_command_timeouts_source_contracts():
 def test_weight_and_loop_source_order():
     hds = source(HDS_SOURCE)
     assert hds.index("f_grinder_fast_weight = tracking_compensated;") < hds.index("float stable_output = applyStableOutput(tracking_compensated, temperature_compensated);")
-    assert "grinderRuntimeFreshWeightTick(f_grinder_fast_weight, grinderFastWeightSequence);" in hds
+    assert "grinderRuntimeFreshWeightTick(f_grinder_fast_weight, grinderFastWeightSequence, t_lastScaleData);" in hds
     assert "grinderRuntimeTick(f_displayedValue);" in hds
     rearm_tick = "grinderRuntimeTick(f_displayedValue, grinderFastWeightSequence != priorWeightSequence);"
     assert hds.index("pureScale();") < hds.index("updateOled();") < hds.index(rearm_tick)
@@ -299,9 +330,9 @@ def test_firmware_contracts():
     assert source(RUNTIME_HEADER).count("grinderRuntime.userTareComplete = false;") == 1
     assert_contains(RUNTIME_HEADER, "grinderRuntime.tareRearmRequested = response.relayOn")
     assert_not_contains(RUNTIME_HEADER, "grind timeout")
-    assert_contains(RUNTIME_HEADER, "bool setupMassBlocked = false")
+    assert_contains(RUNTIME_HEADER, "GrinderCutoffGuard cutoffGuard")
     assert_contains(RUNTIME_HEADER, 'preferences.getFloat("max_rate", GRINDER_DEFAULT_MAX_RATE_GPS)')
-    assert_contains(RUNTIME_HEADER, 'preferences.putFloat("max_rate", grinderSettings.maxRateGps)')
+    assert_not_contains(RUNTIME_HEADER, 'preferences.putFloat("max_rate"')
     assert_contains(PROTOCOL_HEADER, "GRINDER_MIN_CUTOFF_GRAMS 5.0f")
     assert_contains(RUNTIME_HEADER, 'preferences.getFloat("safety", 2.0f)')
     assert_contains(RUNTIME_HEADER, "previousWifiOnBoot")

@@ -35,9 +35,7 @@ static inline bool grinderRuntimeLocksScaleSampling() {
 }
 
 static inline void grinderResetCutoffGuard() {
-  grinderRuntime.cutoffGuardActive = false;
-  grinderRuntime.cutoffGuardZeroExitAt = 0;
-  grinderRuntime.setupMassBlocked = false;
+  grinderRuntime.cutoffGuard = {};
 }
 
 static inline void grinderResetGrindConfirmation() {
@@ -101,7 +99,7 @@ static inline void grinderRuntimeNotifyTareComplete() {
 static inline void grinderStartGrindCandidate(float weight, uint32_t now) {
   grinderRuntime.grindCandidateActive = true;
   grinderRuntime.grindCandidateStartAt = now;
-  grinderRuntime.grindCandidateStartWeight = grinderSettings.zeroMaxGrams;
+  grinderRuntime.grindCandidateStartWeight = weight;
   grinderRuntime.grindCandidateLastWeight = weight;
   grinderRuntime.grindCandidatePositiveSamples = 0;
 }
@@ -129,8 +127,7 @@ static inline bool grinderTrackGrindConfirmation(float weight, uint32_t now) {
       grinderRuntime.grindCandidatePositiveSamples < GRINDER_CONFIRM_MIN_POSITIVE_SAMPLES) {
     return false;
   }
-  const float averageRate = rise / ((float)duration / 1000.0f);
-  if (averageRate > grinderSettings.maxRateGps) {
+  if (grinderRiseExceedsRate(rise, grinderSettings.maxRateGps, duration)) {
     return false;
   }
   grinderRuntime.grindConfirmed = true;
@@ -138,11 +135,11 @@ static inline bool grinderTrackGrindConfirmation(float weight, uint32_t now) {
   return true;
 }
 
-static inline void grinderTickGrindingCutoff(float weight) {
+static inline void grinderTickGrindingCutoff(float weight, uint32_t sampleAt) {
   if (grinderRuntime.state != GRINDER_STATE_GRINDING) {
     return;
   }
-  if (grinderRuntime.setupMassBlocked) {
+  if (grinderRuntime.cutoffGuard.setupMassBlocked) {
     if (grinderZeroStable(weight)) {
       grinderResetCutoffGuard();
       grinderResetGrindConfirmation();
@@ -152,31 +149,29 @@ static inline void grinderTickGrindingCutoff(float weight) {
     }
     return;
   }
-  const uint32_t now = millis();
-  grinderUpdateRate(weight);
+  grinderUpdateRate(weight, sampleAt);
   const float rate = grinderRuntime.rateSamples > 0 ? grinderRuntime.grindRateGps : 0.0f;
   const float cutoff = grinderCutoffGrams(grinderSettings.targetGrams, grinderSettings.safetyMarginGrams);
   if (!grinderWeightInPositiveDoseRange(weight)) {
     grinderResetGrindConfirmation();
   } else {
-    grinderTrackGrindConfirmation(weight, now);
+    grinderTrackGrindConfirmation(weight, sampleAt);
   }
-  if (!grinderCutoffShouldStop(weight,
+  if (!grinderCutoffShouldStop(grinderRuntime.cutoffGuard,
+                               weight,
+                               grinderSettings.zeroMinGrams,
                                grinderSettings.zeroMaxGrams,
-                               grinderSettings.targetGrams,
-                               grinderSettings.safetyMarginGrams,
+                               cutoff,
                                grinderSettings.maxRateGps,
                                grinderRuntime.tarePending,
-                               now,
-                               &grinderRuntime.cutoffGuardActive,
-                               &grinderRuntime.cutoffGuardZeroExitAt,
-                               &grinderRuntime.setupMassBlocked)) {
-    if (grinderRuntime.setupMassBlocked) {
+                               sampleAt,
+                               DEFAULT_SIGNAL_TIMEOUT_MS)) {
+    if (grinderRuntime.cutoffGuard.setupMassBlocked) {
       grinderSetStatus("zero wait");
     }
     return;
   }
-  const uint32_t guardAge = now - grinderRuntime.cutoffGuardZeroExitAt;
+  const uint32_t guardAge = sampleAt - grinderRuntime.cutoffGuard.zeroExitAt;
   grinderRuntime.stopWeight = weight;
   if (!grinderSendOff()) {
     grinderEnterError("off send failed");
@@ -193,7 +188,7 @@ static inline void grinderTickGrindingCutoff(float weight) {
                 (unsigned long)guardAge);
 }
 
-static inline void grinderRuntimeFreshWeightTick(float weight, uint32_t sampleSequence) {
+static inline void grinderRuntimeFreshWeightTick(float weight, uint32_t sampleSequence, uint32_t sampleAt) {
   if (sampleSequence == 0 || grinderRuntime.lastFastWeightSequence == sampleSequence) {
     return;
   }
@@ -205,7 +200,7 @@ static inline void grinderRuntimeFreshWeightTick(float weight, uint32_t sampleSe
     grinderCheckConnectionLoss();
     return;
   }
-  grinderTickGrindingCutoff(weight);
+  grinderTickGrindingCutoff(weight, sampleAt);
 }
 
 #endif

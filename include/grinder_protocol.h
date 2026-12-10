@@ -297,46 +297,59 @@ static inline float grinderNormalizeMaxRateGps(float maxRateGps) {
   return maxRateGps;
 }
 
-static inline bool grinderCutoffShouldStop(float weight,
+struct GrinderCutoffGuard {
+  bool active = false;
+  bool setupMassBlocked = false;
+  uint32_t zeroExitAt = 0;
+  uint32_t rateStartAt = 0;
+  float rateStartWeight = NAN;
+};
+
+static inline bool grinderRiseExceedsRate(float riseGrams, float maxRateGps, uint32_t elapsedMs) {
+  const float maxRise = maxRateGps * ((float)elapsedMs / 1000.0f);
+  const float roundoffGrams = 0.0001f;
+  return riseGrams > maxRise + roundoffGrams;
+}
+
+static inline bool grinderCutoffShouldStop(GrinderCutoffGuard &guard,
+                                           float weight,
+                                           float zeroMinGrams,
                                            float zeroMaxGrams,
-                                           float targetGrams,
-                                           float safetyMarginGrams,
+                                           float cutoffGrams,
                                            float maxRateGps,
                                            bool tarePending,
                                            uint32_t now,
-                                           bool *guardActive,
-                                           uint32_t *zeroExitAt,
-                                           bool *setupMassBlocked) {
-  if (guardActive == nullptr || zeroExitAt == nullptr || setupMassBlocked == nullptr) {
+                                           uint32_t sampleTimeoutMs) {
+  if (!isfinite(weight)) {
     return false;
   }
   if (weight <= zeroMaxGrams) {
-    *guardActive = false;
-    *zeroExitAt = 0;
-    *setupMassBlocked = false;
-    return false;
-  }
-  if (!*guardActive) {
-    *guardActive = true;
-    *zeroExitAt = now;
-    if (weight >= grinderCutoffGrams(targetGrams, safetyMarginGrams)) {
-      *setupMassBlocked = true;
+    guard = {};
+    if (weight >= zeroMinGrams) {
+      guard.rateStartAt = now;
+      guard.rateStartWeight = weight;
     }
     return false;
   }
-  if (*setupMassBlocked || tarePending || weight < grinderCutoffGrams(targetGrams, safetyMarginGrams)) {
+  if (!guard.active) {
+    guard.active = true;
+    guard.zeroExitAt = now;
+    guard.setupMassBlocked = weight >= cutoffGrams;
+    if (!isfinite(guard.rateStartWeight) || now - guard.rateStartAt > sampleTimeoutMs) {
+      guard.rateStartWeight = grinderRiseExceedsRate(weight - zeroMaxGrams, maxRateGps, sampleTimeoutMs)
+                                  ? zeroMaxGrams : weight;
+      guard.rateStartAt = now;
+    }
     return false;
   }
-  const uint32_t elapsed = now - *zeroExitAt;
-  if (elapsed < GRINDER_CUTOFF_ZERO_EXIT_PROTECTION_MS) {
+  if (guard.setupMassBlocked || tarePending || weight < cutoffGrams) {
     return false;
   }
-  const float averageRate = (weight - zeroMaxGrams) / ((float)elapsed / 1000.0f);
-  if (averageRate > maxRateGps) {
-    *setupMassBlocked = true;
+  if (grinderRiseExceedsRate(weight - guard.rateStartWeight, maxRateGps, now - guard.rateStartAt)) {
+    guard.setupMassBlocked = true;
     return false;
   }
-  return true;
+  return now - guard.zeroExitAt >= GRINDER_CUTOFF_ZERO_EXIT_PROTECTION_MS;
 }
 
 static inline bool grinderCanArmAfterTare(bool userTareComplete, bool zeroStable) {

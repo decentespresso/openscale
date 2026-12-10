@@ -892,9 +892,8 @@ void grinderSafetyMenu() {
 void grinderMaxRateMenu() {
   float value = grinderSettings.maxRateGps;
   if (grinderEditNumber("Max Rate", &value, GRINDER_MIN_RATE_GPS, GRINDER_MAX_RATE_GPS, " g/s")) {
-    grinderSettings.maxRateGps = roundf(value * 10.0f) / 10.0f;
-    grinderSaveSettings();
-    grinderSetActionMessage("Max Rate Saved");
+    const bool saved = grinderSaveMaxRateGps(roundf(value * 10.0f) / 10.0f);
+    grinderSetActionMessage(saved ? "Max Rate Saved" : "Save Failed");
   }
 }
 
