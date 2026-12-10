@@ -323,6 +323,18 @@ async function checkDefaultDose() {
   custom.input();
   assert.equal(save.disabled, false);
   assert.match(preview.textContent, /^Default: 34 g target/);
+  controls.showWeight(1, true, true);
+  assert.equal(elements['weight-target-controls'].hidden, false);
+  assert.equal(elements['weight-target-controls'].inert, true);
+  assert.equal(elements[dosePanel].hidden, false);
+  assert.equal(elements[dosePanel].inert, true);
+  assert.equal(save.disabled, true);
+  await save.click();
+  assert.equal(writes.length, 0);
+  show(1);
+  assert.equal(elements['weight-target-controls'].inert, false);
+  assert.equal(save.disabled, false);
+  assert.equal(custom.value, '19.5');
   writable = false;
   show(1);
   assert.equal(save.disabled, true);

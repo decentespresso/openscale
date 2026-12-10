@@ -103,6 +103,7 @@ const traceFile = runInNewContext([...sources, '({ readDrsTraceFile, drsExportCs
   window: { renderDrsCharts(shot) { chart = shot; }, localStorage: {
     getItem: key => targetSettings.get(key) ?? null,
     setItem: (key, value) => targetSettings.set(key, value),
+    removeItem: key => targetSettings.delete(key),
   } },
   drsProbeOnConnect() { probeCalls++; },
   drsProbeOnClose() {},
@@ -110,7 +111,9 @@ const traceFile = runInNewContext([...sources, '({ readDrsTraceFile, drsExportCs
   drsConfirmedRecipe: () => null,
   drsSelectedRecipeSteps: () => deviceSteps,
   drsSelectedRecipePlan: () => null,
-  drsRefreshDevice: async () => null,
+  makeDrsMethodSwitch: send => ({ pending: () => false, permits: () => true, observe() {}, submit: (_mode, command) => send(command) }),
+  makeDrsRecipePlanSync: () => ({ pending: () => false, refresh() {}, reset() {} }),
+  drsCachedFreeConfirmed: () => true, drsPracticeGuidanceFree: () => true, drsGuideStatusStale: () => false, drsHasGuideRevision: () => false, drsObserveGuideRevision: () => false, drsCurrentBoot: () => null,
   drsScaleGuideMode: () => selectedRecipe ? 'recipe' : 'free',
   drsDeviceCanApply: () => true, drsDefaultDoseState: () => null, drsObserveDefaultDose() {},
   drsDeviceSupportsIdleRecipeSwitch: () => supportsIdleRecipeSwitch,
@@ -177,7 +180,7 @@ const metadata = {
   timer_start_ms: 0, first_drop_ms: null, precision: 2, result: null,
 };
 const finished = { weight_g: 37.1, timer_seconds: 29, ratio: 2.06, average_flow_g_s: 1.28, peak_flow_g_s: 2.1 };
-const status = shot => frame({ type: 'status', drs_enabled: true, drs_mode: shot.mode ?? 1, drs_shot: shot, interval_ms: 500 });
+const status = (shot, ms) => frame({ type: 'status', drs_enabled: true, drs_mode: shot.mode ?? 1, drs_shot: shot, interval_ms: 500, ms });
 const sample = (id, phase, timestamp, weight = 23, flow = 2, now = timestamp, mode = 1, running = phase === 1 || phase === 2) =>
   frame({ grams: 99, ms: now,
     drs: { enabled: 1, extract: 1, mode, weight, flow, shot_id: id, phase, sample_ms: timestamp, trun: Number(running) },
@@ -722,7 +725,7 @@ async function checkBrewTools() {
   const start = (id, origin_ms, dose_g = 16) => {
     const meta = { ...metadata, id, origin_ms, dose_g, mode: 0, phase: 2, precision: 1 };
     sample(id, 2, origin_ms, 0, 0, origin_ms, 0);
-    status(meta);
+    status(meta, origin_ms);
     return meta;
   };
   const finish = (meta, weight_g) => {
@@ -844,6 +847,7 @@ async function checkBrewTools() {
 
   idlePour();
   elements['view-practice'].click();
+  timerAction.click();
   start(97, 30000);
   await settle();
   socket.handlers.close();
@@ -1078,7 +1082,7 @@ async function checkUnifiedStart() {
   const brew = (id, ms) => {
     const meta = { ...metadata, id, mode: 0, dose_g: 16, phase: 2, origin_ms: ms, timer_start_ms: 0, precision: 1 };
     sample(id, 2, ms, 5, 5, ms, 0);
-    lifecycle('idle', 0, { drs_shot: meta, timer_running: true });
+    lifecycle('idle', 0, { drs_shot: meta, timer_running: true, ms });
     return meta;
   };
   const stop = meta => {
@@ -1102,6 +1106,7 @@ async function checkUnifiedStart() {
 
   await elements['view-practice'].click();
   setFlowTarget('5');
+  timerAction.click();
   lifecycle('taring');
   setFlowTarget('9');
   lifecycle('awaiting_water');

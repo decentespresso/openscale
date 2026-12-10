@@ -43,10 +43,10 @@ index 91a43cd..a5b2bc5 100644
      t_tareByButton = millis();
 diff --git a/include/hds_drs.h b/include/hds_drs.h
 new file mode 100644
-index 0000000..55da350
+index 0000000..dbd2359
 --- /dev/null
 +++ b/include/hds_drs.h
-@@ -0,0 +1,787 @@
+@@ -0,0 +1,797 @@
 +#ifndef HDS_DRS_H
 +#define HDS_DRS_H
 +
@@ -115,7 +115,7 @@ index 0000000..55da350
 +}
 +
 +inline float hdsDrsBrewRatio() {
-+  return b_extraction && f_weight_dose > 0.1f && drsExtractionWeight > 0.0f
++  return b_extraction && f_weight_dose > 0.0f && drsExtractionWeight > 0.0f
 +             ? drsExtractionWeight / f_weight_dose : 0.0f;
 +}
 +
@@ -258,8 +258,8 @@ index 0000000..55da350
 +}
 +
 +inline DrsShotPhase hdsDrsShotPhase(bool extraction) {
-+  if (!extraction) return DrsShotPhase::Idle;
 +  if (drsBrewResult.valid) return DrsShotPhase::Finished;
++  if (!extraction) return DrsShotPhase::Idle;
 +  if (!stopWatch.isRunning() && !drsEspressoAwaitingDrop &&
 +      !(drsBrewMode && drsRecipeStart == DrsRecipeStart::AwaitingWater)) return DrsShotPhase::Idle;
 +  if (drsBrewMode && !drsBrewCapture.hasDrink) return DrsShotPhase::Waiting;
@@ -274,10 +274,11 @@ index 0000000..55da350
 +  const float flow = extraction ? f_flow_rate : 0.0f;
 +  const float ratio = extraction ? hdsDrsBrewRatio() : 0.0f;
 +  const float dose = extraction ? f_weight_dose : hdsDrsDefaultDose();
-+  const auto shotPhase = hdsDrsShotPhase(extraction);
++  const auto shotPhase = enabled ? hdsDrsShotPhase(extraction) : DrsShotPhase::Idle;
 +  const bool hasShot = shotPhase != DrsShotPhase::Idle;
 +  const auto shot = hasShot ? drsShotTiming : DrsShotTiming{};
-+  const bool firstDropSeen = hasShot && drsBrewMode && drsBrewCapture.hasDrink;
++  const int shotMode = hasShot ? drsBrewCapture.mode : drsBrewMode;
++  const bool firstDropSeen = hasShot && shotMode && drsBrewCapture.hasDrink;
 +  const DrsStatusSnapshot snapshot{
 +    enabled,
 +    extraction,
@@ -294,9 +295,9 @@ index 0000000..55da350
 +    firstDropSeen,
 +    hasShot && isfinite(drsBrewCapture.dose) ? drsBrewCapture.dose : 0.0f,
 +    hasShot && isfinite(drsBrewCapture.targetWeight) ? drsBrewCapture.targetWeight : 0.0f,
-+    static_cast<uint8_t>(i_decimal_precision == 2 ? 2 : 1),
++    hasShot && !extraction ? drsBrewCapture.precision : static_cast<uint8_t>(i_decimal_precision == 2 ? 2 : 1),
 +    hasShot ? drsBrewResult : DrsBrewResult{},
-+    hdsDrsGuideStatus(millis()), hdsDrsBrewStartStatus()
++    hdsDrsGuideStatus(millis()), hdsDrsBrewStartStatus(), shotMode, drsGuideRevision
 +  };
 +  portENTER_CRITICAL(&drsStatusMux);
 +  drsStatusSnapshot.enabled = snapshot.enabled;
@@ -328,6 +329,8 @@ index 0000000..55da350
 +  drsStatusSnapshot.result.valid = snapshot.result.valid;
 +  hdsDrsCopyGuideSnapshot(drsStatusSnapshot.guide, snapshot.guide);
 +  drsStatusSnapshot.start = snapshot.start;
++  drsStatusSnapshot.shotMode = snapshot.shotMode;
++  drsStatusSnapshot.guideRevision = snapshot.guideRevision;
 +  portEXIT_CRITICAL(&drsStatusMux);
 +}
 +
@@ -349,7 +352,8 @@ index 0000000..55da350
 +    drsStatusSnapshot.precision,
 +    {drsStatusSnapshot.result.weight, drsStatusSnapshot.result.ratio,
 +     drsStatusSnapshot.result.averageFlow, drsStatusSnapshot.result.peakFlow,
-+     drsStatusSnapshot.result.seconds, drsStatusSnapshot.result.valid}, {}, drsStatusSnapshot.start
++     drsStatusSnapshot.result.seconds, drsStatusSnapshot.result.valid}, {}, drsStatusSnapshot.start,
++    drsStatusSnapshot.shotMode, drsStatusSnapshot.guideRevision
 +  };
 +  hdsDrsCopyGuideSnapshot(snapshot.guide, drsStatusSnapshot.guide);
 +  portEXIT_CRITICAL(&drsStatusMux);
@@ -382,7 +386,7 @@ index 0000000..55da350
 +    const unsigned long flowMs = drsBrewCapture.lastFlowAt - drsBrewCapture.firstFlowAt;
 +    const float gain = drsBrewCapture.lastFlowWeight - drsBrewCapture.firstFlowWeight;
 +    const float dose = drsBrewCapture.dose;
-+    drsBrewResult = {weight, dose > 0.1f ? weight / dose : 0.0f,
++    drsBrewResult = {weight, dose > 0.0f ? weight / dose : 0.0f,
 +                    flowMs ? gain * (1000.0f / flowMs) : 0.0f, drsBrewCapture.peakFlow,
 +                    stopWatch.elapsed(), true};
 +  }
@@ -417,6 +421,7 @@ index 0000000..55da350
 +  drsBrewCapture.startWeight = drsExtractionWeight;
 +  drsBrewCapture.lastWeight = drsExtractionWeight;
 +  drsBrewCapture.dose = f_weight_dose;
++  drsBrewCapture.mode = drsBrewMode;
 +  drsBrewCapture.targetWeight =
 +    drsBrewMode && drsEspressoTargetEnabled ? f_weight_dose * drsEspressoTargetRatio / 10.0f : 0.0f;
 +}
@@ -456,7 +461,7 @@ index 0000000..55da350
 +}
 +
 +inline void hdsDrsPrepareManualTare() {
-+  if (!b_extraction) return;
++  if (!b_extraction && !drsBrewResult.valid) return;
 +  drsRecipeStart = DrsRecipeStart::Idle;
 +  drsEspressoPrimeTarePending = false;
 +  drsEspressoRearm = {};
@@ -486,15 +491,20 @@ index 0000000..55da350
 +  hdsDrsRefreshSnapshots();
 +}
 +
-+inline void hdsDrsExitExtraction() {
-+  if (!b_extraction) return;
++inline void hdsDrsExitExtraction(bool keepFinished = false) {
++  if (!b_extraction && (!drsBrewResult.valid || keepFinished)) return;
 +  b_extraction = false;
 +  drsExtractionWeight = 0.0f;
 +  drsUseDefaultDose = true;
 +  drsEspressoPrimeTarePending = false;
 +  drsEspressoRearm = {};
 +  f_weight_dose = hdsDrsDefaultDose();
-+  hdsDrsTimerReset();
++  if (keepFinished && drsBrewResult.valid) {
++    drsBrewCapture.precision = i_decimal_precision == 2 ? 2 : 1;
++    hdsDrsStopTimer();
++    drsGuideReset(drsGuideRun);
++    stopWatch.reset();
++  } else hdsDrsTimerReset();
 +  hdsDrsRefreshSnapshots();
 +}
 +
@@ -1409,10 +1419,10 @@ index 0000000..9bb4a9a
 +#endif
 diff --git a/include/hds_drs_guide_transfer.h b/include/hds_drs_guide_transfer.h
 new file mode 100644
-index 0000000..0695262
+index 0000000..c749f66
 --- /dev/null
 +++ b/include/hds_drs_guide_transfer.h
-@@ -0,0 +1,287 @@
+@@ -0,0 +1,289 @@
 +#ifndef HDS_DRS_GUIDE_TRANSFER_H
 +#define HDS_DRS_GUIDE_TRANSFER_H
 +
@@ -1498,6 +1508,7 @@ index 0000000..0695262
 +}
 +
 +inline void hdsDrsGuidePublishBrew() {
++  if (++drsGuideRevision == 0) ++drsGuideRevision;
 +  const bool ghost = drsGuideBrewChoice == drsGuideGhostChoice;
 +  const auto *recipe = drsGuideActiveRecipe;
 +  drsGuideTransferShared.mode = recipe ? DrsGuideMode::Recipe : ghost ? DrsGuideMode::Ghost : DrsGuideMode::Free;
@@ -1534,6 +1545,7 @@ index 0000000..0695262
 +  drsGuideTransferShared.phase = DrsGuideTransferPhase::Idle;
 +  drsGuideTransferShared.ready = drsGuideTransferShared.bootId && ready;
 +  portEXIT_CRITICAL(&drsGuideTransferMux);
++  hdsDrsRefreshSnapshots();
 +  return true;
 +}
 +
@@ -1682,8 +1694,7 @@ index 0000000..0695262
 +  bool applied = false;
 +  if (available && wifiReserveExternalOperation()) {
 +    applied = hdsDrsGuideApplyTransfer(*payload);
-+    if (applied && dose) hdsDrsRefreshSnapshots();
-+    if (applied && !dose && b_extraction) hdsDrsExitExtraction();
++    if (applied && !dose && b_extraction) hdsDrsExitExtraction(true);
 +    wifiReleaseExternalOperation();
 +  }
 +
@@ -1695,6 +1706,7 @@ index 0000000..0695262
 +  phase = applied ? DrsGuideTransferPhase::Applied : DrsGuideTransferPhase::Rejected;
 +  drsGuideTransferShared.ready = ready;
 +  portEXIT_CRITICAL(&drsGuideTransferMux);
++  if (applied) hdsDrsRefreshSnapshots();
 +  delete payload;
 +}
 +
@@ -2163,10 +2175,10 @@ index ccde835..b52b9bc 100644
        currentMenu = displayMenu;
        currentMenuSize = getMenuSize(displayMenu);
 diff --git a/include/parameter.h b/include/parameter.h
-index 9b82ae5..edead9d 100644
+index 9b82ae5..bf35998 100644
 --- a/include/parameter.h
 +++ b/include/parameter.h
-@@ -185,6 +185,148 @@ inline bool websocketHasClients() {
+@@ -185,6 +185,153 @@ inline bool websocketHasClients() {
  volatile bool g_timerRunning = false;
  volatile unsigned long g_timerElapsed = 0;
  
@@ -2176,6 +2188,7 @@ index 9b82ae5..edead9d 100644
 +DrsGuideRecipe drsGuideCustomRecipe{};
 +const DrsGuideRecipe *drsGuideActiveRecipe = nullptr;
 +uint8_t drsGuideBrewChoice = 0;
++uint32_t drsGuideRevision = 0;
 +DrsGuideGhost drsGuideGhost{};
 +DrsGuideRun drsGuideRun{};
 +AppPromptScrollState drsGuideCueScroll;
@@ -2242,6 +2255,8 @@ index 9b82ae5..edead9d 100644
 +  DrsBrewResult result;
 +  DrsGuideSnapshot guide;
 +  DrsBrewStartPhase start;
++  int shotMode;
++  uint32_t guideRevision;
 +};
 +volatile DrsStatusSnapshot drsStatusSnapshot{};
 +portMUX_TYPE drsStatusMux = portMUX_INITIALIZER_UNLOCKED;
@@ -2278,6 +2293,8 @@ index 9b82ae5..edead9d 100644
 +  unsigned long fallStableSince;
 +  bool hasDrink;
 +  bool falling;
++  uint8_t mode;
++  uint8_t precision;
 +};
 +enum class DrsTargetState { None, Near, Reached };
 +DrsFlowWindow drsFlowWindow{};
@@ -2315,7 +2332,7 @@ index 9b82ae5..edead9d 100644
  // Websocket pending-command mask. Set on the AsyncTCP task by the WS event
  // callback; drained on the main loop. Defers hardware-touching ops (u8g2,
  // stopWatch, power-rail GPIOs) so they never race the main loop.
-@@ -204,6 +346,23 @@ const uint32_t WSP_RESET       = 1u << 12;
+@@ -204,6 +351,23 @@ const uint32_t WSP_RESET       = 1u << 12;
  const uint32_t WSP_BLE_GYRO    = 1u << 13;
  const uint32_t WSP_OTA_RESET   = 1u << 14;
  const uint32_t WSP_DISPLAY_RESTORE = 1u << 15;
@@ -2432,7 +2449,7 @@ index a553c16..f68f667 100644
        if (!activeOtaUpload && (wifiSetupBusy() || b_ota) &&
            (url == "/setup/name" || url == "/setup/wifi" || url == "/setup/wifi/activate" ||
 diff --git a/include/websocket.h b/include/websocket.h
-index 78e3c23..5c52c28 100644
+index 78e3c23..773c901 100644
 --- a/include/websocket.h
 +++ b/include/websocket.h
 @@ -5,6 +5,9 @@
@@ -2659,10 +2676,10 @@ index 78e3c23..5c52c28 100644
 +  return length > 0 && static_cast<size_t>(length) < sizeof(buffer) ? buffer : "null";
 +}
 +
-+#define HDS_DRS_WS_STATUS_JSON ",\"drs_enabled\":%s,\"drs_mode\":%d,\"drs_extraction\":%s,\"drs_weight\":%.2f,\"drs_flow\":%.2f,\"drs_ratio\":%.2f,\"drs_dose\":%.1f,\"drs_guide\":%s,\"drs_start\":\"%s\"" \
++#define HDS_DRS_WS_STATUS_JSON ",\"drs_enabled\":%s,\"drs_mode\":%d,\"drs_extraction\":%s,\"drs_weight\":%.2f,\"drs_flow\":%.2f,\"drs_ratio\":%.2f,\"drs_dose\":%.1f,\"drs_guide\":%s,\"drs_start\":\"%s\",\"drs_guide_revision\":%lu" \
 +  ",\"drs_shot\":{\"id\":%lu,\"phase\":%d,\"mode\":%d,\"dose_g\":%.9g,\"precision\":%d,\"origin_ms\":%lu,\"timer_start_ms\":%s,\"first_drop_ms\":%s,\"result\":%s%s}"
 +#define HDS_DRS_WS_STATUS_ARGS , (drs.enabled ? "true" : "false"), drs.mode, (drs.extraction ? "true" : "false"), drs.weight, drs.flow, drs.ratio, drs.dose, websocketDrsGuide(guide, drs.guide), websocketDrsStart(drs.start), \
-+  static_cast<unsigned long>(drs.shotTiming.id), static_cast<int>(drs.shotPhase), drs.mode, drs.shotDose, drs.precision, \
++  static_cast<unsigned long>(drs.guideRevision), static_cast<unsigned long>(drs.shotTiming.id), static_cast<int>(drs.shotPhase), drs.shotMode, drs.shotDose, drs.precision, \
 +  static_cast<unsigned long>(drs.shotTiming.originMs), \
 +  websocketDrsMillis(timerStart, drs.shotTiming.timerStarted, drs.shotTiming.timerStartMs), \
 +  websocketDrsMillis(firstDrop, drs.firstDropSeen, drs.firstDropMs), \
@@ -2674,12 +2691,12 @@ index 78e3c23..5c52c28 100644
 +
  void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
 -  if (!wsClientHeapOk()) return;
+-  client->printf("{\"type\":\"status\",\"status\":\"%s\",\"protocol_version\":1,\"firmware_version\":\"%s\",\"grams\":%.2f,\"ms\":%lu,\"battery_percent\":%d,\"battery_voltage\":%.2f,\"charging\":%s,\"timer_running\":%s,\"timer_seconds\":%lu,\"display_on\":%s,\"low_power\":%s,\"soft_sleep\":%s,\"events_enabled\":%s,\"rate_hz\":%lu,\"interval_ms\":%lu,\"wifi_on_boot\":%s,\"wifi_active\":%s,\"wifi_connected\":%s,\"wifi_mode\":\"%s\",\"wifi_credentials_saved\":%s,\"mdns_name\":\"%s\",\"ble_enabled\":%s,\"ble_connected\":%s,\"ble_buttons_enabled\":%s,\"ble_heartbeat_required\":%s,\"auto_sleep_enabled\":%s,\"auto_sleep_minutes\":15,\"quick_boot_enabled\":%s,\"time_on_top\":%s,\"drift_compensation_max_grams\":%.3f}",
 +  if (client ? !wsClientHeapOk() : !b_wifiEnabled || !websocketHasClients() || !wsBroadcastHeapOk()) return;
 +  const auto send = [client](auto... args) {
 +    if (client) client->printf(args...);
 +    else websocket.printfAll(args...);
 +  };
--  client->printf("{\"type\":\"status\",\"status\":\"%s\",\"protocol_version\":1,\"firmware_version\":\"%s\",\"grams\":%.2f,\"ms\":%lu,\"battery_percent\":%d,\"battery_voltage\":%.2f,\"charging\":%s,\"timer_running\":%s,\"timer_seconds\":%lu,\"display_on\":%s,\"low_power\":%s,\"soft_sleep\":%s,\"events_enabled\":%s,\"rate_hz\":%lu,\"interval_ms\":%lu,\"wifi_on_boot\":%s,\"wifi_active\":%s,\"wifi_connected\":%s,\"wifi_mode\":\"%s\",\"wifi_credentials_saved\":%s,\"mdns_name\":\"%s\",\"ble_enabled\":%s,\"ble_connected\":%s,\"ble_buttons_enabled\":%s,\"ble_heartbeat_required\":%s,\"auto_sleep_enabled\":%s,\"auto_sleep_minutes\":15,\"quick_boot_enabled\":%s,\"time_on_top\":%s,\"drift_compensation_max_grams\":%.3f}",
 +#if HDS_ENABLE_HDS_DRS
 +  const DrsStatusSnapshot drs = hdsDrsReadSnapshot();
 +  char timerStart[11], firstDrop[11], result[192], target[72], guide[drsGuideJsonSize];
@@ -2702,7 +2719,7 @@ index 78e3c23..5c52c28 100644
                   b_u8g2Sleep ? "false" : "true",
                   b_websocketLowPowerEnabled ? "true" : "false",
                   b_softSleep ? "true" : "false",
-@@ -558,15 +733,30 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+@@ -558,15 +733,31 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
                   b_autoSleep ? "true" : "false",
                   b_quickBoot ? "true" : "false",
                   b_timeOnTop ? "true" : "false",
@@ -2719,13 +2736,14 @@ index 78e3c23..5c52c28 100644
 +  int messageLength = snprintf(message, sizeof(message),
 +                               "{\"grams\":%.2f,\"ms\":%lu,\"drs\":{\"enabled\":%d,\"extract\":%d,\"mode\":%d,"
 +                               "\"weight\":%.2f,\"flow\":%.2f,\"ratio\":%.2f,\"dose\":%.1f,\"timer\":%lu,\"trun\":%d,"
-+                               "\"shot_id\":%lu,\"phase\":%d,\"sample_ms\":%s,\"guide\":%s,\"start\":\"%s\"}}",
++                               "\"shot_id\":%lu,\"phase\":%d,\"sample_ms\":%s,\"guide\":%s,\"start\":\"%s\",\"guide_revision\":%lu}}",
 +                               grams, ms, drs.enabled, drs.extraction, drs.mode,
 +                               drs.weight, drs.flow, drs.ratio, drs.dose,
 +                               drs.timer, drs.timerRunning, static_cast<unsigned long>(drs.shotTiming.id),
 +                               static_cast<int>(drs.shotPhase),
 +                               websocketDrsMillis(sampleTime, drs.shotTiming.sampleValid, drs.shotTiming.sampleMs),
-+                               websocketDrsGuide(guide, drs.guide), websocketDrsStart(drs.start));
++                               websocketDrsGuide(guide, drs.guide), websocketDrsStart(drs.start),
++                               static_cast<unsigned long>(drs.guideRevision));
 +#else
    char message[96];
    int messageLength = snprintf(message, sizeof(message),
@@ -2734,7 +2752,7 @@ index 78e3c23..5c52c28 100644
    if (messageLength <= 0 ||
        static_cast<size_t>(messageLength) >= sizeof(message)) return;
    websocket.textAll(message, static_cast<size_t>(messageLength));
-@@ -706,6 +896,52 @@ bool handleWebsocketControlCommand(
+@@ -706,6 +897,52 @@ bool handleWebsocketControlCommand(
      return true;
    }
  
@@ -3563,10 +3581,10 @@ index 305e028..b4098d7 100644
      u8g2.setFont(FONT_S);
 diff --git a/tools/test_hds_drs_extraction.py b/tools/test_hds_drs_extraction.py
 new file mode 100644
-index 0000000..6d7d894
+index 0000000..ef5b474
 --- /dev/null
 +++ b/tools/test_hds_drs_extraction.py
-@@ -0,0 +1,712 @@
+@@ -0,0 +1,756 @@
 +import os
 +import re
 +import shutil
@@ -3644,6 +3662,7 @@ index 0000000..6d7d894
 +bool b_menu, b_calibration, b_ota, b_softSleep, b_bootTare, b_adc_recovery_active;
 +int drsBrewMode, i_decimal_precision = 1;
 +const DrsGuideRecipe *drsGuideActiveRecipe = nullptr;
++uint32_t drsGuideRevision = 0;
 +DrsGuideRun drsGuideRun{};
 +float drsEspressoDose = 19.5f, drsPourDose = 16.0f;
 +uint8_t drsEspressoTargetRatio = 20;
@@ -4217,6 +4236,49 @@ index 0000000..6d7d894
 +    }
 +    assert(stopWatch.isRunning() && drsBrewCapture.dose == 20.0f);
 +  }
++
++  hdsDrsExitExtraction();
++  const DrsGuideRecipe minimumDose{"Tiny dose", 1, 1, DrsGuideTiming::Time, {{100, 20, 20, ""}}};
++  assert(drsGuideRecipeValid(minimumDose));
++  drsGuideActiveRecipe = &minimumDose;
++  hdsDrsRequestBrewStart();
++  hdsDrsServiceRecipeStart();
++  hdsDrsOnTareComplete(false);
++  hdsDrsStartClock(clockMs);
++  sample(clockMs + 100, 10.0f);
++  assert(std::fabs(snapshot().ratio - 100.0f) < 0.001f);
++  hdsDrsTimerStop();
++  assert(drsBrewResult.valid && std::fabs(drsBrewResult.ratio - 100.0f) < 0.001f);
++
++  hdsDrsExitExtraction();
++  assert(hdsDrsSetMode(1, false));
++  drsEspressoTargetEnabled = true;
++  hdsDrsEnterExtraction(false);
++  hdsDrsTimerStart();
++  sample(clockMs + 250, 10.0f);
++  hdsDrsTimerStop();
++  const auto finished = snapshot();
++  assert(finished.result.valid && finished.firstDropSeen && finished.firstDropMs == 250);
++  hdsDrsExitExtraction(true);
++  assert(!b_extraction && hdsDrsSetMode(0, false));
++  i_decimal_precision = finished.precision == 2 ? 1 : 2;
++  drsGuideRevision = 42;
++  const auto retained = snapshot();
++  assert(!retained.extraction && retained.mode == 0 && retained.shotMode == 1 && retained.result.valid);
++  assert(retained.guide.phase == DrsGuideDisplayPhase::Setup && retained.guideRevision == 42);
++  assert(retained.shotPhase == DrsShotPhase::Finished && retained.shotTiming.id == finished.shotTiming.id);
++  assert(retained.firstDropSeen && retained.firstDropMs == finished.firstDropMs);
++  assert(retained.shotDose == finished.shotDose && retained.shotTarget == finished.shotTarget && retained.precision == finished.precision);
++  AsyncWebSocketClient client;
++  sendWebsocketStatus(&client, "ok");
++  assert(client.frame.find("\"drs_guide_revision\":42") != std::string::npos);
++  assert(client.frame.find("\"phase\":3,\"mode\":1") != std::string::npos);
++  assert(client.frame.find("\"first_drop_ms\":250") != std::string::npos);
++  sendWebsocketWeightAll(0, clockMs);
++  assert(websocket.frame.find("\"guide_revision\":42") != std::string::npos);
++  assert(websocket.frame.find("\"shot_id\":" + std::to_string(finished.shotTiming.id) + ",\"phase\":3") != std::string::npos);
++  hdsDrsRequestBrewStart();
++  assert(snapshot().shotPhase == DrsShotPhase::Idle && !drsBrewResult.valid);
 +}
 +"""
 +
@@ -4680,10 +4742,10 @@ index 0000000..e412618
 +#endif
 diff --git a/tools/test_hds_drs_guide_transfer.py b/tools/test_hds_drs_guide_transfer.py
 new file mode 100644
-index 0000000..2a7135e
+index 0000000..95a28a5
 --- /dev/null
 +++ b/tools/test_hds_drs_guide_transfer.py
-@@ -0,0 +1,594 @@
+@@ -0,0 +1,603 @@
 +from pathlib import Path
 +import os
 +import shutil
@@ -4746,8 +4808,8 @@ index 0000000..2a7135e
 +bool chargingUiActive() { return charging; }
 +bool hasRemoteTareRequest() { return remoteTare; }
 +void hdsDrsRefreshSnapshots() { ++snapshotRefreshes; }
-+void hdsDrsExitExtraction() {
-+  assert(b_extraction && wifiReserved && !drsGuideTransferMux);
++void hdsDrsExitExtraction(bool keepFinished) {
++  assert(keepFinished && b_extraction && wifiReserved && !drsGuideTransferMux);
 +  b_extraction = false;
 +  ++exits;
 +}
@@ -4915,6 +4977,8 @@ index 0000000..2a7135e
 +  const auto guideId = post(request, DrsGuideMode::Recipe, drsGuidePresets[0]);
 +  hdsDrsGuideServiceTransfer();
 +  const auto before = hdsDrsGuideTransferStatus(true);
++  const auto beforeRevision = drsGuideRevision;
++  const auto beforeSnapshots = snapshotRefreshes;
 +  assert(before.doseUpdatePhase == DrsGuideTransferPhase::Idle && before.doseUpdateId == 0);
 +  assert(before.pourDoseDg == 160 && before.espressoDoseDg == 180);
 +
@@ -4937,7 +5001,8 @@ index 0000000..2a7135e
 +  assert(status.id == guideId && status.phase == before.phase && status.mode == before.mode);
 +  assert(status.planDoseDg == before.planDoseDg && status.planCount == before.planCount && strcmp(status.name, before.name) == 0);
 +  assert(status.pourDoseDg == 160 && status.espressoDoseDg == 195 && f_weight_dose == 19.5f);
-+  assert(doseWrites == 1 && snapshotRefreshes == 1 && b_extraction && exits == beforeExits);
++  assert(doseWrites == 1 && snapshotRefreshes == beforeSnapshots + 1 && b_extraction && exits == beforeExits);
++  assert(drsGuideRevision == beforeRevision);
 +
 +  id = postDose(request, 1, 200);
 +  drsRecipeStart = DrsRecipeStart::AwaitingWater;
@@ -4958,12 +5023,14 @@ index 0000000..2a7135e
 +  hdsDrsGuideServiceTransfer();
 +  status = hdsDrsGuideTransferStatus();
 +  assert(status.doseUpdatePhase == DrsGuideTransferPhase::Rejected && status.doseUpdateId == id);
-+  assert(status.espressoDoseDg == 195 && f_weight_dose == 19.5f && doseWrites == 2 && snapshotRefreshes == 1);
++  assert(status.espressoDoseDg == 195 && f_weight_dose == 19.5f && doseWrites == 2);
++  assert(snapshotRefreshes == beforeSnapshots + 1 && drsGuideRevision == beforeRevision);
 +  failWrite = false;
 +
 +  drsBrewMode = 0;
 +  b_extraction = false;
 +  assert(hdsDrsGuideSelectBrew(0));
++  assert(drsGuideRevision == beforeRevision + 1);
 +  id = postDose(request, 0, 185);
 +  hdsDrsGuideServiceTransfer();
 +  status = hdsDrsGuideTransferStatus();
@@ -5146,8 +5213,11 @@ index 0000000..2a7135e
 +    hdsDrsGuideServiceTransfer();
 +  }
 +
++  const auto beforeGhostRevision = drsGuideRevision;
 +  id = post(request, DrsGuideMode::Ghost);
++  assert(drsGuideRevision == beforeGhostRevision);
 +  hdsDrsGuideServiceTransfer();
++  assert(drsGuideRevision == beforeGhostRevision + 1);
 +  status = hdsDrsGuideTransferStatus(true);
 +  assert(status.phase == DrsGuideTransferPhase::Applied && status.mode == DrsGuideMode::Ghost && status.id == id);
 +  assert(!status.planCount);
@@ -5157,6 +5227,7 @@ index 0000000..2a7135e
 +  assert(hdsDrsGuideCanTransfer());
 +  id = post(request, DrsGuideMode::Free);
 +  hdsDrsGuideServiceTransfer();
++  assert(drsGuideRevision == beforeGhostRevision + 2);
 +  status = hdsDrsGuideTransferStatus();
 +  assert(status.phase == DrsGuideTransferPhase::Applied && status.mode == DrsGuideMode::Free && status.id == id);
 +  assert(!status.name[0] && !drsGuideActiveRecipe && !drsGuideGhost.count && drsGuideRun.phase == DrsGuidePhase::Idle);
@@ -5280,10 +5351,10 @@ index 0000000..2a7135e
 +    main()
 diff --git a/tools/test_hds_drs_handoff.py b/tools/test_hds_drs_handoff.py
 new file mode 100644
-index 0000000..2a69455
+index 0000000..21bf592
 --- /dev/null
 +++ b/tools/test_hds_drs_handoff.py
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,136 @@
 +import os
 +from pathlib import Path
 +import shutil
@@ -5316,12 +5387,18 @@ index 0000000..2a69455
 +float drsExtractionWeight = 0.0f, f_weight_dose = 0.0f, drsContainerCaptureLast = 0.0f;
 +unsigned long drsContainerCaptureStableSince = 0, drsContainerCapturedAt = 0, drsContainerSaveFailedAt = 0;
 +int snapshotUpdates = 0;
++int drsGuideRun = 0, i_decimal_precision = 1;
++struct { uint8_t precision; } drsBrewCapture{};
++struct { bool valid; } drsBrewResult{};
++struct { void reset() {} } stopWatch;
 +float hdsDrsDefaultDose() { return 18.0f; }
-+void hdsDrsTimerReset() { timerRunning = false; }
++void hdsDrsStopTimer() { timerRunning = false; }
++void drsGuideReset(int&) {}
++void hdsDrsTimerReset() { hdsDrsStopTimer(); drsBrewResult = {}; }
 +void hdsDrsRefreshSnapshots() { ++snapshotUpdates; }
 +void invalidateEnergyOledFrame() {}
 +'''
-+    for signature in ("inline bool hdsDrsIsActive()", "inline void hdsDrsExitExtraction()",
++    for signature in ("inline bool hdsDrsIsActive()", "inline void hdsDrsExitExtraction(bool keepFinished = false)",
 +                      "inline void hdsDrsCancelContainerCapture()"):
 +        source += signature + " {" + block_after(drs, signature) + "}\n"
 +    source += "#endif\n"
@@ -5385,9 +5462,11 @@ index 0000000..2a69455
 +  assertOwner(Mode::Drs);
 +  assert(drsContainerCapture && drsContainerCaptureStableSince == 300 && drsContainerCaptureLast == 25.0f);
 +  saveFails = false;
++  drsBrewResult.valid = true;
 +  toggleIntegration(Mode::Drs);
 +  assertOwner(Mode::None);
 +  assert(!drsContainerCapture && drsContainerCaptureStableSince == 0 && drsContainerCaptureLast == 0.0f);
++  assert(!drsBrewResult.valid);
 +#else
 +  assert(activeIntegration == Mode::None && selectedIntegration == Mode::None);
 +  assert(!grinderSettings.enabled && !pressensorSettings.enabled);

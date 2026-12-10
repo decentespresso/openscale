@@ -167,8 +167,12 @@ async function checkScaleGuideChanges() {
   let rejectTransfer = false;
   let transferId = 0;
   let practiceSelected = false;
+  let practiceOwned;
   let chartPlan;
   let chartShot;
+  let weightDose;
+  let weightPanel;
+  let captureTimers = false;
   const workflowTimers = new Map();
   const saved = new Map();
   const noop = () => {};
@@ -183,7 +187,7 @@ async function checkScaleGuideChanges() {
     location: { protocol: 'http:', host: 'hds.local' },
     Event, CustomEvent, WebSocket, AbortSignal, performance,
     setTimeout(callback, delay) {
-      if (delay !== 2500 || element('workflow-mode').getAttribute('aria-busy') !== 'true') return setTimeout(callback, delay);
+      if (delay !== 2500 || (!captureTimers && element('workflow-mode').getAttribute('aria-busy') !== 'true')) return setTimeout(callback, delay);
       const handle = Symbol();
       workflowTimers.set(handle, callback);
       return handle;
@@ -192,11 +196,14 @@ async function checkScaleGuideChanges() {
       if (typeof handle === 'symbol') workflowTimers.delete(handle);
       else clearTimeout(handle);
     },
-    makeDrsTargets: () => ({ settings: noop, showWeight: noop, weightReady: () => true, practiceReady: () => true, doseSaving: () => false }),
-    drsObserveDefaultDose: noop,
+    makeDrsTargets(dose) {
+      weightDose = dose;
+      return { settings: noop, showWeight: (mode, _, locked) => { weightPanel = { mode, locked }; },
+        weightReady: () => true, practiceReady: () => true, doseSaving: () => false };
+    },
     makeDrsBrewTools: () => ({
       selected: () => practiceSelected, select: value => { practiceSelected = value; }, practice: () => ({ status: 'Ready' }),
-      observe: noop, targetFor: noop, clearPractice: noop,
+      observe(_state, ownRun) { practiceOwned = ownRun; }, targetFor: noop, clearPractice: noop,
     }),
     makeDrsHistoryPanel: () => ({
       record(shot) { if (shot?.result && shot.samples.length) saved.set(shot.id, shot); },
@@ -213,13 +220,14 @@ async function checkScaleGuideChanges() {
       }
       requests++;
       const mode = deviceMode;
+      const readRecipe = deviceRecipe;
       const held = holdNext;
       holdNext = null;
       await held;
       return { ok: true, status: 200, json: async () => ({ version: 2, device_id: 'scale', boot_id: 1,
         id: transferId, ready: true, state: transferId ? 'applied' : 'idle', mode,
-        name: mode === 'recipe' ? deviceRecipe.name : mode === 'ghost' ? 'Other brew' : null,
-        custom_recipe: null, recipe_plan: mode === 'recipe' ? deviceRecipe : null }) };
+        name: mode === 'recipe' ? readRecipe.name : mode === 'ghost' ? 'Other brew' : null,
+        custom_recipe: null, recipe_plan: mode === 'recipe' ? readRecipe : null }) };
     },
   });
   const frame = data => socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(data) }));
@@ -229,6 +237,20 @@ async function checkScaleGuideChanges() {
     shot_id: 0, phase: 0, start: 'idle', guide } });
 
   socket.dispatchEvent(new Event('open'));
+  captureTimers = true;
+  frame({ type: 'status', drs_enabled: true, drs_mode: 0, drs_extraction: false, drs_guide: guide });
+  const espressoButton = element('mode-espresso');
+  const legacyStart = element('recipe-action');
+  const beforeLegacySwitch = socket.sent.length;
+  espressoButton.dispatchEvent(new Event('click'));
+  assert.equal(legacyStart.disabled, true);
+  legacyStart.dispatchEvent(new Event('click'));
+  assert.deepEqual(socket.sent.slice(beforeLegacySwitch), ['drs espresso']);
+  assert.equal(workflowTimers.size, 1);
+  workflowTimers.values().next().value();
+  assert.equal(legacyStart.disabled, false);
+  assert.equal(workflowTimers.size, 0);
+  captureTimers = false;
   status(guide);
   await settle();
   assert.equal(requests, 1);
@@ -273,9 +295,10 @@ async function checkScaleGuideChanges() {
   const idle = { id: 0, phase: 0 };
   const setup = { ...guide, phase: 'setup' };
   const result = { weight_g: 26, timer_seconds: 1, ratio: 1.6, average_flow_g_s: 2, peak_flow_g_s: 4 };
-  const snapshot = ({ mode = 0, phase = 'idle', shot = idle, running = false, details = null, ms = 1000 }) =>
+  const snapshot = ({ mode = 0, phase = 'idle', shot = idle, running = false, details = null, ms = 1000, revision, dose }) =>
     frame({ type: 'status', status: 'ok', ms, interval_ms: 500, drs_enabled: true, drs_extraction: true,
-      drs_mode: mode, drs_start: phase, drs_shot: shot, drs_guide: details, timer_running: running });
+      drs_mode: mode, drs_start: phase, drs_shot: shot, drs_guide: details, timer_running: running,
+      drs_guide_revision: revision, drs_dose: dose });
   const sample = ({ mode = 0, phase = 2, startPhase = 'idle', id, ms, grams, details = null, running = true }) =>
     frame({ grams, ms, drs: { enabled: 1, extract: 1, mode, weight: grams, flow: 2, shot_id: id, phase,
       sample_ms: running ? ms : null, trun: Number(running), guide: details, start: startPhase } });
@@ -323,7 +346,8 @@ async function checkScaleGuideChanges() {
 
   deviceMode = 'free';
   sample({ id: 0, phase: 0, startPhase: 'idle', mode: 1, running: false, ms: 3000, grams: 0 });
-  snapshot({ mode: 1, ms: 3000 });
+  snapshot({ mode: 1, ms: 3000, dose: 17 });
+  assert.equal(weightDose(1), 17);
   start();
   const waiting = { ...newShot(22, 1, 3200), phase: 1, timer_start_ms: null };
   sample({ id: 22, phase: 1, startPhase: 'awaiting_drop', mode: 1, running: false, ms: 3200, grams: 7 });
@@ -349,7 +373,9 @@ async function checkScaleGuideChanges() {
   sample({ id: 23, mode: 1, ms: 3800, grams: 1 });
   snapshot({ mode: 1, shot: resumed, running: true, ms: 3800 });
   sample({ id: 23, mode: 1, ms: 4300, grams: 6 });
-  snapshot({ mode: 1, shot: { ...resumed, phase: 3, result }, ms: 4400 });
+  snapshot({ mode: 1, shot: { ...resumed, phase: 3, result }, ms: 4400, dose: 18 });
+  assert.equal(weightDose(1), null);
+  assert.equal(element('dose').textContent, '18.0 g');
   assert.deepEqual([...saved.keys()], [21, 23]);
   const samples = saved.get(23).samples;
   assert.deepEqual(Array.from(samples, sample => [sample.timer_elapsed_ms, sample.weight_g]), [[0, 1], [500, 6]]);
@@ -488,10 +514,109 @@ async function checkScaleGuideChanges() {
   assert.equal(action.disabled, false);
   action.dispatchEvent(new Event('click'));
   assert.equal(socket.sent.at(-1), 'drs timer stop');
+  await settle();
   release();
   await settle();
   snapshot({ details: null });
   assert.equal(practiceSelected, false);
+  await settle();
+
+  const beforeLegacyGhost = transferId;
+  holdNext = new Promise(resolve => { release = resolve; });
+  element('drs-settings').dispatchEvent(new Event('drs-menu-open'));
+  deviceMode = 'ghost';
+  snapshot({ details: null });
+  free.dispatchEvent(new Event('click'));
+  assert.equal(action.disabled, true);
+  release();
+  await settle();
+  assert.equal(transferId, beforeLegacyGhost + 1);
+  assert.equal(deviceMode, 'free');
+  assert.equal(action.disabled, false);
+  const beforeLegacyFree = requests;
+  free.dispatchEvent(new Event('click'));
+  await settle();
+  assert.equal(requests, beforeLegacyFree + 1);
+  assert.equal(transferId, beforeLegacyGhost + 1);
+
+  const beforeLegacyPractice = requests;
+  practice.dispatchEvent(new Event('click'));
+  await settle();
+  assert.equal(requests, beforeLegacyPractice + 1);
+  assert.equal(practiceSelected, true);
+  start();
+  snapshot({ phase: 'awaiting_water', ms: 4600 });
+  const practiceShot = newShot(24, 0, 4700);
+  sample({ id: 24, ms: 4700, grams: 1 });
+  snapshot({ shot: practiceShot, running: true, ms: 4700 });
+  assert.equal(practiceOwned, true);
+  sample({ id: 24, ms: 4800, grams: 5 });
+  snapshot({ shot: { ...practiceShot, phase: 3, result }, ms: 4800 });
+  assert.equal(practiceOwned, true);
+  assert.equal(saved.has(24), false);
+  free.dispatchEvent(new Event('click'));
+  await settle();
+  espressoButton.dispatchEvent(new Event('click'));
+  assert.deepEqual(weightPanel, { mode: 0, locked: true });
+  snapshot({ mode: 1 });
+  assert.deepEqual(weightPanel, { mode: 1, locked: false });
+
+  deviceMode = 'recipe';
+  deviceRecipe = recipe;
+  snapshot({ details: setup, revision: 1 });
+  await settle();
+  assert.equal(chartPlan.durationMs, 120000);
+  const beforeRevision = requests;
+  holdNext = new Promise(resolve => { release = resolve; });
+  element('drs-settings').dispatchEvent(new Event('drs-menu-open'));
+  deviceRecipe = { ...recipe, steps: recipe.steps.map((step, index) => index ? step : { ...step, seconds: step.seconds + 2 }) };
+  for (let i = 0; i < 2; i++) frame({ grams: 0, drs: { enabled: 1, extract: 0, mode: 0, trun: 0,
+    shot_id: 0, phase: 0, start: 'idle', guide: setup, guide_revision: 2 } });
+  assert.equal(chartPlan, null);
+  assert.equal(action.disabled, true);
+  assert.equal(requests, beforeRevision + 1);
+  release();
+  await settle();
+  assert.equal(requests, beforeRevision + 2);
+  assert.equal(chartPlan.durationMs, 122000);
+  assert.equal(action.disabled, false);
+
+  captureTimers = true;
+  const beforeMethodSwitch = socket.sent.length;
+  espressoButton.dispatchEvent(new Event('click'));
+  snapshot({ details: setup, revision: 2 });
+  assert.equal(action.disabled, true);
+  action.dispatchEvent(new Event('click'));
+  assert.deepEqual(socket.sent.slice(beforeMethodSwitch), ['drs espresso']);
+  snapshot({ details: setup, revision: 2, phase: 'awaiting_water' });
+  assert.equal(action.textContent, 'Stop');
+  assert.equal(action.disabled, false);
+  action.dispatchEvent(new Event('click'));
+  assert.equal(socket.sent.at(-1), 'drs timer stop');
+  snapshot({ details: setup, revision: 2 });
+  assert.equal(action.disabled, true);
+  snapshot({ mode: 1, revision: 2 });
+  assert.equal(action.textContent, 'Tare & start');
+  assert.equal(action.disabled, false);
+  assert.equal(workflowTimers.size, 0);
+  captureTimers = false;
+
+  deviceMode = 'free';
+  snapshot({ revision: 3 });
+  await settle();
+  const beforeModernFree = requests;
+  free.dispatchEvent(new Event('click'));
+  assert.equal(requests, beforeModernFree);
+  deviceMode = 'ghost';
+  snapshot({ revision: 4 });
+  await settle();
+  assert.equal(requests, beforeModernFree + 1);
+  assert.equal(free.getAttribute('aria-pressed'), 'false');
+  assert.equal(element('drs-brew-status').textContent, 'Ghost: Other brew');
+  free.dispatchEvent(new Event('click'));
+  await settle();
+  assert.equal(deviceMode, 'free');
+  assert.equal(free.getAttribute('aria-pressed'), 'true');
 }
 
 checkScaleGuideChanges().then(() => console.log('DRS dashboard follows guidance, failure, and pace status'), error => {

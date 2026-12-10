@@ -14,69 +14,128 @@ const build = runInNewContext([
   setTimeout: () => 1, clearTimeout: () => {},
 });
 
-function checkSharedPractice() {
-  const storage = () => {
-    const data = new Map();
-    return { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value),
-      removeItem: key => data.delete(key) };
-  };
-  const localStorage = storage();
+function practiceFixture() {
+  const data = new Map();
+  const localStorage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value),
+    removeItem: key => data.delete(key) };
   const source = readFileSync(join(__dirname, 'assets', 'recording.js'), 'utf8');
   let now = 100000;
-  const tab = (sessionStorage = storage()) => runInNewContext(`${source}\n({ makeDrsRecorder, makeDrsPracticeRuns })`, {
-    window: { localStorage, sessionStorage }, Date: { now: () => now },
-  });
-  const running = { enabled: true, mode: 0, startPhase: 'idle', timerRunning: true };
-  function shot(browser, id, origin, start, deviceMs) {
-    const recorder = browser.makeDrsRecorder();
-    recorder.status({ id, phase: DrsPhase.brewing, mode: 0, dose_g: 16,
-      origin_ms: origin, timer_start_ms: start, first_drop_ms: null }, 500, deviceMs);
-    return recorder.visible();
+  function tab() {
+    const { makeDrsRecorder, makeDrsPracticeRuns } = runInNewContext(`${source}\n({ makeDrsRecorder, makeDrsPracticeRuns })`, {
+      window: { localStorage }, Date: { now: () => now },
+    });
+    return { runs: makeDrsPracticeRuns(), recorder: makeDrsRecorder, shot(id, origin, start, deviceMs) {
+      const recorder = makeDrsRecorder();
+      recorder.status({ id, phase: DrsPhase.brewing, mode: 0, dose_g: 16,
+        origin_ms: origin, timer_start_ms: start, first_drop_ms: null }, 500, deviceMs);
+      return recorder.visible();
+    } };
   }
+  return { tab, advance(ms) { now += ms; } };
+}
 
-  const initiatorSession = storage();
+function checkSharedPractice() {
+  const { tab, advance } = practiceFixture();
+  const boot = 'scale:77';
+  const running = { enabled: true, mode: 0, startPhase: 'idle', timerRunning: true };
+  const idle = { ...running, timerRunning: false };
+  const phase = startPhase => ({ ...idle, startPhase });
+  const initiator = tab().runs;
   const passive = tab();
-  const passiveRuns = passive.makeDrsPracticeRuns();
-  const initiator = tab(initiatorSession).makeDrsPracticeRuns();
-  initiator.start();
-  initiator.observe(null, { ...running, startPhase: 'awaiting_water', timerRunning: false }, true);
-  now += 5000;
-  const reloadedInitiator = tab(initiatorSession);
-  reloadedInitiator.makeDrsPracticeRuns().observe(shot(reloadedInitiator, 1, 20000, 0, 20500), running, true);
-  now += 500;
-  assert.equal(passiveRuns.has(shot(passive, 1, 20000, 0, 21000)), true);
+  initiator.start(boot);
+  passive.runs.observe(null, phase('taring'), true, boot);
+  for (let i = 0; i < 10; ++i) {
+    advance(500);
+    passive.runs.observe(null, phase('awaiting_water'), true, boot);
+  }
+  advance(500);
+  const partial = { id: 1, phase: DrsPhase.brewing };
+  assert.equal(passive.runs.observe(partial, running, true, boot), false);
+  assert.equal(passive.runs.observe(passive.shot(1, 20000, 0, 20500), running, true, boot), true);
+  advance(500);
+  assert.equal(passive.runs.has(passive.shot(1, 20000, 0, 21000)), true);
   const reloadedPassive = tab();
-  assert.equal(reloadedPassive.makeDrsPracticeRuns().has(shot(reloadedPassive, 1, 20000, 0, 21000)), true);
-  assert.equal(passiveRuns.has(shot(passive, 2, 20000, 0, 21000)), false);
-  assert.equal(passiveRuns.has(shot(passive, 1, 20100, 0, 21000)), false);
-  now += 50000;
-  assert.equal(passiveRuns.has(shot(passive, 1, 20000, 0, 21000)), false);
+  assert.equal(reloadedPassive.runs.has(reloadedPassive.shot(1, 20000, 0, 21000)), true);
+  assert.equal(passive.runs.has(passive.shot(2, 20000, 0, 21000)), false);
+  assert.equal(passive.runs.has(passive.shot(1, 20100, 0, 21000)), false);
+  advance(50000);
+  assert.equal(passive.runs.has(passive.shot(1, 20000, 0, 21000)), false);
 
-  const noIntent = tab();
-  const ordinary = shot(noIntent, 3, 30000, 0, 30000);
-  noIntent.makeDrsPracticeRuns().observe(ordinary, running, true);
-  assert.equal(passiveRuns.has(ordinary), false);
+  const ordinary = () => passive.shot(3, 30000, 0, 30000);
+  assert.equal(passive.runs.observe(ordinary(), running, true, boot), false);
+  initiator.start(boot);
+  assert.equal(passive.runs.observe(ordinary(), running, true, boot), false);
+  initiator.cancel();
 
   const legacy = tab();
-  const legacyRuns = legacy.makeDrsPracticeRuns();
-  legacyRuns.start();
-  now += 150;
-  legacyRuns.observe(shot(legacy, 4, 0xffffffc0, 100, 120), { ...running, startPhase: null }, true);
-  assert.equal(passiveRuns.has(shot(passive, 4, 0xffffffc0, 100, 120)), true);
+  legacy.runs.start();
+  advance(150);
+  legacy.runs.observe(legacy.shot(4, 0xffffffc0, 100, 120), { ...running, startPhase: null }, true);
+  assert.equal(passive.runs.has(passive.shot(4, 0xffffffc0, 100, 120)), true);
 
-  legacyRuns.start();
-  legacyRuns.observe(null, { ...running, startPhase: 'tare_failed', timerRunning: false }, true);
-  const afterFailure = shot(legacy, 5, 40000, 0, 40000);
-  legacyRuns.observe(afterFailure, running, true);
-  assert.equal(passiveRuns.has(afterFailure), false);
-  legacyRuns.start();
-  legacyRuns.cancel();
-  legacyRuns.observe(afterFailure, running, true);
-  assert.equal(passiveRuns.has(afterFailure), false);
+  for (const cancelled of [idle, phase('tare_failed'), phase('taring')]) {
+    initiator.start(boot);
+    passive.runs.observe(null, phase('awaiting_water'), true, boot);
+    passive.runs.observe(null, cancelled, true, boot);
+    passive.runs.observe(null, phase('awaiting_water'), true, boot);
+    assert.equal(passive.runs.observe(ordinary(), running, true, boot), false);
+    assert.equal(passive.runs.has(ordinary()), false);
+  }
+  initiator.start(boot);
+  passive.runs.observe(null, phase('awaiting_water'), true, boot);
+  assert.equal(passive.runs.observe(ordinary(), running, false, boot), false);
+  assert.equal(passive.runs.observe(ordinary(), running, true, boot), false);
+
+  initiator.start(boot);
+  passive.runs.observe(null, phase('awaiting_water'), true, boot);
+  passive.runs.disconnect();
+  advance(3000);
+  passive.runs.observe(null, phase('awaiting_water'), true, boot);
+  assert.equal(passive.runs.observe(ordinary(), running, true, boot), false);
+  passive.runs.observe(null, phase('awaiting_water'), true, 'scale:78');
+  assert.equal(passive.runs.observe(ordinary(), running, true, 'scale:78'), false);
+
+  initiator.start(boot);
+  const other = tab().runs;
+  other.start(boot);
+  initiator.cancel();
+  passive.runs.observe(null, phase('awaiting_water'), null, boot);
+  assert.equal(passive.runs.observe(ordinary(), running, null, boot), false);
+  assert.equal(passive.runs.observe(ordinary(), running, true, boot), true);
+}
+
+function checkPracticeCaptureTime() {
+  const { tab, advance } = practiceFixture();
+  const passive = tab();
+  const { runs } = passive;
+  const recorder = passive.recorder();
+  const state = { enabled: true, mode: 0, startPhase: 'idle', timerRunning: true };
+  const shot = { id: 1, phase: DrsPhase.brewing, mode: 0, dose_g: 16,
+    origin_ms: 10000, timer_start_ms: 0, first_drop_ms: null };
+  const finished = { ...shot, phase: DrsPhase.finished, result: {
+    weight_g: 4, timer_seconds: 8, ratio: 0.25, average_flow_g_s: 0.5, peak_flow_g_s: 1,
+  } };
+  const sample = deviceMs => recorder.weight({ shot_id: shot.id, phase: shot.phase, sample_ms: deviceMs,
+    weight: 5, flow: 0.5, trun: 1 }, deviceMs);
+  tab().runs.start();
+  runs.observe(null, { ...state, startPhase: 'awaiting_water', timerRunning: false }, true);
+  for (let elapsed = 0; elapsed < 4000; elapsed += 500) {
+    sample(shot.origin_ms + elapsed);
+    assert.equal(runs.observe(recorder.visible(), state, true), false);
+    advance(500);
+  }
+  recorder.status(shot, 500, shot.origin_ms + 4000);
+  assert.equal(runs.observe(recorder.visible(), state, true), true);
+  recorder.status(finished, 500, shot.origin_ms + 8000);
+  assert.equal(runs.has(recorder.visible()), true);
+  advance(6000);
+  recorder.status(finished, 500, shot.origin_ms + 8000);
+  assert.equal(runs.has(recorder.visible()), true);
 }
 
 async function main() {
   checkSharedPractice();
+  checkPracticeCaptureTime();
   let position = { id: 0, phase: DrsPhase.idle };
   let shot;
   let flow = { enabled: true, target: 5, tolerance: 1 };

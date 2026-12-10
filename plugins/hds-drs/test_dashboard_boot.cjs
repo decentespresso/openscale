@@ -74,6 +74,8 @@ function openDashboard(localStorage) {
     clearTimeout(handle) { timers.delete(handle); },
     makeDrsTargets: () => ({ settings: noop, showWeight: mode => { targetMode = mode; },
       weightReady: () => true, practiceReady: () => true, doseSaving: () => false }),
+    makeDrsMethodSwitch: send => ({ pending: () => false, permits: () => true, observe: noop, submit: (_mode, command) => send(command) }),
+    makeDrsRecipePlanSync: () => ({ pending: () => false, refresh: noop, reset: noop }),
     makeDrsBrewTools: () => ({
       selected: () => practice, select: value => { practice = value; }, practice: () => ({ status: 'Ready' }),
       observe: noop, targetFor: noop, clearPractice: noop, disconnect: noop,
@@ -82,7 +84,8 @@ function openDashboard(localStorage) {
       reference: noop, updateMode: noop }),
     drsProbeOnConnect: noop, drsProbeOnClose: noop, drsGuidanceLabel: () => '', drsDeviceCanApply: () => false,
     drsScaleGuideMode: () => 'free', drsSelectedRecipeName: () => null,
-    drsRefreshDevice: async () => null, drsObserveDefaultDose: (...dose) => idleDoses.push(dose),
+    drsCachedFreeConfirmed: () => true, drsPracticeGuidanceFree: () => true, drsGuideStatusStale: () => false, drsHasGuideRevision: () => false, drsCurrentBoot: () => null,
+    drsObserveGuideRevision: () => false, drsObserveDefaultDose: (...dose) => idleDoses.push(dose),
   });
   return {
     get, controls, idleDoses, targetMode: () => targetMode, socket: () => socket,

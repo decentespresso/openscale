@@ -48,7 +48,7 @@ function makeDrsBrewTools(recorder, settings, redraw) {
     redraw();
   }
 
-  function observe(state) {
+  function observe(state, practiceRun = true) {
     const position = recorder.position();
     const shot = recorder.visible();
     const capture = shot?.[drsCaptureKey];
@@ -77,6 +77,7 @@ function makeDrsBrewTools(recorder, settings, redraw) {
       return;
     }
     if (!ready || !capture || (!espressoWaiting && (position.phase !== DrsPhase.brewing || !state.timerRunning))) return;
+    if (state.mode === 0 && selected && !practiceRun) return;
     ready = false;
     target = null;
     const { pour, espresso, flow } = armedSettings ?? settings();

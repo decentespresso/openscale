@@ -43,6 +43,7 @@ const drsOpenRecipeDraft = (() => {
   let confirming = false;
   let brewIssue = '';
   let refreshTimer;
+  let returnFocus;
 
   function showStatus(message, focus = false) {
     status.textContent = message;
@@ -406,10 +407,11 @@ const drsOpenRecipeDraft = (() => {
     }
   }
 
-  function openRecipes(focus) {
+  function openRecipes(focus, opener) {
     drsCloseMenu(byId('drs-settings'));
     if (!sending) showStatus('');
     ++revision;
+    returnFocus = opener;
     dialog.showModal();
     syncDevice();
     focus.focus();
@@ -431,7 +433,7 @@ const drsOpenRecipeDraft = (() => {
 
   openButton.addEventListener('click', async () => {
     selectRecipeOnOpen();
-    openRecipes(library);
+    openRecipes(library, openButton);
     if (!sending) drsRefreshDevice();
     const requested = revision;
     const latest = await drsBrowserRecipes.read();
@@ -444,11 +446,14 @@ const drsOpenRecipeDraft = (() => {
     if (refreshTimer) clearTimeout(refreshTimer);
     refreshTimer = null;
     ++revision;
+    const opener = returnFocus;
+    returnFocus = undefined;
     if (dialog.returnValue === 'brew') {
       dialog.returnValue = '';
       document.dispatchEvent(new Event('drs-show-brew'));
     } else {
-      byId('settings-toggle').focus();
+      if (opener && !opener.disabled) opener.focus();
+      if (!opener || document.activeElement !== opener) byId('settings-toggle').focus();
     }
   });
   library.addEventListener('change', async () => {

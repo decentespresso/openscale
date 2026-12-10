@@ -92,8 +92,8 @@ function makeDrsDoseControl(onChange) {
   function update() {
     const dose = editedDose();
     const valid = dose === current.decigrams || (drsDoseInRange(dose) && dose % 5 === 0);
-    save.disabled = saving || !valid || dose === current.decigrams || !drsDeviceCanApply();
-    picker.disabled = custom.disabled = saving;
+    save.disabled = saving || controls.inert || !valid || dose === current.decigrams || !drsDeviceCanApply();
+    picker.disabled = custom.disabled = saving || controls.inert;
     if (valid) custom.removeAttribute('aria-invalid');
     else custom.setAttribute('aria-invalid', 'true');
     const text = saving ? 'Saving default dose...' : !valid ? 'Enter 1 to 100 g in 0.5 g steps.' : notice;
@@ -101,8 +101,9 @@ function makeDrsDoseControl(onChange) {
     status.toggleAttribute('data-error', !saving && (!valid || failed));
   }
 
-  function show(mode) {
+  function show(mode, locked) {
     const next = mode === null ? null : drsDefaultDoseState(mode);
+    controls.inert = locked;
     controls.hidden = !next;
     if (!next) return;
     if (!sameSource(current, next)) { notice = ''; failed = false; }
@@ -309,10 +310,11 @@ function makeDrsTargets(currentDose, onChange) {
     updateWeightStatus('');
   }
 
-  function showWeight(mode, modern = false) {
-    doseControl.show(modern ? mode : null);
+  function showWeight(mode, modern = false, locked = false) {
+    doseControl.show(modern ? mode : null, locked);
     const visible = mode === 0 || mode === 1;
     weightControls.hidden = !visible;
+    weightControls.inert = locked;
     if (!visible) return;
     if (mode !== weightMode) {
       weightMode = mode;

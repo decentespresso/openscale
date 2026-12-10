@@ -13,6 +13,8 @@ let drsTransferLink = null;
 let drsAppliedRecipe = null;
 let drsRecipePlan = null;
 let drsLastDoseRefresh = -Infinity;
+let drsGuideRevision = 0;
+let drsReadGuideRevision = 0;
 
 function drsNotifyDevice() {
   document.dispatchEvent(new Event('drs-device'));
@@ -20,6 +22,10 @@ function drsNotifyDevice() {
 
 function drsDeviceAvailable() {
   return drsConnection !== null && drsDevice !== null;
+}
+
+function drsCurrentBoot() {
+  return drsDeviceAvailable() ? `${drsDevice.device_id}:${drsDevice.boot_id}` : null;
 }
 
 function drsDeviceCanApply() {
@@ -54,12 +60,12 @@ function drsSelectedRecipeName() {
 }
 
 function drsConfirmedRecipe(name) {
-  return drsSelectedRecipeName() === name && drsSameBoot(drsDevice, drsAppliedRecipe?.device) &&
+  return !drsGuideStatusStale() && drsSelectedRecipeName() === name && drsSameBoot(drsDevice, drsAppliedRecipe?.device) &&
     drsDevice.id === drsAppliedRecipe.device.id ? drsAppliedRecipe.recipe : null;
 }
 
 function drsSelectedRecipeSteps(guide) {
-  if (!guide || drsSelectedRecipeName() !== guide.name) return null;
+  if (!guide || drsGuideStatusStale() || drsSelectedRecipeName() !== guide.name) return null;
   const recipe = drsDevice.recipe_plan ?? drsConfirmedRecipe(guide.name);
   return recipe?.name === guide.name && Array.isArray(recipe.steps) && recipe.steps.length <= drsRecipeStepLimit &&
     guide.count === recipe.steps.length && (!Number.isFinite(guide.dose_g) || Math.round(guide.dose_g * 10) === recipe.dose_dg)
@@ -72,6 +78,71 @@ function drsSelectedRecipePlan(guide) {
 
 function drsScaleGuideMode() {
   return drsDevice?.mode ?? 'free';
+}
+
+function drsHasGuideRevision() {
+  return drsGuideRevision !== 0;
+}
+
+function drsGuideStatusStale() {
+  return drsGuideRevision !== drsReadGuideRevision;
+}
+
+function drsCachedFreeConfirmed() {
+  return (!drsHasGuideRevision() && drsProbeResult === drsMissingDeviceApi) ||
+    (drsHasGuideRevision() && !drsGuideStatusStale() && drsDevice?.mode === 'free' && drsDevice.state !== 'pending');
+}
+
+function drsPracticeGuidanceFree() {
+  if (drsGuideStatusStale()) return null;
+  if (drsProbeResult === drsMissingDeviceApi) return true;
+  return drsDevice && drsProbeResult === drsDevice && drsDevice.state !== 'pending' ? drsDevice.mode === 'free' : null;
+}
+
+function drsObserveGuideRevision(revision) {
+  if (!drsConnection || !drsUint32(revision) || revision === 0 || revision === drsGuideRevision) return false;
+  drsGuideRevision = revision;
+  clearTimeout(drsProbeTimer);
+  drsProbeCapability(drsConnection);
+  return true;
+}
+
+function makeDrsRecipePlanSync(recipeSelected, onChange) {
+  let request;
+  function refresh(recheckDeparture = false) {
+    const pending = drsRefreshDevice();
+    if (request?.pending === pending) {
+      request.recheckDeparture ||= recheckDeparture;
+      return;
+    }
+    const next = { pending, recheckDeparture };
+    request = next;
+    pending.finally(() => {
+      if (request !== next) return;
+      request = undefined;
+      if (next.recheckDeparture && !recipeSelected() && drsScaleGuideMode() === 'recipe') refresh();
+      else onChange();
+    });
+  }
+  return { refresh, pending: () => Boolean(request), reset: () => { request = undefined; } };
+}
+
+function makeDrsMethodSwitch(send, onChange) {
+  let request;
+  function clear() {
+    clearTimeout(request?.timeout);
+    request = undefined;
+  }
+  return {
+    pending: () => Boolean(request),
+    permits: command => !request || !['drs brew start', 'drs recipe start', 'drs timer start'].includes(command),
+    observe(mode) { if (mode === null || request?.mode === mode) clear(); },
+    submit(mode, command) {
+      if (request || !send(command)) return;
+      request = { mode, timeout: setTimeout(() => { clear(); onChange(); }, 2500) };
+      onChange();
+    },
+  };
 }
 
 function drsDoseInRange(value) {
@@ -88,8 +159,7 @@ function drsReadDefaultDoses(device) {
 function drsDefaultDoseState(mode) {
   const method = drsDoseMethods[mode];
   const doses = drsReadDefaultDoses(drsDevice);
-  return method && doses ? { method, decigrams: doses[method],
-    scale: `${drsDevice.device_id}:${drsDevice.boot_id}` } : null;
+  return method && doses ? { method, decigrams: doses[method], scale: drsCurrentBoot() } : null;
 }
 
 function drsObserveDefaultDose(mode, grams) {
@@ -151,13 +221,15 @@ async function drsReadDevice() {
   } catch { return null; }
 }
 
-async function drsReadBrewMode() {
+async function drsReadBrewMode(fresh = false) {
   const connection = drsConnection;
   if (!connection) return null;
   const wasAvailable = drsDeviceAvailable();
+  if (fresh && drsProbe?.connection === connection) await drsProbe.pending;
+  if (connection !== drsConnection) return null;
   const status = await (drsTransferLink ? drsReadDevice() : drsRefreshDevice());
   if (connection !== drsConnection) return null;
-  if (status === drsMissingDeviceApi) return wasAvailable ? null : 'free';
+  if (status === drsMissingDeviceApi) return wasAvailable || drsHasGuideRevision() ? null : 'free';
   if (status?.state === 'pending') return null;
   return status?.mode ?? null;
 }
@@ -166,12 +238,18 @@ function drsRefreshDevice() {
   const connection = drsConnection;
   if (!connection) return Promise.resolve(null);
   if (drsProbe?.connection === connection) return drsProbe.pending;
+  const revision = drsGuideRevision;
   const pending = drsReadDevice().then(status => {
     if (connection !== drsConnection) return null;
+    if (revision !== drsGuideRevision) {
+      drsProbe = null;
+      return drsRefreshDevice();
+    }
     drsProbeResult = status;
     if (status !== null) {
       clearTimeout(drsProbeTimer);
       drsDevice = typeof status === 'object' ? status : null;
+      if (drsDevice) drsReadGuideRevision = revision;
       const recipe = drsDevice?.recipe_plan;
       drsRecipePlan = drsDevice?.mode === 'recipe' && recipe?.name === drsDevice.name ? drsBuildRecipePlan(recipe) : null;
     } else {
@@ -186,8 +264,9 @@ function drsRefreshDevice() {
 
 async function drsProbeCapability(connection, attempt = 0) {
   if (connection !== drsConnection) return;
+  const revision = drsGuideRevision;
   const device = await drsRefreshDevice();
-  if (connection === drsConnection && device === null && attempt < drsProbeDelays.length) {
+  if (connection === drsConnection && revision === drsGuideRevision && device === null && attempt < drsProbeDelays.length) {
     drsProbeTimer = setTimeout(() => drsProbeCapability(connection, attempt + 1), drsProbeDelays[attempt]);
   }
 }
@@ -208,6 +287,7 @@ function drsProbeOnClose() {
   drsAppliedRecipe = null;
   drsRecipePlan = null;
   drsLastDoseRefresh = -Infinity;
+  drsGuideRevision = drsReadGuideRevision = 0;
   clearTimeout(drsProbeTimer);
   drsNotifyDevice();
 }

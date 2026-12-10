@@ -82,6 +82,7 @@ const context = {
     localStorage: { getItem: key => library.get(key) ?? null },
   },
   document: {
+    get activeElement() { return focused; },
     getElementById: get, createElementNS: makeNode, createElement: makeNode,
     addEventListener(event, callback) { docEvents[event] = [...(docEvents[event] ?? []), callback]; },
     dispatchEvent(event) { dispatched.push(event.type); },
@@ -201,6 +202,15 @@ async function checkHistorySelection() {
   const dots = index => list.children[index].children[1];
   const actions = index => dots(index).click({ preventDefault() {} });
   const badges = index => row(index).children.find(item => item.className === 'shot-row-badges')?.children.map(item => item.textContent) ?? [];
+  const recipeButton = get('open-recipes');
+  await recipeButton.click();
+  get('drs-recipes').close();
+  assert.equal(focused, recipeButton);
+  await recipeButton.click();
+  recipeButton.disabled = true;
+  get('drs-recipes').close();
+  assert.equal(focused, get('settings-toggle'));
+  recipeButton.disabled = false;
   await open();
   assert.ok(list.children.every(row => row.children.length === 2));
   await actions(2);
@@ -299,6 +309,7 @@ async function checkHistorySelection() {
   seconds.value = '3';
   form.input({ target: seconds });
   editor.close();
+  assert.equal(focused, get('settings-toggle'));
   await open();
   await actions(0);
   await edit.click();
