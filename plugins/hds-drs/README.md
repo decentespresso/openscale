@@ -198,9 +198,17 @@ or your saved custom recipe. While weighing with SofronioDRS active, hold
 **Square** and **Circle** to open its menu directly. Select **Back** to return
 to weighing. Tap **Circle** to navigate and **Square** to cycle the **Brew** row.
 The **Custom** slot is the last recipe saved to the scale; select it again
-after a reboot. In pour-over mode, place the dosed dripper and server on
-the scale and tap **Square** once to tare and arm the recipe without WiFi.
-Both displays show the current step. When a pour has a pace target, it rises
+after a reboot. To dose on the scale, place the empty dripper and server on
+it, tap **Circle** to tare, and add coffee to the recipe's dose goal. Tap
+**Square** once to tare the dosed setup and arm the recipe without WiFi.
+
+The OLED counts **Add Coffee** as the first step and **Let Drain** as the
+last. The bar is visible only while the dose or water is below its current
+goal. **Let Drain** shows the step number without a bar; **Brew Complete**
+shows the result without a bar or step number. Long OLED cues scroll in
+the top line while the readings stay fixed.
+
+When a pour has a pace target, it rises
 from the previous cumulative goal to the current one over the intended
 pouring time. At 4 s into a 50 g pour over 10 s, aim for 20 g, with 18-22 g
 in range. The dashboard shows the band in color; the OLED shows `LOW`,

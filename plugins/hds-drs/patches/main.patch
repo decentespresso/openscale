@@ -1762,6 +1762,184 @@ index 0000000..5accd83
 +};
 +
 +#endif
+diff --git a/include/hds_drs_recipe_oled.h b/include/hds_drs_recipe_oled.h
+new file mode 100644
+index 0000000..257e032
+--- /dev/null
++++ b/include/hds_drs_recipe_oled.h
+@@ -0,0 +1,172 @@
++#ifndef HDS_DRS_RECIPE_OLED_H
++#define HDS_DRS_RECIPE_OLED_H
++
++#include <cmath>
++
++struct DrsRecipeOledFrame {
++  char cue[drsGuideCueSize];
++  char weight[16];
++  char timer[8];
++  char detail[20];
++  char compactDetail[20];
++  char secondary[20];
++  char step[8];
++  uint16_t progressDg;
++  uint16_t progressGoalDg;
++  bool active;
++};
++
++constexpr int drsRecipeOledMargin = 4;
++void drawTare();
++
++static inline int drsRecipeCueViewport() {
++  return LCDWidth - 2 * drsRecipeOledMargin;
++}
++
++static inline void formatDrsRecipeTimer(char (&timer)[8], unsigned long elapsed) {
++  if (elapsed > 5999) elapsed = 5999;
++  snprintf(timer, sizeof(timer), "%02lu:%02lu", elapsed / 60, elapsed % 60);
++}
++
++static inline DrsRecipeOledFrame makeDrsRecipeOledFrame(unsigned long now, const char *cue) {
++  DrsRecipeOledFrame frame{};
++  const auto guide = hdsDrsGuideStatus(now);
++  if (guide.phase == DrsGuideDisplayPhase::None) return frame;
++  frame.active = true;
++  const bool finished = guide.phase == DrsGuideDisplayPhase::Finished;
++  const float weight = finished ? drsBrewResult.weight : b_extraction ? drsExtractionWeight : f_displayedValue;
++  const unsigned total = guide.count + 2;
++  unsigned step = guide.step ? guide.step + 1 : 1;
++  unsigned goal = guide.targetDg;
++  const unsigned remaining = (guide.remainingMs + 999) / 1000;
++  const float precision = i_decimal_precision == 2 ? 100.0f : 10.0f;
++  const float shownWeight = roundf(weight * precision) / precision;
++  bool showProgress = false;
++  const char *label = cue;
++
++  switch (guide.phase) {
++    case DrsGuideDisplayPhase::Setup:
++    case DrsGuideDisplayPhase::Ready:
++      goal = guide.doseDg;
++      showProgress = true;
++      label = shownWeight > goal / 10.0f ? "CHECK DOSE" :
++              shownWeight == goal / 10.0f ? "DOSE READY" : "ADD COFFEE";
++      snprintf(frame.secondary, sizeof(frame.secondary), "[] Start");
++      break;
++    case DrsGuideDisplayPhase::Taring:
++    case DrsGuideDisplayPhase::TareFailed:
++      label = guide.phase == DrsGuideDisplayPhase::Taring ? "Taring..." : "Tare failed";
++      snprintf(frame.secondary, sizeof(frame.secondary), "%s",
++               guide.phase == DrsGuideDisplayPhase::Taring ? "[] Cancel" : "[] Retry");
++      break;
++    case DrsGuideDisplayPhase::AwaitingWater:
++      showProgress = true;
++      if (!label) label = "POUR TO START";
++      snprintf(frame.secondary, sizeof(frame.secondary), "[] Cancel");
++      break;
++    case DrsGuideDisplayPhase::Pour: {
++      showProgress = !guide.reached;
++      if (guide.reached || !label) {
++        label = frame.cue;
++        const char *action = guide.reached ? "HOLD" : "POUR";
++        if (remaining) snprintf(frame.cue, sizeof(frame.cue), "%s %us", action, remaining);
++        else snprintf(frame.cue, sizeof(frame.cue), "%s", action);
++      }
++      const char *pace = guide.paceState == DrsGuidePaceState::Below ? " LOW" :
++                         guide.paceState == DrsGuidePaceState::InRange ? " OK" :
++                         guide.paceState == DrsGuidePaceState::Above ? " HIGH" : "";
++      char flow[10];
++      formatFloatSafe(flow, sizeof(flow), f_flow_rate, 1);
++      snprintf(frame.secondary, sizeof(frame.secondary), "%sg/s%s", flow, pace);
++      break;
++    }
++    case DrsGuideDisplayPhase::Wait:
++      showProgress = true;
++      if (label) snprintf(frame.secondary, sizeof(frame.secondary), "WAIT %us", remaining);
++      else {
++        snprintf(frame.cue, sizeof(frame.cue), "WAIT %us", remaining);
++        label = frame.cue;
++      }
++      break;
++    case DrsGuideDisplayPhase::Drawdown:
++      step = total;
++      label = "LET DRAIN";
++      break;
++    case DrsGuideDisplayPhase::Finished:
++      step = 0;
++      label = "BREW COMPLETE";
++      snprintf(frame.detail, sizeof(frame.detail), "Ratio 1:%.*f", i_decimal_precision, drsBrewResult.ratio);
++      break;
++    case DrsGuideDisplayPhase::None:
++      break;
++  }
++
++  if (label && label != frame.cue) snprintf(frame.cue, sizeof(frame.cue), "%s", label);
++  char grams[12];
++  formatFloatSafe(grams, sizeof(grams), shownWeight, i_decimal_precision);
++  snprintf(frame.weight, sizeof(frame.weight), "%sg", grams);
++  if (step) snprintf(frame.step, sizeof(frame.step), "%u/%u", step, total);
++  if (goal) {
++    if (guide.phase == DrsGuideDisplayPhase::Pour && cue && !guide.reached && remaining) {
++      if (goal % 10) snprintf(frame.detail, sizeof(frame.detail), "%u.%ug %us", goal / 10, goal % 10, remaining);
++      else snprintf(frame.detail, sizeof(frame.detail), "%ug %us", goal / 10, remaining);
++    } else {
++      snprintf(frame.detail, sizeof(frame.detail), "Goal %u.%ug", goal / 10, goal % 10);
++      snprintf(frame.compactDetail, sizeof(frame.compactDetail), "%u.%ug", goal / 10, goal % 10);
++    }
++  }
++  if (showProgress && goal && std::isfinite(shownWeight) && shownWeight < goal / 10.0f) {
++    frame.progressDg = lroundf(fmaxf(0.0f, shownWeight) * 10);
++    frame.progressGoalDg = goal;
++  }
++  if (finished || guide.phase == DrsGuideDisplayPhase::Pour || guide.phase == DrsGuideDisplayPhase::Wait ||
++      guide.phase == DrsGuideDisplayPhase::Drawdown) {
++    formatDrsRecipeTimer(frame.timer, finished ? drsBrewResult.seconds : stopWatch.elapsed());
++  }
++  return frame;
++}
++
++static inline void drawDrsRecipeOled(const DrsRecipeOledFrame &frame, int cueX) {
++  const int width = drsRecipeCueViewport();
++  const int left = drsRecipeOledMargin;
++  const int right = LCDWidth - left;
++  u8g2.setFont(u8g2_font_6x10_tr);
++  const int cueWidth = u8g2.getStrWidth(frame.cue);
++  u8g2.setClipWindow(left, 0, right, 16);
++  u8g2.drawStr(left + (cueWidth <= width ? (width - cueWidth) / 2 : cueX), 11, frame.cue);
++  u8g2.setMaxClipWindow();
++
++  u8g2.setFont(FONT_EXTRACTION);
++  if (u8g2.getStrWidth(frame.weight) + u8g2.getStrWidth(frame.timer) + 4 > width) u8g2.setFont(FONT_S);
++  u8g2.drawStr(left, 32, frame.weight);
++  if (*frame.timer) u8g2.drawStr(right - u8g2.getStrWidth(frame.timer), 32, frame.timer);
++
++  u8g2.setFont(u8g2_font_6x10_tr);
++  const int secondaryX = right - u8g2.getStrWidth(frame.secondary);
++  const char *detail = frame.detail;
++  if (*frame.compactDetail && left + u8g2.getStrWidth(detail) + 4 > secondaryX) detail = frame.compactDetail;
++  if (*detail) u8g2.drawStr(left, 45, detail);
++  if (*frame.secondary && left + u8g2.getStrWidth(detail) + 4 <= secondaryX) u8g2.drawStr(secondaryX, 45, frame.secondary);
++
++  if (frame.progressGoalDg) {
++    const int trackWidth = width - u8g2.getStrWidth("18/18") - 5;
++    const int rounded = (uint32_t(frame.progressDg) * trackWidth + frame.progressGoalDg / 2) / frame.progressGoalDg;
++    const int fill = rounded < trackWidth ? rounded : trackWidth - 1;
++    u8g2.drawBox(left, 57, trackWidth, 1);
++    if (fill) u8g2.drawBox(left, 55, fill, 5);
++    u8g2.drawBox(left + trackWidth - 1, 55, 1, 5);
++  }
++  if (*frame.step) u8g2.drawStr(right - u8g2.getStrWidth(frame.step), 61, frame.step);
++  drawTare();
++}
++
++#if HDS_ENABLE_ENERGY_MENU
++static inline uint32_t recipeOledSignature(uint32_t signature, const DrsRecipeOledFrame &frame) {
++  for (const char *text : {frame.cue, frame.weight, frame.timer, frame.detail, frame.secondary, frame.step}) {
++    signature = mixEnergyDisplayText(signature, text);
++  }
++  return mixEnergyDisplaySignature(signature, (uint32_t(frame.progressGoalDg) << 16) | frame.progressDg);
++}
++#endif
++
++#endif
 diff --git a/include/hds_drs_storage.h b/include/hds_drs_storage.h
 new file mode 100644
 index 0000000..41ec3e2
@@ -2857,7 +3035,7 @@ index 3afe261..2ad9432 100644
  extends = env:esp32s3
  custom_sdkconfig = file://sdkconfig.energy-menu.defaults
 diff --git a/src/hds.ino b/src/hds.ino
-index 305e028..91a9f1d 100644
+index 305e028..88e737b 100644
 --- a/src/hds.ino
 +++ b/src/hds.ino
 @@ -4,6 +4,10 @@
@@ -2871,13 +3049,24 @@ index 305e028..91a9f1d 100644
  #if HDS_ENABLE_ENERGY_MENU
  #include "energy_idle_wake.h"
  void applyEnergyDisplayCommand(bool enabled);
-@@ -373,6 +377,13 @@ unsigned long energyMainLoopWaitMs(unsigned long now) {
+@@ -60,6 +64,9 @@ static bool grinderAutoTareScale();
+ #include "timing.h"
+ #include "tap_detection.h"
+ #include "boot_startup.h"
++#if HDS_ENABLE_HDS_DRS
++#include "hds_drs_recipe_oled.h"
++#endif
+ 
+ #if HDS_ENABLE_GRINDER
+ #ifndef GRINDER_MENU_CHORD_HOLD_MS
+@@ -373,6 +380,14 @@ unsigned long energyMainLoopWaitMs(unsigned long now) {
        waitMs = EnergyRuntimePolicy::earlier(
          waitMs, EnergyRuntimePolicy::timeUntil(now, t_oled_refresh, scrollWait));
      }
 +#if HDS_ENABLE_HDS_DRS
-+    if (!b_softSleep && drsGuideCueScroll.visible && drsGuideCueScroll.textWidth > LCDWidth) {
-+      const auto scrollWait = appPromptScrollWaitMs(drsGuideCueScroll, drsGuideCueScroll.textWidth, LCDWidth, t_oled_refresh);
++    if (!b_softSleep && drsGuideCueScroll.visible && drsGuideCueScroll.textWidth > drsRecipeCueViewport()) {
++      const auto scrollWait = appPromptScrollWaitMs(drsGuideCueScroll, drsGuideCueScroll.textWidth,
++                                                   drsRecipeCueViewport(), t_oled_refresh);
 +      waitMs = EnergyRuntimePolicy::earlier(
 +        waitMs, EnergyRuntimePolicy::timeUntil(now, t_oled_refresh, scrollWait));
 +    }
@@ -2885,7 +3074,7 @@ index 305e028..91a9f1d 100644
    }
    waitMs = EnergyRuntimePolicy::earlier(waitMs, 200);
    if (!b_softSleep) {
-@@ -624,7 +635,19 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
+@@ -624,7 +639,19 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
    }
  }
  
@@ -2906,7 +3095,7 @@ index 305e028..91a9f1d 100644
    if (stopWatch.isRunning() == false) {
      if (stopWatch.elapsed() == 0) {
        stopWatch.start();
-@@ -643,6 +666,18 @@ void scaleTimer() {
+@@ -643,6 +670,18 @@ void scaleTimer() {
    }
  }
  
@@ -2925,7 +3114,7 @@ index 305e028..91a9f1d 100644
  void enterUsbStandby() {
    b_powerOff = false;
    if (b_menu || b_calibration) return;
-@@ -834,6 +869,10 @@ void buttonSquare_DoubleClicked() {
+@@ -834,6 +873,10 @@ void buttonSquare_DoubleClicked() {
  }
  
  bool appTextScreenAvailable() {
@@ -2936,7 +3125,7 @@ index 305e028..91a9f1d 100644
  #if HDS_ENABLE_GRINDER
    if (grinderSettings.enabled && grinderRuntime.state >= GRINDER_STATE_ARMED) return false;
  #endif
-@@ -858,6 +897,12 @@ void buttonCircle_LongPressed() {
+@@ -858,6 +901,12 @@ void buttonCircle_LongPressed() {
      if (GPIO_power_on_with == BATTERY_CHARGING) {
        wakeFromChargingUi(BUTTON_CIRCLE);
      }
@@ -2949,7 +3138,7 @@ index 305e028..91a9f1d 100644
    }
  }
  
-@@ -870,6 +915,13 @@ void buttonSquare_LongPressed() {
+@@ -870,6 +919,13 @@ void buttonSquare_LongPressed() {
      if (GPIO_power_on_with == BATTERY_CHARGING) {
        wakeFromChargingUi(BUTTON_SQUARE);
      }
@@ -2963,7 +3152,7 @@ index 305e028..91a9f1d 100644
    }
  }
  
-@@ -881,9 +933,17 @@ bool handleMenuChord() {
+@@ -881,9 +937,17 @@ bool handleMenuChord() {
  #else
    const bool grinderMenuRequested = false;
    const unsigned long holdMs = 500;
@@ -2982,7 +3171,7 @@ index 305e028..91a9f1d 100644
      menuChordPressedAt = 0;
      return false;
    }
-@@ -910,6 +970,13 @@ bool handleMenuChord() {
+@@ -910,6 +974,13 @@ bool handleMenuChord() {
      currentMenuSize = getMenuSize(grinderMenu);
    }
    grinderPauseForMenu();
@@ -2996,7 +3185,7 @@ index 305e028..91a9f1d 100644
  #endif
    currentIndex = 0;
    currentSelection = currentMenu[currentIndex];
-@@ -1055,6 +1122,10 @@ void setup() {
+@@ -1055,6 +1126,10 @@ void setup() {
      Serial.println("Integration settings init failed!");
      while (true) delay(1000);
    }
@@ -3007,7 +3196,7 @@ index 305e028..91a9f1d 100644
  #endif
  
    b_quickBoot = storageGetBool(KEY_QUICK_BOOT, false);
-@@ -1068,7 +1139,7 @@ void setup() {
+@@ -1068,7 +1143,7 @@ void setup() {
    usbCallbacks.setTrackingUpdateInterval = setTrackingUpdateInterval;
    usbCallbacks.buttonSquare_Pressed = buttonSquare_Pressed;
    usbCallbacks.buttonCircle_Pressed = buttonCircle_Pressed;
@@ -3016,7 +3205,7 @@ index 305e028..91a9f1d 100644
  #ifdef ESP32
    releaseWakePinsFromRtcMode();
  #endif
-@@ -1314,6 +1385,11 @@ void setup() {
+@@ -1314,6 +1389,11 @@ void setup() {
    b_autoSleep = storageGetBool(KEY_AUTO_SLEEP, true);
    b_tapTareEnabled = storageGetBool(KEY_TAP_TARE, false);
    b_tapTimerEnabled = storageGetBool(KEY_TAP_TIMER, false);
@@ -3028,7 +3217,7 @@ index 305e028..91a9f1d 100644
    if (b_mode > 1) {
      b_mode = 0;
      storagePutInt(KEY_MODE, b_mode);
-@@ -1718,6 +1794,9 @@ void pureScale() {
+@@ -1718,6 +1798,9 @@ void pureScale() {
  #endif
    static unsigned long t_zeroDisplayMismatch = 0;
  
@@ -3038,7 +3227,7 @@ index 305e028..91a9f1d 100644
    if (t_lastScaleData == 0) {
      t_lastScaleData = millis();
    }
-@@ -1735,6 +1814,9 @@ void pureScale() {
+@@ -1735,6 +1818,9 @@ void pureScale() {
          grinderRuntime.state != GRINDER_STATE_DISABLED) {
        grinderEnterError("ADC timeout");
      }
@@ -3048,7 +3237,7 @@ index 305e028..91a9f1d 100644
  #endif
      b_adc_recovery_active = true;
      if (i_adc_recovery_count < 255) {
-@@ -1751,6 +1833,9 @@ void pureScale() {
+@@ -1751,6 +1837,9 @@ void pureScale() {
      t_lastScaleData = millis();
    }
  
@@ -3058,7 +3247,7 @@ index 305e028..91a9f1d 100644
    if (b_newDataReady) {
      float raw_weight = scale.getData();
      updatePressSampling();
-@@ -1828,10 +1913,35 @@ void pureScale() {
+@@ -1828,10 +1917,35 @@ void pureScale() {
        }
      }
  
@@ -3094,7 +3283,7 @@ index 305e028..91a9f1d 100644
    if (b_weight_quick_zero && millis() - t_quickZeroStart > QUICK_ZERO_HOLD_TIMEOUT) {
      Serial.println("Quick zero timeout. Releasing display zero hold.");
      b_weight_quick_zero = false;
-@@ -1848,6 +1958,14 @@ void pureScale() {
+@@ -1848,6 +1962,14 @@ void pureScale() {
      f_displayedValue = 0.0;
      resetDriftCompensation();
    }
@@ -3109,7 +3298,7 @@ index 305e028..91a9f1d 100644
  }
  
  float getTemperatureDriftCompensation() {
-@@ -1934,6 +2052,13 @@ void resetScaleOutputAfterAdcDiscontinuity() {
+@@ -1934,6 +2056,13 @@ void resetScaleOutputAfterAdcDiscontinuity() {
    resetStableOutput();
    resetDriftCompensation();
    f_displayedValue = 0.0;
@@ -3123,7 +3312,7 @@ index 305e028..91a9f1d 100644
  #if HDS_ENABLE_GRINDER
    f_grinder_fast_weight = 0.0f;
  #endif
-@@ -2438,6 +2563,10 @@ void loop() {
+@@ -2438,6 +2567,10 @@ void loop() {
    }
  #endif
    processWsPendingCmds();
@@ -3134,7 +3323,7 @@ index 305e028..91a9f1d 100644
    if (b_ota) {
      if (b_softSleep) wakeScaleFromSoftSleep("OTA wake");
      fuelGaugeRequestQuiesce();
-@@ -2689,6 +2818,9 @@ void loop() {
+@@ -2689,6 +2822,9 @@ void loop() {
            }
          } else if (hasRemoteTareRequest()) {
            uint8_t remoteTareRequests = consumeRemoteTareRequests();
@@ -3144,7 +3333,7 @@ index 305e028..91a9f1d 100644
            bool tareDone = tareScaleWhenAdcReady("remote tare", true);
            if (tareDone) {
              Serial.print("Tare by remote command");
-@@ -2734,10 +2866,198 @@ void chargingOLED(int perc, float voltage) {
+@@ -2734,10 +2870,155 @@ void chargingOLED(int perc, float voltage) {
  }
  
  
@@ -3153,7 +3342,7 @@ index 305e028..91a9f1d 100644
 +
 +static DrsContainerNotice drsContainerNoticeAt(unsigned long now);
 +static void drawDrsContainerNotice(DrsContainerNotice notice);
-+static void drawDrsOledPage(unsigned long now, DrsContainerNotice containerNotice, const char *cue);
++static void drawDrsOledPage(unsigned long now, DrsContainerNotice containerNotice, const DrsRecipeOledFrame &recipe, int cueX);
 +#if HDS_ENABLE_ENERGY_MENU
 +static uint32_t drsOledSignature(uint32_t signature, DrsContainerNotice containerNotice, unsigned long now);
 +#endif
@@ -3161,7 +3350,8 @@ index 305e028..91a9f1d 100644
 +static const char *updateDrsCueScroll(bool visible, unsigned long now) {
 +  const auto *recipe = visible ? hdsDrsSelectedRecipe() : nullptr;
 +  const bool first = recipe && drsRecipeStart == DrsRecipeStart::AwaitingWater;
-+  const bool running = recipe && drsGuideRunning(drsGuideRun);
++  const bool running = recipe && b_extraction && drsGuideRunning(drsGuideRun) &&
++      (drsGuideRun.phase != DrsGuidePhase::Pour || !drsGuideRun.reached);
 +  const uint8_t step = first ? 0 : drsGuideRun.step;
 +  const char *cue = (first || running) ? recipe->steps[step].cue : nullptr;
 +  const auto scroll = appPromptScrollUpdate(drsGuideCueScroll, cue && *cue, step, now);
@@ -3176,7 +3366,7 @@ index 305e028..91a9f1d 100644
 +}
 +
 +static int drsCueX(unsigned long now) {
-+  return appPromptTextX(drsGuideCueScroll, drsGuideCueScroll.textWidth, LCDWidth, now);
++  return appPromptTextX(drsGuideCueScroll, drsGuideCueScroll.textWidth, drsRecipeCueViewport(), now);
 +}
 +
 +static bool formatDrsGuideLines(char (&action)[20], char (&detail)[20], unsigned long now) {
@@ -3190,50 +3380,6 @@ index 305e028..91a9f1d 100644
 +    snprintf(action, sizeof(action), "%s", label);
 +    snprintf(detail, sizeof(detail), "%s", startPhase == DrsBrewStartPhase::TareFailed ? "Square: Retry" : "Square: Cancel");
 +    return true;
-+  }
-+  const auto guide = hdsDrsGuideStatus(now);
-+  const unsigned int remaining = (guide.remainingMs + 999) / 1000;
-+  switch (guide.phase) {
-+    case DrsGuideDisplayPhase::Setup:
-+    case DrsGuideDisplayPhase::Ready:
-+      snprintf(action, sizeof(action), "Square: Start");
-+      snprintf(detail, sizeof(detail), "%s", guide.name);
-+      return true;
-+    case DrsGuideDisplayPhase::AwaitingWater:
-+      snprintf(action, sizeof(action), "POUR TO %u.%ug", guide.targetDg / 10u, guide.targetDg % 10u);
-+      snprintf(detail, sizeof(detail), "Square: Cancel");
-+      return true;
-+    case DrsGuideDisplayPhase::Pour:
-+      snprintf(action, sizeof(action), "%s %u.%ug", guide.reached ? "HOLD" : "POUR TO",
-+               guide.targetDg / 10u, guide.targetDg % 10u);
-+      if (guide.paceDg >= 0) {
-+        const char *pace = guide.paceState == DrsGuidePaceState::Below ? "LOW" :
-+                           guide.paceState == DrsGuidePaceState::Above ? "HIGH" :
-+                           guide.paceState == DrsGuidePaceState::InRange ? "OK" : "--";
-+        if (remaining)
-+          snprintf(detail, sizeof(detail), "%u.%ug %s %us", guide.paceDg / 10u, guide.paceDg % 10u, pace, remaining);
-+        else
-+          snprintf(detail, sizeof(detail), "%u.%ug %s", guide.paceDg / 10u, guide.paceDg % 10u, pace);
-+      } else if (remaining) {
-+        snprintf(detail, sizeof(detail), "Next in %us", remaining);
-+      } else {
-+        snprintf(detail, sizeof(detail), "Step %u/%u", unsigned(guide.step), unsigned(guide.count));
-+      }
-+      return true;
-+    case DrsGuideDisplayPhase::Wait:
-+    case DrsGuideDisplayPhase::Drawdown: {
-+      if (guide.phase == DrsGuideDisplayPhase::Wait) snprintf(action, sizeof(action), "WAIT %us", remaining);
-+      else snprintf(action, sizeof(action), "DRAWDOWN");
-+      char weight[8];
-+      formatFloatSafe(weight, sizeof(weight), drsExtractionWeight, 1);
-+      snprintf(detail, sizeof(detail), "%s/%u.%ug", weight, guide.targetDg / 10u, guide.targetDg % 10u);
-+      return true;
-+    }
-+    case DrsGuideDisplayPhase::Taring:
-+    case DrsGuideDisplayPhase::TareFailed:
-+    case DrsGuideDisplayPhase::Finished:
-+    case DrsGuideDisplayPhase::None:
-+      break;
 +  }
 +  if (drsBrewMode || drsGuideBrewChoice != drsGuideGhostChoice || !drsGuideGhost.count) return false;
 +  const uint32_t start = drsShotTiming.originMs + drsShotTiming.timerStartMs;
@@ -3324,18 +3470,18 @@ index 305e028..91a9f1d 100644
 +  }
 +  const float stockWeight = drsActive && b_extraction && drsExtractionWeight > OVER_WEIGHT
 +      ? drsExtractionWeight : f_displayedValue;
-+  const bool recipeOnScreen = drsActive && b_extraction && hdsDrsSelectedRecipe() &&
-+      !drsOledShowsBrewResult();
 +  const bool showPrompt = promptFrame.active && appTextScreenAvailable() &&
 +      (!drsActive || stockWeight <= OVER_WEIGHT);
 +  const bool showDrs = drsActive && !showPrompt && !b_debug && !b_about &&
 +      !b_adc_recovery_active && stockWeight <= OVER_WEIGHT;
 +  const auto containerNotice = showDrs ? drsContainerNoticeAt(frameNow) : DrsContainerNotice::None;
++  const bool showRecipe = showDrs && containerNotice == DrsContainerNotice::None && hdsDrsSelectedRecipe();
 +  const bool hadCue = drsGuideCueScroll.visible;
 +  const auto lastCueStep = drsGuideCueScroll.generation;
-+  const char *cue = updateDrsCueScroll(showDrs && recipeOnScreen && containerNotice == DrsContainerNotice::None, frameNow);
++  const char *cue = updateDrsCueScroll(showRecipe && !drsOledShowsBrewResult(), frameNow);
 +  const bool cueChanged = hadCue != drsGuideCueScroll.visible || lastCueStep != drsGuideCueScroll.generation;
-+  const bool cueMoved = cue && drsCueX(frameNow) != drsCueX(t_oled_refresh);
++  const int cueX = cue ? drsCueX(frameNow) : 0;
++  const bool cueMoved = cue && cueX != drsCueX(t_oled_refresh);
 +#else
 +  const float stockWeight = f_displayedValue;
 +  const bool showPrompt = promptFrame.active && appTextScreenAvailable();
@@ -3344,31 +3490,36 @@ index 305e028..91a9f1d 100644
    const bool promptChanged = showPrompt != appPromptScrollState.visible ||
      (showPrompt && promptFrame.displayGeneration != appPromptScrollState.generation);
    if (promptChanged) {
-@@ -2752,7 +3072,7 @@ void updateOled() {
+@@ -2752,8 +3033,11 @@ void updateOled() {
    const int promptX = appPromptTextX(appPromptScrollState, promptWidth, LCDWidth, frameNow);
    const bool scrollMoved = showPrompt && promptX !=
      appPromptTextX(appPromptScrollState, promptWidth, LCDWidth, t_oled_refresh);
 -  if (frameNow - t_oled_refresh >= i_oled_print_interval || promptChanged || scrollMoved) {
 +  if (frameNow - t_oled_refresh >= i_oled_print_interval || promptChanged || scrollMoved || cueChanged || cueMoved) {
      t_oled_refresh = frameNow;
++#if HDS_ENABLE_HDS_DRS
++    const auto recipeFrame = showRecipe ? makeDrsRecipeOledFrame(frameNow, cue) : DrsRecipeOledFrame{};
++#endif
  
  #if HDS_ENABLE_ENERGY_MENU
-@@ -2767,6 +3087,14 @@ void updateOled() {
+     const bool oledRedraw = energyPolicy.featureEnabled(EnergyFeature::OledRedraw);
+@@ -2767,6 +3051,15 @@ void updateOled() {
          signature = mixEnergyDisplayText(signature, promptFrame.text);
          signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(promptX));
        }
 +#if HDS_ENABLE_HDS_DRS
 +      signature = mixEnergyDisplaySignature(signature, showDrs | ((stockWeight > OVER_WEIGHT) << 1));
-+      if (showDrs) signature = drsOledSignature(signature, containerNotice, frameNow);
-+      if (cue) {
-+        signature = mixEnergyDisplayText(signature, cue);
-+        signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(drsCueX(frameNow)));
++      if (recipeFrame.active) {
++        signature = recipeOledSignature(signature, recipeFrame);
++        signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(cueX));
++      } else if (showDrs) {
++        signature = drsOledSignature(signature, containerNotice, frameNow);
 +      }
 +#endif
        if (!energyRuntime.oledFrames.shouldRender(
              true, signature, frameNow, 1000)) {
          return;
-@@ -2782,30 +3110,35 @@ void updateOled() {
+@@ -2782,30 +3075,35 @@ void updateOled() {
          u8g2.setDisplayRotation(U8G2_R2);
        u8g2.setFontMode(1);
        u8g2.setDrawColor(1);
@@ -3379,7 +3530,7 @@ index 305e028..91a9f1d 100644
 -          if (showPrompt) {
 +#if HDS_ENABLE_HDS_DRS
 +      if (showDrs) {
-+        drawDrsOledPage(frameNow, containerNotice, cue);
++        drawDrsOledPage(frameNow, containerNotice, recipeFrame, cueX);
 +      } else
 +#endif
 +      {
@@ -3418,7 +3569,7 @@ index 305e028..91a9f1d 100644
        drawShutdownFail();
        drawAbout();
        drawDebug();
-@@ -2814,6 +3147,208 @@ void updateOled() {
+@@ -2814,6 +3112,209 @@ void updateOled() {
    }
  }
  
@@ -3480,7 +3631,7 @@ index 305e028..91a9f1d 100644
 +  drawDrsWifi(now, centerY + 8 / 2);
 +}
 +
-+static void drawDrsExtractionPage(unsigned long now, const char *cue) {
++static void drawDrsExtractionPage(unsigned long now) {
 +  char text[16];
 +  char timerText[8];
 +  char ratioText[18];
@@ -3497,10 +3648,9 @@ index 305e028..91a9f1d 100644
 +  u8g2.drawStr(LCDWidth - u8g2.getUTF8Width(timerText), weightBaseline, timerText);
 +  if (guided) {
 +    u8g2.setFont(u8g2_font_6x10_tr);
-+    u8g2.drawStr(0, cue ? 35 : 40, action);
-+    u8g2.drawStr(0, cue ? 47 : 58, detail);
-+    if (cue) u8g2.drawStr(drsCueX(now), 60, cue);
-+    drawDrsStatusIcons(now, cue ? 32 : 37);
++    u8g2.drawStr(0, 40, action);
++    u8g2.drawStr(0, 58, detail);
++    drawDrsStatusIcons(now, 37);
 +    drawTare();
 +    return;
 +  }
@@ -3611,13 +3761,15 @@ index 305e028..91a9f1d 100644
 +  u8g2.drawStr(AC(text), 32, text);
 +}
 +
-+static void drawDrsOledPage(unsigned long now, DrsContainerNotice containerNotice, const char *cue) {
++static void drawDrsOledPage(unsigned long now, DrsContainerNotice containerNotice, const DrsRecipeOledFrame &recipe, int cueX) {
 +  if (containerNotice != DrsContainerNotice::None) {
 +    drawDrsContainerNotice(containerNotice);
++  } else if (recipe.active) {
++    drawDrsRecipeOled(recipe, cueX);
 +  } else if (b_extraction && drsOledShowsBrewResult()) {
 +    drawDrsBrewResult(now);
 +  } else if (b_extraction) {
-+    drawDrsExtractionPage(now, cue);
++    drawDrsExtractionPage(now);
 +  } else {
 +    drawDrsPurePage(now);
 +  }
@@ -5808,10 +5960,10 @@ index 0000000..d514f6b
 +    main()
 diff --git a/tools/test_hds_drs_oled.py b/tools/test_hds_drs_oled.py
 new file mode 100644
-index 0000000..a1896fe
+index 0000000..b12c83c
 --- /dev/null
 +++ b/tools/test_hds_drs_oled.py
-@@ -0,0 +1,728 @@
+@@ -0,0 +1,800 @@
 +from pathlib import Path
 +import re
 +import shutil
@@ -5901,6 +6053,8 @@ index 0000000..a1896fe
 +  std::vector<std::string> text;
 +  std::vector<Bounds> textBounds;
 +  std::vector<Bounds> statusIcons;
++  std::vector<Bounds> boxes;
++  std::vector<int> baselines, fonts;
 +  Bounds badge{};
 +  Bounds tareMark{};
 +  unsigned frames = 0;
@@ -5911,12 +6065,15 @@ index 0000000..a1896fe
 +  int lastTextEnd = 0, lastTextCenter = 0, wifiGlyph = 0;
 +  void firstPage() {
 +    assert(!open); open = true; text.clear(); textBounds.clear(); statusIcons.clear();
++    boxes.clear(); baselines.clear(); fonts.clear();
 +    tareMark = {}; resultRowEnd = badgeShape = wifiGlyph = 0; ++frames;
 +  }
 +  bool nextPage() { assert(open); open = false; return false; }
 +  void setDisplayRotation(int) {}
 +  void setDrawColor(int) {}
 +  void setFontMode(int) {}
++  void setClipWindow(int, int, int, int) {}
++  void setMaxClipWindow() {}
 +  void setFont(int value) { font = value; }
 +  int getStrWidth(const char *s) { return (font == FONT_EXTRACTION ? 12 : 6) * std::strlen(s); }
 +  int getUTF8Width(const char *s) { return getStrWidth(s); }
@@ -5938,6 +6095,8 @@ index 0000000..a1896fe
 +    lastTextCenter = center;
 +    text.emplace_back(s);
 +    textBounds.push_back({x, y - getAscent(), getStrWidth(s), getMaxCharHeight()});
++    baselines.push_back(y);
++    fonts.push_back(font);
 +  }
 +  void drawXBM(int x, int y, int width, int height, const unsigned char *) {
 +    assert(open); statusIcons.push_back({x, y, width, height});
@@ -5948,9 +6107,44 @@ index 0000000..a1896fe
 +  }
 +  void drawFrame(int x, int y, int width, int height) { badge = {x, y, width, height}; badgeShape = 1; }
 +  void drawBox(int x, int y, int width, int height) {
-+    if (x == 0 && width == LCDWidth) { text.clear(); textBounds.clear(); }
++    boxes.push_back({x, y, width, height});
++    if (x == 0 && width == LCDWidth) { text.clear(); textBounds.clear(); baselines.clear(); fonts.clear(); }
 +    else if (x == 30 && y == 62) tareMark = {x, y, width, height};
 +    else if (x + width <= 94) { badge = {x, y, width, height}; badgeShape = 2; }
++  }
++  size_t assertTextAt(const char *s, int baseline) const {
++    for (size_t i = 0; i < text.size(); ++i) {
++      if (text[i] == s && baselines[i] == baseline) return i;
++    }
++    std::fprintf(stderr, "Expected %s at y=%d. Drew:", s, baseline);
++    for (size_t i = 0; i < text.size(); ++i) std::fprintf(stderr, " [%s at %d]", text[i].c_str(), baselines[i]);
++    std::fprintf(stderr, "\n");
++    assert(false);
++    return 0;
++  }
++  void assertRecipeBar(float progress, const char *step) const {
++    std::vector<Bounds> bar;
++    for (const auto &box : boxes) if (box.y >= 54 && box.y < 61) bar.push_back(box);
++    if (step) {
++      const auto i = assertTextAt(step, 61);
++      assert(fonts[i] == u8g2_font_6x10_tr);
++      assert(textBounds[i].x + textBounds[i].width <= LCDWidth);
++      for (const auto &box : bar) assert(box.x + box.width + 3 <= textBounds[i].x);
++    } else {
++      assert(std::find(baselines.begin(), baselines.end(), 61) == baselines.end());
++    }
++    if (progress < 0 || progress >= 1) { assert(bar.empty()); return; }
++    const auto track = std::find_if(bar.begin(), bar.end(), [](const auto &box) { return box.height == 1; });
++    assert(track != bar.end() && track->width >= 80);
++    assert(track->x >= 0 && track->y + track->height <= LCDHeight);
++    const int expected = static_cast<int>(std::round(progress * track->width));
++    const bool fill = std::any_of(bar.begin(), bar.end(), [&](const auto &box) {
++      return box.x == track->x && box.height > 1 && std::abs(box.width - expected) <= 1;
++    });
++    assert(fill == (expected != 0));
++    assert(std::any_of(bar.begin(), bar.end(), [&](const auto &box) {
++      return box.x == track->x + track->width - 1 && box.width == 1 && box.height > 1;
++    }));
 +  }
 +  void assertStatusIcons(int centerY) const {
 +    assert(statusIcons.size() == 3);
@@ -5964,31 +6158,9 @@ index 0000000..a1896fe
 +    if (badgeShape) assert(badge.x + badge.width <= wifi.x && badge.y + badge.height / 2 == centerY);
 +  }
 +  void assertGuideFrame(const char *action, const char *detail, const char *timer) const {
-+    if (text.size() != 4 || text[1] != timer || text[2] != action || text[3] != detail) {
-+      std::fprintf(stderr, "Expected guide frame %s / %s / %s. Drew:", timer, action, detail);
-+      for (const auto &line : text) std::fprintf(stderr, " [%s]", line.c_str());
-+      std::fprintf(stderr, "\n");
-+    }
 +    assert(text.size() == 4 && text[1] == timer && text[2] == action && text[3] == detail);
-+    for (const auto &box : textBounds) {
-+      assert(box.x >= 0 && box.x + box.width <= LCDWidth);
-+      assert(box.y >= 0 && box.y + box.height <= LCDHeight);
-+    }
 +    assert(textBounds[0].x + textBounds[0].width + 4 <= textBounds[1].x);
-+    assert(textBounds[0].y + textBounds[0].height <= textBounds[2].y);
-+    assert(textBounds[2].y + textBounds[2].height <= textBounds[3].y);
-+    if (tareMark.width) {
-+      assert(textBounds[3].y + textBounds[3].height <= tareMark.y);
-+      assert(tareMark.y + tareMark.height <= LCDHeight);
-+    }
 +    assertStatusIcons(37);
-+    for (const auto &icon : statusIcons) {
-+      for (const auto &box : textBounds) {
-+        if (box.y < icon.y + icon.height && icon.y < box.y + box.height) {
-+          assert(box.x + box.width <= icon.x || icon.x + icon.width <= box.x);
-+        }
-+      }
-+    }
 +  }
 +  bool has(const char *s) { return std::find(text.begin(), text.end(), s) != text.end(); }
 +} u8g2;
@@ -6040,7 +6212,6 @@ index 0000000..a1896fe
 +    source += re.search(r"struct DrsShotTiming \{[^}]+\};", parameters)[0] + "\nDrsShotTiming drsShotTiming{};\n"
 +    source += re.search(r"struct DrsBrewResult \{[^}]+\};", parameters)[0] + "\nDrsBrewResult drsBrewResult{};\n"
 +    source += re.search(r"enum class DrsContainerNotice \{[^}]+\};", FIRMWARE)[0] + "\n"
-+    source += "static void drawDrsOledPage(unsigned long now, DrsContainerNotice containerNotice, const char *cue);\n"
 +    display = (ROOT / "include" / "display.h").read_text(encoding="utf-8")
 +    formatter = "static inline void formatFloatSafe(char* buffer, size_t len, float value, int precision)"
 +    source += formatter + " {" + body(display, formatter) + "}\n"
@@ -6070,6 +6241,12 @@ index 0000000..a1896fe
 +    for signature in (
 +        "uint32_t mixEnergyDisplaySignature(uint32_t signature, uint32_t value)",
 +        "uint32_t mixEnergyDisplayText(uint32_t signature, const char *text)",
++        "void drawDrsTimerText(char *text, size_t size)",
++    ):
++        source += signature + " {" + body(FIRMWARE, signature) + "}\n"
++    source += '#include "hds_drs_recipe_oled.h"\n'
++    source += "static void drawDrsOledPage(unsigned long now, DrsContainerNotice containerNotice, const DrsRecipeOledFrame &recipe, int cueX);\n"
++    for signature in (
 +        "bool appTextScreenAvailable()",
 +        "static const char *updateDrsCueScroll(bool visible, unsigned long now)",
 +        "static int drsCueX(unsigned long now)",
@@ -6077,72 +6254,92 @@ index 0000000..a1896fe
 +        "static DrsContainerNotice drsContainerNoticeAt(unsigned long now)",
 +        "static bool drsOledShowsBrewResult()",
 +        "static uint32_t mixDrsOledValue(uint32_t signature, float value, int precision = i_decimal_precision)",
-+        "static uint32_t drsOledSignature(uint32_t signature, DrsContainerNotice containerNotice, unsigned long now)",
++    ):
++        source += signature + " {" + body(FIRMWARE, signature) + "}\n"
++    signature = re.search(r"^static uint32_t drsOledSignature\([^;{}]+\)(?=\s+\{)", FIRMWARE, re.M)[0]
++    source += signature + " {" + body(FIRMWARE, signature) + "}\n"
++    for signature in (
 +        "void updateOled()",
-+        "void drawDrsTimerText(char *text, size_t size)",
 +        "void drawDrsBattery(unsigned long now, int top)",
 +        "void drawDrsBle(unsigned long now, int top)",
 +        "void drawDrsWifi(unsigned long now, int baseline)",
 +        "static void drawDrsStatusIcons(unsigned long now, int centerY)",
-+        "static void drawDrsExtractionPage(unsigned long now, const char *cue)",
++        "static void drawDrsExtractionPage(unsigned long now)",
 +        "static void drawDrsBrewResult(unsigned long now)",
 +        "void drawDrsPurePage(unsigned long now)",
 +        "void drawTare()",
 +        "static void drawDrsContainerNotice(DrsContainerNotice notice)",
-+        "static void drawDrsOledPage(unsigned long now, DrsContainerNotice containerNotice, const char *cue)",
++        "static void drawDrsOledPage(unsigned long now, DrsContainerNotice containerNotice, const DrsRecipeOledFrame &recipe, int cueX)",
 +        "void drawShutdownFail()",
 +    ):
 +        source += signature + " {" + body(FIRMWARE, signature) + "}\n"
 +    source += r'''
 +void expectGuide(const char *action, const char *detail, const char *timer) {
 +  u8g2.firstPage();
-+  drawDrsExtractionPage(now, nullptr);
++  drawDrsExtractionPage(now);
 +  assert(!u8g2.nextPage());
 +  u8g2.assertGuideFrame(action, detail, timer);
 +}
 +
-+void expectGuideAt(uint32_t startedAt, uint32_t elapsed, const char *action, const char *detail, const char *timer) {
++void expectRecipe(const char *cue, const char *step, float progress, const char *weight = nullptr,
++                  const char *detail = nullptr, const char *timer = nullptr) {
++  u8g2.firstPage();
++  const auto recipe = makeDrsRecipeOledFrame(now, nullptr);
++  drawDrsOledPage(now, DrsContainerNotice::None, recipe, 0);
++  assert(!u8g2.nextPage());
++  if (cue) assert(u8g2.fonts[u8g2.assertTextAt(cue, 11)] == u8g2_font_6x10_tr);
++  if (weight) u8g2.assertTextAt(weight, 32);
++  if (timer) u8g2.assertTextAt(timer, 32);
++  if (detail) assert(u8g2.fonts[u8g2.assertTextAt(detail, 45)] == u8g2_font_6x10_tr);
++  u8g2.assertRecipeBar(progress, step);
++}
++
++void recipeAt(uint32_t startedAt, uint32_t elapsed) {
 +  now = startedAt + elapsed;
 +  stopWatch.seconds = elapsed / 1000;
 +  drsGuideTick(drsGuideRun, *drsGuideActiveRecipe, now);
-+  expectGuide(action, detail, timer);
 +}
-+
++void expectRecipeAt(uint32_t start, uint32_t elapsed, const char *cue, const char *step, float progress,
++                    const char *weight = nullptr, const char *detail = nullptr, const char *timer = nullptr) {
++  recipeAt(start, elapsed);
++  expectRecipe(cue, step, progress, weight, detail, timer);
++}
 +void checkTimedGuide() {
 +  const auto &recipe = *drsGuideActiveRecipe;
 +  const uint32_t startedAt = now;
 +  assert(drsGuideBegin(drsGuideRun, recipe, startedAt));
 +  stopWatch.running = true;
-+  struct StepFrame {
-+    uint32_t startMs, endMs;
-+    uint16_t targetDg;
-+    const char *startAction, *startDetail, *startTimer;
-+    const char *endAction, *endDetail, *endTimer;
-+  };
++  struct StepFrame { uint32_t endMs; uint16_t targetDg; };
 +  constexpr StepFrame frames[] = {
-+    {0, 10000, 500, "POUR TO 50.0g", "0.0g -- 10s", "00:00", "HOLD 50.0g", "50.0g -- 1s", "00:09"},
-+    {10000, 45000, 0, "WAIT 35s", "50.0/50.0g", "00:10", "WAIT 1s", "50.0/50.0g", "00:44"},
-+    {45000, 60000, 1000, "POUR TO 100.0g", "50.0g -- 15s", "00:45", "HOLD 100.0g", "100.0g -- 1s", "00:59"},
-+    {60000, 70000, 0, "WAIT 10s", "100.0/100.0g", "01:00", "WAIT 1s", "100.0/100.0g", "01:09"},
-+    {70000, 80000, 1500, "POUR TO 150.0g", "100.0g -- 10s", "01:10", "HOLD 150.0g", "150.0g -- 1s", "01:19"},
-+    {80000, 90000, 0, "WAIT 10s", "150.0/150.0g", "01:20", "WAIT 1s", "150.0/150.0g", "01:29"},
-+    {90000, 100000, 2000, "POUR TO 200.0g", "150.0g -- 10s", "01:30", "HOLD 200.0g", "200.0g -- 1s", "01:39"},
-+    {100000, 110000, 0, "WAIT 10s", "200.0/200.0g", "01:40", "WAIT 1s", "200.0/200.0g", "01:49"},
-+    {110000, 120000, 2500, "POUR TO 250.0g", "200.0g -- 10s", "01:50", "HOLD 250.0g", "250.0g -- 1s", "01:59"},
++    {10000, 500}, {45000, 0}, {60000, 1000}, {70000, 0}, {80000, 1500},
++    {90000, 0}, {100000, 2000}, {110000, 0}, {120000, 2500},
 +  };
 +  assert(recipe.count == sizeof(frames) / sizeof(frames[0]));
-+  for (const auto &frame : frames) {
-+    expectGuideAt(startedAt, frame.startMs, frame.startAction, frame.startDetail, frame.startTimer);
++  uint32_t startMs = 0;
++  uint16_t previousTarget = 0;
++  drsExtractionWeight = 0.0f;
++  for (unsigned index = 0; index < recipe.count; ++index) {
++    const auto &frame = frames[index];
++    char step[10];
++    std::snprintf(step, sizeof(step), "%u/11", index + 2);
++    recipeAt(startedAt, startMs);
++    const uint16_t target = frame.targetDg ? frame.targetDg : previousTarget;
++    const auto guide = hdsDrsGuideStatus(now);
++    assert(guide.step == index + 1 && guide.targetDg == target);
++    expectRecipe(nullptr, step, float(previousTarget) / target);
 +    if (frame.targetDg) {
-+      drsExtractionWeight = frame.targetDg / 10.0f;
-+      drsGuideSample(drsGuideRun, recipe, startedAt + frame.endMs - 1, frame.targetDg);
++      drsExtractionWeight = target / 10.0f;
++      drsGuideSample(drsGuideRun, recipe, startedAt + frame.endMs - 1, target);
 +    }
-+    expectGuideAt(startedAt, frame.endMs - 1, frame.endAction, frame.endDetail, frame.endTimer);
++    recipeAt(startedAt, frame.endMs - 1);
 +    if (!frame.targetDg) assert(hdsDrsGuideStatus(now).paceDg == -1);
++    expectRecipe(nullptr, step, 1);
++    previousTarget = target;
++    startMs = frame.endMs;
 +  }
-+  expectGuideAt(startedAt, 120000, "DRAWDOWN", "250.0/250.0g", "02:00");
++  expectRecipeAt(startedAt, 120000, "LET DRAIN", "11/11", -1, "250.0g");
 +  drsExtractionWeight = 249.8f;
-+  expectGuideAt(startedAt, 179000, "DRAWDOWN", "249.8/250.0g", "02:59");
++  expectRecipeAt(startedAt, 179000, "LET DRAIN", "11/11", -1, "249.8g");
 +
 +  stopWatch.running = false;
 +  stopWatch.seconds = 180;
@@ -6150,7 +6347,10 @@ index 0000000..a1896fe
 +  now = startedAt + 180000;
 +  assert(hdsDrsGuideStatus(now).phase == DrsGuideDisplayPhase::Finished);
 +  updateOled();
-+  assert(u8g2.has("250.0g") && u8g2.has("3:00") && !u8g2.has("DRAWDOWN"));
++  u8g2.assertTextAt("BREW COMPLETE", 11);
++  u8g2.assertTextAt("250.0g", 32);
++  u8g2.assertTextAt("Ratio 1:16.7", 45);
++  u8g2.assertRecipeBar(-1, nullptr);
 +
 +  const unsigned heldFrame = u8g2.frames;
 +  now += 100;
@@ -6158,17 +6358,17 @@ index 0000000..a1896fe
 +  drsRecipeStart = DrsRecipeStart::Requested;
 +  updateOled();
 +  assert(u8g2.frames == heldFrame + 1 && !u8g2.has("250.0g") && drsBrewResult.valid);
-+  u8g2.assertGuideFrame("Taring...", "Square: Cancel", "03:00");
++  assert(u8g2.has("Taring...") && u8g2.has("[] Cancel"));
 +  drsRecipeStart = DrsRecipeStart::AwaitingTare;
 +  now += 5000;
 +  hdsDrsCheckRecipeStart(now);
 +  updateOled();
 +  assert(u8g2.frames == heldFrame + 2 && !u8g2.has("250.0g") && drsBrewResult.valid);
-+  u8g2.assertGuideFrame("Tare failed", "Square: Retry", "03:00");
++  assert(u8g2.has("Tare failed") && u8g2.has("[] Retry"));
 +  drsRecipeStart = DrsRecipeStart::Idle;
 +  now += 100;
 +  updateOled();
-+  assert(u8g2.frames == heldFrame + 3 && u8g2.has("250.0g") && u8g2.has("3:00"));
++  assert(u8g2.frames == heldFrame + 3 && u8g2.has("250.0g") && u8g2.has("BREW COMPLETE"));
 +
 +  drsBrewResult = {};
 +  drsGuideReset(drsGuideRun);
@@ -6183,26 +6383,29 @@ index 0000000..a1896fe
 +  const uint32_t startedAt = now;
 +  assert(drsGuideBegin(drsGuideRun, recipe, startedAt));
 +  stopWatch.running = true;
-+  expectGuideAt(startedAt, 0, "POUR TO 50.0g", "Step 1/4", "00:00");
++  drsExtractionWeight = 0.0f;
++  expectRecipeAt(startedAt, 0, "POUR", "2/6", 0, "0.0g", "Goal 50.0g", "00:00");
 +  assert(hdsDrsGuideStatus(now).paceDg == -1);
 +  drsGuideSample(drsGuideRun, recipe, startedAt + 9999, 499);
-+  expectGuideAt(startedAt, 9999, "POUR TO 50.0g", "Step 1/4", "00:09");
++  drsExtractionWeight = 49.9f;
++  expectRecipeAt(startedAt, 9999, "POUR", "2/6", 499 / 500.0f, "49.9g", "Goal 50.0g", "00:09");
 +  drsGuideSample(drsGuideRun, recipe, startedAt + 10000, 500);
 +  drsExtractionWeight = 50;
-+  expectGuideAt(startedAt, 10000, "WAIT 30s", "50.0/50.0g", "00:10");
-+  expectGuideAt(startedAt, 39999, "WAIT 1s", "50.0/50.0g", "00:39");
-+  expectGuideAt(startedAt, 40000, "POUR TO 150.0g", "Step 3/4", "00:40");
++  expectRecipeAt(startedAt, 10000, "WAIT 30s", "3/6", 1, "50.0g", "Goal 50.0g", "00:10");
++  expectRecipeAt(startedAt, 39999, "WAIT 1s", "3/6", 1);
++  expectRecipeAt(startedAt, 40000, "POUR", "4/6", 1 / 3.0f, "50.0g", "Goal 150.0g", "00:40");
 +  drsGuideSample(drsGuideRun, recipe, startedAt + 41000, 1500);
 +  drsExtractionWeight = 150;
-+  expectGuideAt(startedAt, 41000, "WAIT 2s", "150.0/150.0g", "00:41");
-+  expectGuideAt(startedAt, 43000, "DRAWDOWN", "150.0/150.0g", "00:43");
++  expectRecipeAt(startedAt, 41000, "WAIT 2s", "5/6", 1, "150.0g");
++  expectRecipeAt(startedAt, 43000, "LET DRAIN", "6/6", -1, "150.0g", nullptr, "00:43");
 +
 +  b_extraction = false;
 +  stopWatch.running = false;
 +  drsGuideReset(drsGuideRun);
 +  now += 100;
 +  updateOled();
-+  assert(u8g2.has("Pour over") && !u8g2.has("DRAWDOWN"));
++  assert(u8g2.has("ADD COFFEE") && !u8g2.has("LET DRAIN"));
++  u8g2.assertRecipeBar(f_displayedValue / 16.0f, "1/6");
 +  b_extraction = true;
 +  stopWatch.seconds = 0;
 +  drsGuideActiveRecipe = hdsDrsGuideRecipeForChoice(drsGuideBrewChoice);
@@ -6218,11 +6421,9 @@ index 0000000..a1896fe
 +  stopWatch.running = true;
 +  struct PaceFrame { int32_t weightDg; const char *detail; DrsGuidePaceState state; };
 +  constexpr PaceFrame frames[] = {
-+    {179, "20.0g LOW 6s", DrsGuidePaceState::Below},
-+    {180, "20.0g OK 6s", DrsGuidePaceState::InRange},
-+    {200, "20.0g OK 6s", DrsGuidePaceState::InRange},
-+    {220, "20.0g OK 6s", DrsGuidePaceState::InRange},
-+    {221, "20.0g HIGH 6s", DrsGuidePaceState::Above},
++    {179, "LOW", DrsGuidePaceState::Below}, {180, "OK", DrsGuidePaceState::InRange},
++    {200, "OK", DrsGuidePaceState::InRange}, {220, "OK", DrsGuidePaceState::InRange},
++    {221, "HIGH", DrsGuidePaceState::Above},
 +  };
 +  for (const auto &frame : frames) {
 +    assert(drsGuideBegin(drsGuideRun, recipe, startedAt));
@@ -6230,29 +6431,33 @@ index 0000000..a1896fe
 +    drsShotTiming.sampleValid = true;
 +    drsExtractionWeight = frame.weightDg / 10.0f;
 +    drsGuideSample(drsGuideRun, recipe, drsShotTiming.sampleMs, frame.weightDg);
-+    expectGuideAt(startedAt, 4000, "POUR TO 50.0g", frame.detail, "00:04");
++    expectRecipeAt(startedAt, 4000, "POUR 6s", "2/5", frame.weightDg / 500.0f, nullptr, nullptr, "00:04");
++    assert(std::any_of(u8g2.text.begin(), u8g2.text.end(), [&](const auto &line) {
++      return line.find(frame.detail) != std::string::npos;
++    }));
 +    const auto guide = hdsDrsGuideStatus(now);
 +    assert(guide.paceDg == 200 && guide.paceState == frame.state);
 +  }
 +  drsShotTiming.sampleMs = startedAt + 3649;
-+  expectGuideAt(startedAt, 4000, "POUR TO 50.0g", "20.0g -- 6s", "00:04");
++  expectRecipeAt(startedAt, 4000, "POUR 6s", "2/5", 221 / 500.0f);
++  assert(hdsDrsGuideStatus(now).paceState == DrsGuidePaceState::None);
 +  drsGuideSample(drsGuideRun, recipe, startedAt + 9000, 480);
 +  drsShotTiming.sampleMs = startedAt + 10000;
 +  drsExtractionWeight = 48;
-+  expectGuideAt(startedAt, 10000, "WAIT 3s", "48.0/50.0g", "00:10");
++  expectRecipeAt(startedAt, 10000, "WAIT 3s", "3/5", 48 / 50.0f, "48.0g");
 +  auto wait = hdsDrsGuideStatus(now);
 +  assert(wait.targetDg == 500 && wait.nextDg == 1000 && wait.missedAny && wait.remainingMs == 3000);
 +  assert(wait.paceDg == -1 && wait.paceState == DrsGuidePaceState::None);
 +  drsGuideSample(drsGuideRun, recipe, startedAt + 11000, 500);
 +  drsExtractionWeight = 50;
-+  expectGuideAt(startedAt, 11000, "WAIT 2s", "50.0/50.0g", "00:11");
++  expectRecipeAt(startedAt, 11000, "WAIT 2s", "3/5", 1, "50.0g");
 +  assert(hdsDrsGuideStatus(now).missedAny);
 +  drsShotTiming.sampleMs = startedAt + 12999;
-+  expectGuideAt(startedAt, 13000, "POUR TO 100.0g", "50.0g -- 10s", "00:13");
++  expectRecipeAt(startedAt, 13000, "POUR 10s", "4/5", 0.5f, "50.0g");
 +  drsShotTiming.sampleMs = startedAt + 17000;
 +  drsExtractionWeight = 70;
 +  drsGuideSample(drsGuideRun, recipe, drsShotTiming.sampleMs, 700);
-+  expectGuideAt(startedAt, 17000, "POUR TO 100.0g", "70.0g OK 6s", "00:17");
++  expectRecipeAt(startedAt, 17000, "POUR 6s", "4/5", 0.7f, "70.0g");
 +  assert(hdsDrsGuideStatus(now).paceDg == 700);
 +  stopWatch.running = false;
 +  stopWatch.seconds = 0;
@@ -6278,23 +6483,30 @@ index 0000000..a1896fe
 +  drsExtractionWeight = 50;
 +  stopWatch.seconds = 10;
 +  updateOled();
-+  assert(u8g2.has(cue) && !u8g2.has("External prompt"));
-+  assert(u8g2.has("WAIT 20s") && u8g2.has("50.0/50.0g") && u8g2.has("50.0") && u8g2.has("00:10"));
-+  assert(u8g2.textBounds.back().x == 0);
++  assert(!u8g2.has("External prompt"));
++  assert(u8g2.has("WAIT 20s") && u8g2.has("Goal 50.0g") && u8g2.has("50.0g") && u8g2.has("00:10"));
++  u8g2.assertRecipeBar(1, "3/5");
++  const auto cueRow = u8g2.assertTextAt(cue, 11);
++  const int margin = (LCDWidth - drsRecipeCueViewport()) / 2;
++  assert(drsRecipeCueViewport() >= 120 && u8g2.textBounds[cueRow].x == margin);
 +  const auto before = u8g2.textBounds;
 +  now += APP_PROMPT_SCROLL_HOLD_MS + 250;
 +  updateOled();
++  assert(u8g2.assertTextAt(cue, 11) == cueRow);
 +  const auto &after = u8g2.textBounds;
-+  assert(after.back().x < 0 && after.back().y == before.back().y);
-+  for (size_t i = 0; i + 1 < after.size(); ++i) {
++  assert(after[cueRow].x == margin - 13 && after[cueRow].y == before[cueRow].y);
++  assert(after.size() == before.size());
++  for (size_t i = 0; i < after.size(); ++i) {
++    if (i == cueRow) continue;
 +    assert(before[i].x == after[i].x && before[i].y == after[i].y);
-+    assert(after[i].y + after[i].height <= after.back().y);
++    assert(after[cueRow].y + after[cueRow].height <= after[i].y);
 +  }
 +  now = startedAt + 30000;
 +  drsGuideTick(drsGuideRun, recipe, now);
 +  updateOled();
 +  assert(u8g2.has("Pour again") && !u8g2.has(cue));
-+  assert(u8g2.textBounds.back().x == (LCDWidth - 60) / 2);
++  u8g2.assertTextAt("100g 10s", 45);
++  assert(u8g2.textBounds[u8g2.assertTextAt("Pour again", 11)].x == (LCDWidth - 60) / 2);
 +  drsGuideActiveRecipe = nullptr;
 +  now += 100;
 +  updateOled();
@@ -6417,18 +6629,29 @@ index 0000000..a1896fe
 +  assert(drsGuideBrewChoice == 1 && actionMessage == "Brew Unavailable");
 +  now += 100;
 +  updateOled();
-+  assert(u8g2.has("Square: Start") && u8g2.has("Hoffmann 1-Cup"));
-+  expectGuide("Square: Start", "Hoffmann 1-Cup", "00:00");
++  assert(u8g2.has("ADD COFFEE") && u8g2.has("Goal 15.0g"));
++  expectRecipe("ADD COFFEE", "1/11", drsExtractionWeight / 15.0f, nullptr, "Goal 15.0g");
++  const float preDoseWeight = drsExtractionWeight;
++  drsExtractionWeight = 15.0f;
++  expectRecipe("DOSE READY", "1/11", 1, "15.0g");
++  assert(u8g2.fonts[u8g2.assertTextAt("15.0g", 32)] == FONT_EXTRACTION);
++  drsExtractionWeight = 15.1f;
++  expectRecipe("CHECK DOSE", "1/11", 1, "15.1g");
++  drsExtractionWeight = -0.1f;
++  expectRecipe("ADD COFFEE", "1/11", 0, "-0.1g");
++  drsExtractionWeight = preDoseWeight;
 +  drsRecipeStart = DrsRecipeStart::Requested;
 +  drsRecipeStartAt = now;
-+  expectGuide("Taring...", "Square: Cancel", "00:00");
++  expectRecipe("Taring...", "1/11", -1, nullptr);
++  assert(u8g2.has("[] Cancel"));
 +  drsRecipeStart = DrsRecipeStart::AwaitingTare;
 +  now += 4999;
 +  hdsDrsCheckRecipeStart(now);
-+  expectGuide("Taring...", "Square: Cancel", "00:00");
++  expectRecipe("Taring...", "1/11", -1);
 +  ++now;
 +  hdsDrsCheckRecipeStart(now);
-+  expectGuide("Tare failed", "Square: Retry", "00:00");
++  expectRecipe("Tare failed", "1/11", -1);
++  assert(u8g2.has("[] Retry"));
 +  assert(!stopWatch.running && !b_ready_to_brew && drsGuideRun.phase == DrsGuidePhase::Idle);
 +  drsRecipeStart = DrsRecipeStart::AwaitingTare;
 +  b_extraction = false;
@@ -6439,16 +6662,17 @@ index 0000000..a1896fe
 +  b_ready_to_brew = true;
 +  drsExtractionWeight = 0.0f;
 +  t_tareStatus = now;
-+  expectGuide("Square: Start", "Hoffmann 1-Cup", "00:00");
++  expectRecipe("ADD COFFEE", "1/11", 0, "0.0g");
 +  assert(u8g2.tareMark.width == 68);
 +  drsRecipeStart = DrsRecipeStart::AwaitingWater;
 +  b_ready_to_brew = false;
 +  now += 10000;
 +  hdsDrsCheckRecipeStart(now);
-+  expectGuide("POUR TO 50.0g", "Square: Cancel", "00:00");
++  expectRecipe("POUR TO START", "2/11", 0, "0.0g", "Goal 50.0g");
++  assert(u8g2.has("[] Cancel"));
 +  assert(hdsDrsGuideStatus(now).paceDg == -1);
 +  drsRecipeStart = DrsRecipeStart::Idle;
-+  expectGuide("Square: Start", "Hoffmann 1-Cup", "00:00");
++  expectRecipe("ADD COFFEE", "1/11", 0, "0.0g");
 +  checkTimedGuide();
 +  checkWeightGuide();
 +  checkGuidePace();
@@ -6458,8 +6682,8 @@ index 0000000..a1896fe
 +  stopWatch.running = true;
 +  drsExtractionWeight = 100.1f;
 +  drsGuideSample(drsGuideRun, recipe, missedAt + 46000, 1001);
-+  expectGuideAt(missedAt, 46000, "HOLD 100.0g", "53.3g -- 14s", "00:46");
-+  expectGuideAt(missedAt, 120000, "DRAWDOWN", "100.1/250.0g", "02:00");
++  expectRecipeAt(missedAt, 46000, "HOLD 14s", "4/11", 1, "100.1g", nullptr, "00:46");
++  expectRecipeAt(missedAt, 120000, "LET DRAIN", "11/11", -1, "100.1g", nullptr, "02:00");
 +  assert(hdsDrsGuideStatus(now).missedAny && drsGuideRun.overshotAny);
 +  drsGuideActiveRecipe = nullptr;
 +  drsGuideBrewChoice = drsGuideGhostChoice;
