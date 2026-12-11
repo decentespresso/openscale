@@ -194,8 +194,9 @@ Older firmware still uses **Prepare recipe**, **Tare**, and **Start recipe**
 when the scale shows `Square: Start`; follow its OLED for the recipe steps.
 
 In **Settings > SofronioDRS > Brew**, choose free brewing, a built-in recipe,
-or your saved custom recipe. From weighing, hold both buttons to open the
-menu. Tap **Circle** to navigate and **Square** to cycle the **Brew** row.
+or your saved custom recipe. While weighing with SofronioDRS active, hold
+**Square** and **Circle** to open its menu directly. Select **Back** to return
+to weighing. Tap **Circle** to navigate and **Square** to cycle the **Brew** row.
 The **Custom** slot is the last recipe saved to the scale; select it again
 after a reboot. In pour-over mode, place the dosed dripper and server on
 the scale and tap **Square** once to tare and arm the recipe without WiFi.

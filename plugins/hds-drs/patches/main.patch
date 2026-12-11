@@ -1915,7 +1915,7 @@ index 4a40df7..5e36cd3 100644
  
  inline bool integrationRestartSafe(bool shutdownUnconfirmed, bool relayOn,
 diff --git a/include/menu.h b/include/menu.h
-index ccde835..b52b9bc 100644
+index ccde835..2f44725 100644
 --- a/include/menu.h
 +++ b/include/menu.h
 @@ -5,6 +5,10 @@
@@ -1988,7 +1988,17 @@ index ccde835..b52b9bc 100644
    &menuDisplay,
    &menuPower,
  #if HDS_ENABLE_GRINDER
-@@ -364,7 +413,7 @@ void toggleAppText() {
+@@ -335,6 +384,9 @@ void exitMenu() {
+   grinderResumeAfterMenu();
+ #endif
+   leaveMenu();
++#if HDS_ENABLE_HDS_DRS
++  drsMenuDirectEntry = false;
++#endif
+ #if HDS_ENABLE_GRINDER
+   b_grinderMenuDirectEntry = false;
+ #endif
+@@ -364,7 +416,7 @@ void toggleAppText() {
    invalidateEnergyOledFrame();
  }
  
@@ -1997,7 +2007,7 @@ index ccde835..b52b9bc 100644
  void blockIntegrationChange() {
  #if HDS_ENABLE_GRINDER
    if (grinderRuntime.shutdownUnconfirmed && grinderRuntime.state == GRINDER_STATE_ERROR) {
-@@ -387,6 +436,17 @@ void toggleIntegration(IntegrationMode mode) {
+@@ -387,6 +439,17 @@ void toggleIntegration(IntegrationMode mode) {
      showStoredAction("Integration", next != IntegrationMode::None, false);
      return;
    }
@@ -2015,7 +2025,7 @@ index ccde835..b52b9bc 100644
  #if HDS_ENABLE_GRINDER
    grinderFlushSettingsIfDirty();
    grinderSettings.enabled = false;
-@@ -410,6 +470,10 @@ void toggleIntegration(IntegrationMode mode) {
+@@ -410,6 +473,10 @@ void toggleIntegration(IntegrationMode mode) {
    pressensorSettings.enabled = next == IntegrationMode::Pressensor;
    pressensorShot.pressureReady = true;
    if (pressensorSettings.enabled) pressensorApplyLinkTarget();
@@ -2026,7 +2036,7 @@ index ccde835..b52b9bc 100644
  #endif
    refreshMenuRows();
    showStoredAction("Integration", next != IntegrationMode::None, true);
-@@ -1697,7 +1761,135 @@ void calibrateVoltage() {
+@@ -1697,7 +1764,135 @@ void calibrateVoltage() {
    Serial.println(f_batteryCalibrationFactor);
  }
  
@@ -2162,12 +2172,26 @@ index ccde835..b52b9bc 100644
    updateToggleLabel(menuAppTextLabel, appTextIsEnabled());
    updateToggleLabel(menuHeartbeatLabel, b_requireHeartBeat);
    updateToggleLabel(menuBleButtonsLabel, b_btnFuncWhileConnected);
-@@ -1813,6 +2005,11 @@ void selectMenu() {
+@@ -1773,6 +1968,12 @@ void backMenu() {
+     exitMenu();
+     return;
+   }
++#if HDS_ENABLE_HDS_DRS
++  if (currentMenu == drsMenu && drsMenuDirectEntry) {
++    exitMenu();
++    return;
++  }
++#endif
+ #if HDS_ENABLE_GRINDER
+   if (currentMenu == grinderMenu && b_grinderMenuDirectEntry) {
+     exitMenu();
+@@ -1813,6 +2014,12 @@ void selectMenu() {
      } else if (currentSelection == &menuConnections) {
        currentMenu = connectionsMenu;
        currentMenuSize = connectionsMenuSize();
 +#if HDS_ENABLE_HDS_DRS
 +    } else if (currentSelection == &menuDrs) {
++      drsMenuDirectEntry = false;
 +      currentMenu = drsMenu;
 +      currentMenuSize = getMenuSize(drsMenu);
 +#endif
@@ -2175,7 +2199,7 @@ index ccde835..b52b9bc 100644
        currentMenu = displayMenu;
        currentMenuSize = getMenuSize(displayMenu);
 diff --git a/include/parameter.h b/include/parameter.h
-index 9b82ae5..bf35998 100644
+index 9b82ae5..82d978b 100644
 --- a/include/parameter.h
 +++ b/include/parameter.h
 @@ -185,6 +185,153 @@ inline bool websocketHasClients() {
@@ -2356,6 +2380,16 @@ index 9b82ae5..bf35998 100644
  portMUX_TYPE wsPendingMux = portMUX_INITIALIZER_UNLOCKED;
  volatile uint32_t wsPendingMask = 0;
  volatile uint8_t pendingSamplesInUse = 0;
+@@ -308,6 +472,9 @@ unsigned long t_power_on_button = 0;  // Variable to store the timestamp when th
+ bool b_button_pressed = false;        // Boolean flag to indicate whether the button is currently pressed
+ bool b_buttonChordSuppressUntilRelease = false;
+ unsigned long menuChordPressedAt = 0;
++#if HDS_ENABLE_HDS_DRS
++bool drsMenuDirectEntry = false;
++#endif
+ #if HDS_ENABLE_GRINDER
+ bool b_grinderMenuDirectEntry = false;
+ #endif
 diff --git a/include/tap_detection.h b/include/tap_detection.h
 index 05ec99b..018d3ca 100644
 --- a/include/tap_detection.h
@@ -2823,7 +2857,7 @@ index 3afe261..2ad9432 100644
  extends = env:esp32s3
  custom_sdkconfig = file://sdkconfig.energy-menu.defaults
 diff --git a/src/hds.ino b/src/hds.ino
-index 305e028..b4098d7 100644
+index 305e028..91a9f1d 100644
 --- a/src/hds.ino
 +++ b/src/hds.ino
 @@ -4,6 +4,10 @@
@@ -2948,7 +2982,21 @@ index 305e028..b4098d7 100644
      menuChordPressedAt = 0;
      return false;
    }
-@@ -1055,6 +1115,10 @@ void setup() {
+@@ -910,6 +970,13 @@ bool handleMenuChord() {
+     currentMenuSize = getMenuSize(grinderMenu);
+   }
+   grinderPauseForMenu();
++#endif
++#if HDS_ENABLE_HDS_DRS
++  drsMenuDirectEntry = drsMenuRequested;
++  if (drsMenuDirectEntry) {
++    currentMenu = drsMenu;
++    currentMenuSize = getMenuSize(drsMenu);
++  }
+ #endif
+   currentIndex = 0;
+   currentSelection = currentMenu[currentIndex];
+@@ -1055,6 +1122,10 @@ void setup() {
      Serial.println("Integration settings init failed!");
      while (true) delay(1000);
    }
@@ -2959,7 +3007,7 @@ index 305e028..b4098d7 100644
  #endif
  
    b_quickBoot = storageGetBool(KEY_QUICK_BOOT, false);
-@@ -1068,7 +1132,7 @@ void setup() {
+@@ -1068,7 +1139,7 @@ void setup() {
    usbCallbacks.setTrackingUpdateInterval = setTrackingUpdateInterval;
    usbCallbacks.buttonSquare_Pressed = buttonSquare_Pressed;
    usbCallbacks.buttonCircle_Pressed = buttonCircle_Pressed;
@@ -2968,7 +3016,7 @@ index 305e028..b4098d7 100644
  #ifdef ESP32
    releaseWakePinsFromRtcMode();
  #endif
-@@ -1314,6 +1378,11 @@ void setup() {
+@@ -1314,6 +1385,11 @@ void setup() {
    b_autoSleep = storageGetBool(KEY_AUTO_SLEEP, true);
    b_tapTareEnabled = storageGetBool(KEY_TAP_TARE, false);
    b_tapTimerEnabled = storageGetBool(KEY_TAP_TIMER, false);
@@ -2980,7 +3028,7 @@ index 305e028..b4098d7 100644
    if (b_mode > 1) {
      b_mode = 0;
      storagePutInt(KEY_MODE, b_mode);
-@@ -1718,6 +1787,9 @@ void pureScale() {
+@@ -1718,6 +1794,9 @@ void pureScale() {
  #endif
    static unsigned long t_zeroDisplayMismatch = 0;
  
@@ -2990,7 +3038,7 @@ index 305e028..b4098d7 100644
    if (t_lastScaleData == 0) {
      t_lastScaleData = millis();
    }
-@@ -1735,6 +1807,9 @@ void pureScale() {
+@@ -1735,6 +1814,9 @@ void pureScale() {
          grinderRuntime.state != GRINDER_STATE_DISABLED) {
        grinderEnterError("ADC timeout");
      }
@@ -3000,7 +3048,7 @@ index 305e028..b4098d7 100644
  #endif
      b_adc_recovery_active = true;
      if (i_adc_recovery_count < 255) {
-@@ -1751,6 +1826,9 @@ void pureScale() {
+@@ -1751,6 +1833,9 @@ void pureScale() {
      t_lastScaleData = millis();
    }
  
@@ -3010,7 +3058,7 @@ index 305e028..b4098d7 100644
    if (b_newDataReady) {
      float raw_weight = scale.getData();
      updatePressSampling();
-@@ -1828,10 +1906,35 @@ void pureScale() {
+@@ -1828,10 +1913,35 @@ void pureScale() {
        }
      }
  
@@ -3046,7 +3094,7 @@ index 305e028..b4098d7 100644
    if (b_weight_quick_zero && millis() - t_quickZeroStart > QUICK_ZERO_HOLD_TIMEOUT) {
      Serial.println("Quick zero timeout. Releasing display zero hold.");
      b_weight_quick_zero = false;
-@@ -1848,6 +1951,14 @@ void pureScale() {
+@@ -1848,6 +1958,14 @@ void pureScale() {
      f_displayedValue = 0.0;
      resetDriftCompensation();
    }
@@ -3061,7 +3109,7 @@ index 305e028..b4098d7 100644
  }
  
  float getTemperatureDriftCompensation() {
-@@ -1934,6 +2045,13 @@ void resetScaleOutputAfterAdcDiscontinuity() {
+@@ -1934,6 +2052,13 @@ void resetScaleOutputAfterAdcDiscontinuity() {
    resetStableOutput();
    resetDriftCompensation();
    f_displayedValue = 0.0;
@@ -3075,7 +3123,7 @@ index 305e028..b4098d7 100644
  #if HDS_ENABLE_GRINDER
    f_grinder_fast_weight = 0.0f;
  #endif
-@@ -2438,6 +2556,10 @@ void loop() {
+@@ -2438,6 +2563,10 @@ void loop() {
    }
  #endif
    processWsPendingCmds();
@@ -3086,7 +3134,7 @@ index 305e028..b4098d7 100644
    if (b_ota) {
      if (b_softSleep) wakeScaleFromSoftSleep("OTA wake");
      fuelGaugeRequestQuiesce();
-@@ -2689,6 +2811,9 @@ void loop() {
+@@ -2689,6 +2818,9 @@ void loop() {
            }
          } else if (hasRemoteTareRequest()) {
            uint8_t remoteTareRequests = consumeRemoteTareRequests();
@@ -3096,7 +3144,7 @@ index 305e028..b4098d7 100644
            bool tareDone = tareScaleWhenAdcReady("remote tare", true);
            if (tareDone) {
              Serial.print("Tare by remote command");
-@@ -2734,10 +2859,198 @@ void chargingOLED(int perc, float voltage) {
+@@ -2734,10 +2866,198 @@ void chargingOLED(int perc, float voltage) {
  }
  
  
@@ -3296,7 +3344,7 @@ index 305e028..b4098d7 100644
    const bool promptChanged = showPrompt != appPromptScrollState.visible ||
      (showPrompt && promptFrame.displayGeneration != appPromptScrollState.generation);
    if (promptChanged) {
-@@ -2752,7 +3065,7 @@ void updateOled() {
+@@ -2752,7 +3072,7 @@ void updateOled() {
    const int promptX = appPromptTextX(appPromptScrollState, promptWidth, LCDWidth, frameNow);
    const bool scrollMoved = showPrompt && promptX !=
      appPromptTextX(appPromptScrollState, promptWidth, LCDWidth, t_oled_refresh);
@@ -3305,7 +3353,7 @@ index 305e028..b4098d7 100644
      t_oled_refresh = frameNow;
  
  #if HDS_ENABLE_ENERGY_MENU
-@@ -2767,6 +3080,14 @@ void updateOled() {
+@@ -2767,6 +3087,14 @@ void updateOled() {
          signature = mixEnergyDisplayText(signature, promptFrame.text);
          signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(promptX));
        }
@@ -3320,7 +3368,7 @@ index 305e028..b4098d7 100644
        if (!energyRuntime.oledFrames.shouldRender(
              true, signature, frameNow, 1000)) {
          return;
-@@ -2782,30 +3103,35 @@ void updateOled() {
+@@ -2782,30 +3110,35 @@ void updateOled() {
          u8g2.setDisplayRotation(U8G2_R2);
        u8g2.setFontMode(1);
        u8g2.setDrawColor(1);
@@ -3370,7 +3418,7 @@ index 305e028..b4098d7 100644
        drawShutdownFail();
        drawAbout();
        drawDebug();
-@@ -2814,6 +3140,208 @@ void updateOled() {
+@@ -2814,6 +3147,208 @@ void updateOled() {
    }
  }
  
@@ -5487,6 +5535,273 @@ index 0000000..21bf592
 +                            str(cpp), "-o", str(binary)], check=True)
 +            subprocess.run([str(binary)], check=True)
 +    print("DRS integration handoffs, restart safety, and disabled selection passed")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/test_hds_drs_menu_chord.py b/tools/test_hds_drs_menu_chord.py
+new file mode 100644
+index 0000000..d514f6b
+--- /dev/null
++++ b/tools/test_hds_drs_menu_chord.py
+@@ -0,0 +1,261 @@
++import argparse
++import os
++from pathlib import Path
++import shutil
++import subprocess
++import tempfile
++
++
++def definition(text, start, end="\n}"):
++    opening = text.index(start)
++    return text[opening:text.index(end, opening) + len(end)]
++
++
++HOST = r'''
++#include <cassert>
++#include <cstddef>
++#include <cstdint>
++#include "timing.h"
++
++constexpr int BUTTON_CIRCLE = 1, BUTTON_SQUARE = 2, BATTERY_CHARGING = 3;
++constexpr int LOW = 0, HIGH = 1, FONT_M = 0;
++constexpr unsigned long BUTTON_POLL_INTERVAL_MS = 2, GRINDER_MENU_CHORD_HOLD_MS = 500;
++unsigned long now = 1000, menuChordPressedAt = 0, t_menuExitTime = 0;
++unsigned long millis() { return now; }
++void delay(unsigned long duration) { now += duration; }
++bool b_menu = false, b_calibration = false, b_ota = false, b_extraction = false;
++bool drsContainerCapture = false, b_softSleep = false, b_u8g2Sleep = false;
++bool b_btnFuncWhileConnected = true, b_websocketLowPowerEnabled = false;
++bool b_buttonChordSuppressUntilRelease = false, drsMenuDirectEntry = false;
++bool b_menuCirclePressPending = false, b_menuSquarePressPending = false;
++bool b_menuCircleLongHandled = false, b_menuSquareLongHandled = false;
++bool drsActive = true, bleConnected = false, usbPower = false;
++int GPIO_power_on_with = BUTTON_CIRCLE;
++int pins[] = {HIGH, HIGH, HIGH};
++int digitalRead(int pin) { return pins[pin]; }
++bool hdsDrsIsActive() { return drsActive; }
++bool usbPowerKeepsAwake() { return usbPower; }
++bool bleHasLiveClient() { return bleConnected; }
++bool chargingUiActive() { return GPIO_power_on_with == BATTERY_CHARGING; }
++struct PressData { bool active = false; } circle_press_data, square_press_data;
++void wakeFromChargingUi(uint8_t pin) { GPIO_power_on_with = pin; }
++void wakeScaleFromSoftSleep(const char *) { b_softSleep = false; }
++void power_off(int) {}
++void recordEnergyActivity() {}
++void invalidateMenuFrame() {}
++void invalidateEnergyOledFrame() {}
++void processMenuInfoPageExit() {}
++bool menuInfoPageActive() { return false; }
++bool handleMenuInfoPageButton(int, uint8_t) { return false; }
++void dismissMenuInfoPage() { assert(false); }
++void leaveMenu() { b_menu = false; }
++
++struct MockDisplay {
++  void setFont(int) {}
++  void setPowerSave(int) {}
++  void setContrast(int) {}
++  void firstPage() {}
++  bool nextPage() { return false; }
++  void drawStr(int, int, const char *) {}
++} u8g2;
++int AC(const char *) { return 0; }
++int AM() { return 0; }
++struct MockSerial {
++  template<class T> void print(T) {}
++  template<class T> void println(T) {}
++} Serial;
++
++struct AceButton {
++  enum { kEventPressed, kEventReleased, kEventLongPressed, kEventDoubleClicked };
++  int pin, state = HIGH;
++  int getPin() const { return pin; }
++  void init(int number) { pin = number; state = HIGH; }
++  void checkState(int next) { state = next; }
++  void check();
++} buttonCircle{BUTTON_CIRCLE}, buttonSquare{BUTTON_SQUARE};
++struct MockButtonConfig {
++  uint16_t getDebounceDelay() { return 0; }
++  void setDebounceDelay(uint16_t) {}
++} config1;
++
++int weighingEvents = 0;
++void buttonCircle_Pressed() { ++weighingEvents; }
++void buttonCircle_Released() { ++weighingEvents; }
++void buttonCircle_LongPressed() { ++weighingEvents; }
++void buttonCircle_DoubleClicked() { ++weighingEvents; }
++void buttonSquare_Pressed() { ++weighingEvents; }
++void buttonSquare_Released() { ++weighingEvents; }
++void buttonSquare_LongPressed() { ++weighingEvents; }
++void buttonSquare_DoubleClicked() { ++weighingEvents; }
++
++struct Menu {
++  const char *name;
++  void (*action)() = nullptr;
++  const Menu *subMenu = nullptr;
++  const Menu *parentMenu = nullptr;
++};
++template<class T, size_t N> int getMenuSize(const T (&)[N]) { return N; }
++void exitMenu();
++void unusedAction() { assert(false); }
++const Menu menuExit{"Exit", exitMenu}, menuScale{"Scale"}, menuConnections{"Connections"};
++const Menu menuDisplay{"Display"}, menuPower{"Power"}, menuInfo{"Info"};
++const Menu *const scaleMenu[] = {&menuScale}, *const connectionsMenu[] = {&menuConnections};
++const Menu *const displayMenu[] = {&menuDisplay}, *const powerMenu[] = {&menuPower};
++const Menu *const infoMenu[] = {&menuInfo};
++int connectionsMenuSize() { return 1; }
++int powerMenuSize() { return 1; }
++extern const Menu menuDrsBack;
++char menuDrsBrewLabel[] = "Brew";
++void toggleDrsEnabled() { unusedAction(); }
++void cycleDrsBrewChoice() { unusedAction(); }
++void increasePourDose() { unusedAction(); }
++void decreasePourDose() { unusedAction(); }
++void increaseEspressoDose() { unusedAction(); }
++void decreaseEspressoDose() { unusedAction(); }
++void toggleDrsEspressoTarget() { unusedAction(); }
++void increaseDrsTargetRatio() { unusedAction(); }
++void decreaseDrsTargetRatio() { unusedAction(); }
++void setDrsContainer() { unusedAction(); }
++void toggleDrsContainer() { unusedAction(); }
++
++#if HDS_ENABLE_GRINDER
++const Menu menuGrinder{"Grinder"}, menuGrinderBack{"Back", nullptr, nullptr, &menuGrinder};
++const Menu *const grinderMenu[] = {&menuGrinderBack};
++bool b_grinderMenuDirectEntry = false;
++struct { bool enabled = false; } grinderSettings;
++enum class GrinderPlugPicker { Idle, Choosing };
++GrinderPlugPicker grinderPlugPicker = GrinderPlugPicker::Idle;
++struct { int discoveredCount = 0; } grinderRuntime;
++int grinderPlugPickerIndex = 0;
++void grinderPauseForMenu() {}
++void grinderResumeAfterMenu() {}
++void grinderCancelPlugSelection() {}
++void grinderConfirmSelectedPlug() { assert(false); }
++#endif
++'''
++
++
++CASES = r'''
++void AceButton::check() {
++  const int next = digitalRead(pin);
++  if (state == next) return;
++  state = next;
++  aceButtonHandleEvent(this, next == LOW ? kEventPressed : kEventReleased, next);
++}
++
++void poll() { serviceScaleButtonInputs(true); }
++
++void holdChord() {
++  pins[BUTTON_CIRCLE] = pins[BUTTON_SQUARE] = LOW;
++  circle_press_data.active = square_press_data.active = true;
++  poll();
++  now += 499;
++  poll();
++  assert(!b_menu);
++  ++now;
++  poll();
++  assert(b_menu && !circle_press_data.active && !square_press_data.active);
++  const Menu *before = currentSelection;
++  pins[BUTTON_CIRCLE] = HIGH;
++  poll();
++  pins[BUTTON_SQUARE] = HIGH;
++  poll();
++  assert(b_menu && currentSelection == before && weighingEvents == 0);
++}
++
++void tap(int pin) {
++  pins[pin] = LOW;
++  poll();
++  pins[pin] = HIGH;
++  poll();
++}
++
++int main() {
++  for (const bool usingUsb : {false, true}) {
++    usbPower = usingUsb;
++    holdChord();
++    assert(currentMenu == drsMenu && currentSelection == &menuDrsBack && currentIndex == 0);
++    tap(BUTTON_SQUARE);
++    assert(!b_menu && drsActive && t_menuExitTime == now && !drsMenuDirectEntry);
++  }
++
++  holdChord();
++  tap(BUTTON_CIRCLE);
++  assert(currentMenu == drsMenu && currentIndex == 1);
++  aceButtonHandleEvent(&buttonSquare, AceButton::kEventPressed, LOW);
++  aceButtonHandleEvent(&buttonSquare, AceButton::kEventLongPressed, LOW);
++  aceButtonHandleEvent(&buttonSquare, AceButton::kEventReleased, HIGH);
++  assert(!b_menu && drsActive && weighingEvents == 0);
++
++  holdChord();
++  assert(currentMenu == drsMenu);
++  drsActive = false;
++  tap(BUTTON_SQUARE);
++  assert(!b_menu && currentMenu == mainMenu);
++
++  holdChord();
++  assert(currentMenu == mainMenu && currentSelection == mainMenu[0]);
++  while (currentSelection != &menuDrs) tap(BUTTON_CIRCLE);
++  tap(BUTTON_SQUARE);
++  assert(currentMenu == drsMenu && currentSelection == &menuDrsBack);
++  tap(BUTTON_SQUARE);
++  assert(b_menu && currentMenu == mainMenu && currentSelection == &menuDrs);
++  exitMenu();
++
++  drsActive = true;
++  usbPower = false;
++  pins[BUTTON_CIRCLE] = pins[BUTTON_SQUARE] = LOW;
++  for (bool *blocked : {&b_calibration, &b_extraction, &drsContainerCapture, &b_softSleep, &b_u8g2Sleep}) {
++    *blocked = true;
++    assert(!handleMenuChord() && !b_menu);
++    *blocked = false;
++  }
++  bleConnected = true;
++  b_btnFuncWhileConnected = false;
++  assert(!handleMenuChord() && !b_menu);
++  bleConnected = false;
++  drsActive = false;
++  pins[BUTTON_CIRCLE] = pins[BUTTON_SQUARE] = HIGH;
++
++#if HDS_ENABLE_GRINDER
++  grinderSettings.enabled = true;
++  holdChord();
++  assert(currentMenu == grinderMenu && currentSelection == &menuGrinderBack);
++  tap(BUTTON_SQUARE);
++  assert(!b_menu);
++#endif
++}
++'''
++
++
++def main():
++    parser = argparse.ArgumentParser()
++    parser.add_argument("repo", nargs="?", type=Path, default=Path(__file__).resolve().parents[1])
++    repo = parser.parse_args().repo.resolve()
++    compiler = os.environ.get("CXX") or shutil.which("g++") or shutil.which("clang++")
++    assert compiler, "g++ or clang++ is required"
++    menu = (repo / "include" / "menu.h").read_text(encoding="utf-8")
++    sketch = (repo / "src" / "hds.ino").read_text(encoding="utf-8")
++    source = "#include <initializer_list>\n" + HOST
++    source += menu[menu.index("char menuDrsEnabledLabel"):menu.index("#endif", menu.index("const Menu *const drsMenu[]"))]
++    source += menu[menu.index("const Menu *const mainMenu[]"):menu.index("const int linesPerPage")]
++    for signature in ("void exitMenu() {", "void navigateMenu(int direction) {", "void backMenu() {", "void selectMenu() {"):
++        source += definition(menu, signature) + "\n"
++    for signature in ("bool anyScaleButtonPressed() {", "void resetReleasedScaleButtons() {",
++                      "bool buttonChecksSuppressedUntilRelease() {", "bool handleMenuChord() {",
++                      "bool serviceScaleButtonInputs(bool forcePoll) {", "void aceButtonHandleEvent(AceButton *button,"):
++        source += definition(sketch, signature) + "\n"
++    source += CASES
++    with tempfile.TemporaryDirectory(prefix="hds-drs-menu-") as temporary:
++        cpp = Path(temporary) / "menu.cpp"
++        binary = cpp.with_suffix(".exe" if os.name == "nt" else "")
++        cpp.write_text(source, encoding="utf-8")
++        for grinder in (0, 1):
++            subprocess.run([compiler, "-std=c++17", "-DHDS_ENABLE_HDS_DRS=1", f"-DHDS_ENABLE_GRINDER={grinder}",
++                            "-I", str(repo / "include"), str(cpp), "-o", str(binary)], check=True)
++            subprocess.run([str(binary)], check=True, timeout=10)
++    print("hds-drs menu chord tests passed with and without Grinder")
 +
 +
 +if __name__ == "__main__":
