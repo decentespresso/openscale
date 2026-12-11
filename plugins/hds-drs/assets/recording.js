@@ -1,5 +1,11 @@
 const DrsPhase = Object.freeze({ idle: 0, waiting: 1, brewing: 2, finished: 3 });
 const maxDrsSamples = 4096;
+const drsCaptureKey = Symbol();
+const drsPracticeKey = Symbol();
+const drsWallStartKey = Symbol();
+const drsPracticeIntentKey = 'openscale.drs-practice-intent/v2';
+const drsPracticeRunsKey = 'openscale.drs-practice-runs/v1';
+const drsPracticeWindowMs = 2500;
 
 function drsUint32(value) {
   return Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
@@ -13,6 +19,116 @@ function drsTimerElapsed(timestamp, timing) {
   if (!drsUint32(timing.timer_start_ms)) return null;
   const elapsed = drsElapsed(timestamp, timing.origin_ms);
   return elapsed < 0x80000000 && elapsed >= timing.timer_start_ms ? elapsed - timing.timer_start_ms : null;
+}
+
+function drsReadPracticeStorage(area, key) {
+  try { return JSON.parse(window[area].getItem(key)); } catch { return null; }
+}
+
+function drsWritePracticeStorage(area, key, value) {
+  try {
+    if (value === null) window[area].removeItem(key);
+    else window[area].setItem(key, JSON.stringify(value));
+    return true;
+  } catch { return false; }
+}
+
+function drsPracticeIdentity(shot) {
+  return shot?.mode === 0 && drsUint32(shot.id) && shot.id !== 0 && drsUint32(shot.origin_ms) &&
+    drsUint32(shot.timer_start_ms) && Number.isFinite(shot[drsWallStartKey])
+    ? { id: shot.id, origin: shot.origin_ms, offset: shot.timer_start_ms, startedAt: shot[drsWallStartKey] } : null;
+}
+
+function makeDrsPracticeRuns() {
+  const maxRuns = 16;
+  let owned;
+  let fallback;
+  let observed;
+  let lastRun;
+  let previousPhase;
+
+  function pending() {
+    const intent = drsReadPracticeStorage('localStorage', drsPracticeIntentKey) ?? fallback;
+    return typeof intent?.token === 'string' && Number.isFinite(intent.sentAt) ? intent : null;
+  }
+
+  function discard(intent) {
+    if (drsReadPracticeStorage('localStorage', drsPracticeIntentKey)?.token === intent.token)
+      drsWritePracticeStorage('localStorage', drsPracticeIntentKey, null);
+    if (owned === intent.token) owned = undefined;
+    if (fallback?.token === intent.token) fallback = undefined;
+    if (observed?.token === intent.token) observed = undefined;
+  }
+
+  function runs() {
+    const saved = drsReadPracticeStorage('localStorage', drsPracticeRunsKey);
+    return Array.isArray(saved) ? saved.slice(0, maxRuns) : [];
+  }
+
+  function matches(run, identity) {
+    return run?.id === identity.id && run.origin === identity.origin && run.offset === identity.offset &&
+      Math.abs(run.startedAt - identity.startedAt) <= drsPracticeWindowMs;
+  }
+
+  function has(shot) {
+    const identity = drsPracticeIdentity(shot);
+    return identity !== null && (matches(lastRun, identity) || runs().some(run => matches(run, identity)));
+  }
+
+  return {
+    start(boot = null) {
+      const sentAt = Date.now();
+      const intent = { boot, sentAt, token: `${sentAt}:${Math.random()}` };
+      owned = intent.token;
+      fallback = drsWritePracticeStorage('localStorage', drsPracticeIntentKey, intent) ? undefined : intent;
+    },
+    cancel() {
+      const intent = pending();
+      if (intent && intent.token === owned) discard(intent);
+    },
+    disconnect() { observed = previousPhase = undefined; },
+    has,
+    observe(shot, state, free, boot = null) {
+      const { enabled, mode, startPhase, timerRunning } = state;
+      const newlyFailed = startPhase === 'tare_failed' && previousPhase !== startPhase;
+      previousPhase = startPhase;
+      const intent = pending();
+      if (!intent || (intent.boot !== null && intent.boot !== boot)) return has(shot);
+      const now = Date.now();
+      const recentRequest = now >= intent.sentAt && now - intent.sentAt <= drsPracticeWindowMs;
+      const prior = observed?.token === intent.token ? observed : null;
+      if (!enabled || mode !== 0 || free === false || startPhase === 'tare_failed') {
+        if (prior || (intent.token === owned && (free === false || newlyFailed))) discard(intent);
+        return false;
+      }
+      const arming = startPhase === 'taring' || startPhase === 'awaiting_water';
+      const recentArm = prior && now - prior.at <= drsPracticeWindowMs;
+      if (arming) {
+        if (prior && (!recentArm || prior.shotId || (prior.phase === 'awaiting_water' && startPhase === 'taring'))) discard(intent);
+        else if (recentArm || recentRequest) observed = { token: intent.token, at: now, phase: startPhase };
+        return false;
+      }
+      const completed = prior?.shotId && shot?.id === prior.shotId && shot.phase === DrsPhase.finished;
+      if (!timerRunning && !completed) {
+        if (prior || (!recentRequest && intent.token === owned)) discard(intent);
+        return false;
+      }
+      const legacyStart = startPhase === null && intent.token === owned && recentRequest;
+      if ((!recentArm && !legacyStart) || (!completed && shot?.phase !== DrsPhase.brewing)) return false;
+      if (prior?.shotId && shot.id !== prior.shotId) {
+        discard(intent);
+        return false;
+      }
+      observed = { token: intent.token, at: now, shotId: shot.id };
+      const identity = drsPracticeIdentity(shot);
+      if (free !== true || !identity || identity.startedAt < intent.sentAt) return false;
+      const saved = runs().filter(run => !matches(run, identity));
+      lastRun = identity;
+      drsWritePracticeStorage('localStorage', drsPracticeRunsKey, [identity, ...saved].slice(0, maxRuns));
+      discard(intent);
+      return true;
+    },
+  };
 }
 
 function readDrsPosition(id, phase) {
@@ -45,7 +161,7 @@ function readDrsShot(raw) {
 }
 
 function drsCapture(position, partial) {
-  return { ...position, samples: [], partial, gap: false };
+  return { ...position, [drsCaptureKey]: Symbol(), samples: [], partial, gap: false };
 }
 
 function attachDrsMetadata(capture, meta, interval) {
@@ -123,23 +239,31 @@ function makeDrsRecorder() {
       requestedAt = null;
       return true;
     },
-    status(raw, cadence) {
+    status(raw, cadence, deviceMs, startFailed = false) {
       const meta = readDrsShot(raw);
-      if (!meta || (position && (position.id !== meta.id || position.phase > meta.phase))) return;
-      if (timerRunning && position?.id === meta.id &&
-          meta.phase === DrsPhase.waiting && meta.timer_start_ms === null) return;
+      if (!meta) return;
+      const newOrigin = active?.id === meta.id && active.origin_ms !== undefined && active.origin_ms !== meta.origin_ms;
+      const waitingForStart = meta.phase === DrsPhase.waiting && meta.timer_start_ms === null;
+      const failedWaiting = startFailed && meta.phase === DrsPhase.idle && position?.phase === DrsPhase.waiting && !timerRunning;
+      if (position && !failedWaiting && (position.id !== meta.id || (!newOrigin && position.phase > meta.phase))) return;
+      if (!newOrigin && timerRunning && position?.id === meta.id && waitingForStart) return;
+      const sinceStart = drsUint32(deviceMs) ? drsTimerElapsed(deviceMs, meta) : null;
+      const previous = active ?? held;
+      const sameTiming = previous?.id === meta.id && previous.origin_ms === meta.origin_ms &&
+        previous.timer_start_ms === meta.timer_start_ms && Number.isFinite(previous[drsWallStartKey]);
+      if (sameTiming) meta[drsWallStartKey] = previous[drsWallStartKey];
+      else if (sinceStart !== null) meta[drsWallStartKey] = Date.now() - sinceStart;
       requestedAt = null;
       if ([100, 200, 500].includes(cadence)) interval = cadence;
       if (!sameDrsPosition(position, meta)) arrive(meta);
       if (active?.id === meta.id) {
-        const prior = active.origin_ms !== undefined && active.origin_ms !== meta.origin_ms;
-        if (meta.timer_start_ms === null && meta.phase === DrsPhase.waiting) {
+        if (newOrigin) active = drsCapture(meta, true);
+        timerRunning = drsUint32(meta.timer_start_ms);
+        if (waitingForStart) {
           primed = true;
-          active = attachDrsMetadata({ ...active, partial: false, gap: false }, meta, interval);
-        } else {
-          timerRunning = drsUint32(meta.timer_start_ms);
-          active = attachDrsMetadata(prior ? drsCapture(meta, true) : active, meta, interval);
+          active = { ...active, partial: false, gap: false };
         }
+        active = attachDrsMetadata(active, meta, interval);
       }
       if (meta.phase !== DrsPhase.finished) return;
       held = { ...meta, samples: [] };
@@ -166,6 +290,14 @@ function makeDrsRecorder() {
     },
     visible() {
       return active ?? held ?? completed;
+    },
+    position() { return position; },
+    markPractice(capture, practice) {
+      const mark = shot => shot?.[drsCaptureKey] === capture ? { ...shot, [drsPracticeKey]: practice } : shot;
+      const shared = held === completed;
+      active = mark(active);
+      completed = mark(completed);
+      held = shared ? completed : mark(held);
     },
   };
 }
