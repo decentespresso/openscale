@@ -42,7 +42,8 @@ struct QuietSerial {
 struct FakeScale {
     float raw = 0;
     bool tareDone = false;
-    bool update() { return true; }
+    bool ready = true;
+    bool update() { return ready; }
     bool getSignalTimeoutFlag() { return false; }
     float getData() { return raw; }
     bool getTareStatus() {
@@ -347,7 +348,7 @@ def sourceSection(text, start, end):
     return text[first:last]
 
 
-def replaySource():
+def replaySource(tests=CPP_TESTS):
     sketch = (ROOT / "src" / "hds.ino").read_text(encoding="utf-8")
     parameter = (ROOT / "include" / "parameter.h").read_text(encoding="utf-8")
     state = sourceSection(parameter, "static float f_tracking_offset",
@@ -359,7 +360,7 @@ def replaySource():
     adcReset = sourceSection(sketch, "void resetScaleOutputAfterAdcDiscontinuity() {",
                              "void holdScaleOutputAtZero() {")
     return "\n".join((CPP_PREFIX, state, '#include "scale_drift.h"',
-                      pipeline, resets, adcReset, CPP_TESTS))
+                      pipeline, resets, adcReset, tests))
 
 
 def main():

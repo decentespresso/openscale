@@ -1704,8 +1704,7 @@ static bool completeScaleTare() {
   return true;
 }
 
-void pureScale() {
-  static bool b_newDataReady = 0;
+bool pureScale() {
 #if HDS_ENABLE_ENERGY_MENU
   static float f_last_displayed = 0.0;
 #endif
@@ -1722,8 +1721,8 @@ void pureScale() {
     t_lastScaleData = millis();
   }
 
-  if (scale.update()) {
-    b_newDataReady = true;
+  const bool b_newDataReady = scale.update();
+  if (b_newDataReady) {
     t_lastScaleData = millis();
     resetAdcRecoveryState();
   } else if (scale.getSignalTimeoutFlag() &&
@@ -1765,12 +1764,14 @@ void pureScale() {
 
     float tracking_compensated = applyTrackingCompensation(temperature_compensated);
 #if HDS_ENABLE_GRINDER
-    f_grinder_fast_weight = tracking_compensated;
-    grinderFastWeightSequence++;
-    if (grinderFastWeightSequence == 0) {
-      grinderFastWeightSequence = 1;
+    if (!b_menu) {
+      f_grinder_fast_weight = tracking_compensated;
+      grinderFastWeightSequence++;
+      if (grinderFastWeightSequence == 0) {
+        grinderFastWeightSequence = 1;
+      }
+      grinderRuntimeFreshWeightTick(f_grinder_fast_weight, grinderFastWeightSequence);
     }
-    grinderRuntimeFreshWeightTick(f_grinder_fast_weight, grinderFastWeightSequence);
 #endif
     float stable_output = applyStableOutput(tracking_compensated, temperature_compensated);
 
@@ -1827,8 +1828,6 @@ void pureScale() {
         t_last_status_display = current_time;
       }
     }
-
-    b_newDataReady = false;
   }
 
   completeScaleTare();
@@ -1848,6 +1847,7 @@ void pureScale() {
     f_displayedValue = 0.0;
     resetDriftCompensation();
   }
+  return b_newDataReady;
 }
 
 float getTemperatureDriftCompensation() {
@@ -2423,6 +2423,20 @@ void serviceEnergyHousekeeping(unsigned long now) {
 
 
 
+static void serviceMenuBleWeight() {
+  if (b_calibration || b_usbLinked || !bleCanNotifyCurrent()) return;
+  const bool fresh = pureScale();
+  if (!fresh || b_adc_recovery_active || b_bootTare || b_weight_quick_zero ||
+      !isfinite(f_displayedValue)) return;
+
+  static unsigned long lastMenuWeight = 0;
+  const unsigned long sampleTime = millis();
+  if (sampleTime - lastMenuWeight >= weightBleNotifyInterval) {
+    lastMenuWeight = sampleTime;
+    sendBleWeight();
+  }
+}
+
 void loop() {
   processAppPromptSession();
   if (!appTextScreenAvailable()) appPromptScrollState = {};
@@ -2588,6 +2602,7 @@ void loop() {
 #if HDS_ENABLE_GRINDER
       grinderRuntimeTick(f_displayedValue);
 #endif
+      serviceMenuBleWeight();
       showMenu();
     } else if (GPIO_power_on_with == BATTERY_CHARGING && !b_calibration) {
 #if HDS_ENABLE_GRINDER
