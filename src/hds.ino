@@ -2594,6 +2594,7 @@ void loop() {
       updateBattery(BATTERY_PIN);
     }
     if (b_menu) {
+      serviceMenuBleWeight();
 #if HDS_FEATURE_WIFI
       if (b_wifiEnabled) {
         wifiSupervise();
@@ -2602,7 +2603,6 @@ void loop() {
 #if HDS_ENABLE_GRINDER
       grinderRuntimeTick(f_displayedValue);
 #endif
-      serviceMenuBleWeight();
       showMenu();
     } else if (GPIO_power_on_with == BATTERY_CHARGING && !b_calibration) {
 #if HDS_ENABLE_GRINDER
