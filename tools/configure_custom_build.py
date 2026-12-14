@@ -688,11 +688,30 @@ def writeHeader(configuration, outputDir):
     (outputDir / "generated_features.h").write_text("\n".join(lines), encoding="ascii")
 
 
+def stageDrsScripts(assets, stageDir):
+    root = PurePosixPath("apps/hds-drs")
+    scripts = {target.name: source for source, target in assets if target.parent == root and target.suffix == ".js"}
+    if "wifi.js" not in scripts:
+        return False
+    order = ("recording", "history", "trace-file", "recipes", "ghost", "drs-targets", "flow-practice",
+             "device-transfer", "wifi", "controls", "profiles", "motion", "collection", "library", "espresso",
+             "instrument", "brew")
+    if set(scripts) != {name + ".js" for name in order}:
+        raise ValueError("unexpected SofronioDRS WiFi dashboard scripts")
+    bundle = stageDir / root / "dashboard.js"
+    bundle.parent.mkdir(parents=True, exist_ok=True)
+    bundle.write_bytes(b"\n;\n".join(scripts[name + ".js"].read_bytes() for name in order))
+    return True
+
+
 def stageAssets(configuration, stageDir):
     if stageDir.exists():
         shutil.rmtree(stageDir)
     stageDir.mkdir(parents=True)
+    bundled = configuration.get("firmware_ref") == "main" and stageDrsScripts(configuration["assets"], stageDir)
     for source, target in configuration["assets"]:
+        if bundled and target.parent == PurePosixPath("apps/hds-drs") and target.suffix == ".js":
+            continue
         destination = stageDir.joinpath(*target.parts)
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, destination)

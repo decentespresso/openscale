@@ -274,8 +274,8 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 @media(max-width:680px) {
   #picker { width:min(204px,48%); padding-inline:5px; font-size:14px }
   #lever,#pourRecipe { width:100% }
-  .title:has(#lever) .tools { flex:1 1 175px; min-width:0 }
-  .title:has(#pourRecipe) .tools { flex:1 1 304px; min-width:0 }
+  .title:has(#lever,#pourRecipe) .tools { flex:1 1 175px; min-width:0 }
+  #pourRecipe { padding-inline:7px 0; text-overflow:ellipsis }
   #practice { flex:none; gap:6px; padding-inline:10px; font-size:14px }
   .paging { gap:4px }
   #position { font-size:12px }
@@ -318,9 +318,23 @@ dialog::backdrop { backdrop-filter:blur(4px) }
   #gross { font-size:44px }
   .setup .actions { margin-top:16px }
 }
+@media(max-width:480px) {
+  .title:has(#pourRecipe) { gap:8px }
+  .title:has(#pourRecipe) h1 { font-size:26px }
+  #pourRecipe { font-size:14px }
+}
 @media(max-width:430px) {
   #new span { display:none }
   #new { width:46px; padding:0 }
+  #practice svg { display:none }
+  #practice { padding-inline:6px }
+  #pourRecipe { padding-inline-start:4px }
+  #workspace .title:has(#pourRecipe) h1 { font-size:22px }
+}
+@media(max-width:374px) {
+  #workspace .title:has(#pourRecipe) h1 { font-size:19px }
+  #practice,#pourRecipe { font-size:13px }
+  #practice { padding-inline:4px }
 }
 @media(max-width:360px) {
   #technique:empty + .espressoControls #gross { font-size:36px }

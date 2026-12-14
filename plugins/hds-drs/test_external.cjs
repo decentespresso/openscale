@@ -43,6 +43,7 @@ function mockBluetooth() {
       data[53] = window.scaleStats.bufferFailures;
       data[67] = 127;
     }
+    if (window.fastTransfer) data[67] = 0x81;
     seq++;
     if (!window.smallMtu) {
       const length = window.truncateOne ? 67 : 68;
@@ -56,7 +57,8 @@ function mockBluetooth() {
   channel.startNotifications = async () => channel;
   channel.writeValueWithResponse = async data => {
     const [v, op, tx, lo, hi, arg, a, b] = data;
-    if (v !== 1 || data.length > 20) throw Error('Protocol mismatch');
+    const maxWrite = window.fastTransfer && !window.smallMtu && op === 11 ? 70 : 20;
+    if (v !== 1 || data.length > maxWrite) throw Error('Protocol mismatch');
     history.push([...data]);
     if (window.stallWrite === op) {
       window.stallWrite = null;
@@ -75,6 +77,14 @@ function mockBluetooth() {
     if (op === 1) {
       clearInterval(timer);
       timer = setInterval(frame, 100);
+    }
+    if (op === 14) {
+      if (!window.fastTransfer || data.length !== 10 || ![1,2,3].includes(arg)) throw Error('Preset');
+      const digest = new DataView(data.buffer).getUint32(6, true);
+      if (digest !== [1945606327,2396882722,3604092124][arg-1]) throw Error('Fingerprint');
+      choice = arg;
+      count = presets[choice-1].steps.length;
+      window.plan = {mode:'recipe', recipe:presets[choice-1]};
     }
     if (op === 10) {
       expected = new DataView(data.buffer, 5);
@@ -432,14 +442,15 @@ async function test(page, url, output) {
   const { el, click, mode, wait, shot, check, stop, brew, choose } = await openPage(page,url,output);
   assert.equal(await el('.recipe').count(), 21);
   assert((await el('.recipe[aria-current=true]').boundingBox()).width > 500);
-  await page.waitForFunction(() => [...document.images].every(img => img.naturalWidth > 0));
-  assert(await page.evaluate(() => [...document.images].slice(0,3).every(img => img.naturalWidth > 900)));
+  await page.waitForFunction(() => document.querySelectorAll('#covers .hasPhoto').length === 3);
+  assert.equal(await el('#covers img[src]').count(),3);
+  assert(await page.evaluate(() => [...document.images].slice(0,2).every(img => img.naturalWidth > 900)));
   await shot('library');
   await el('.recipe').first().press('ArrowRight');
   assert.equal(await el('#totals b').first().textContent(), '20 g');
   await click('#prev');
   await page.setViewportSize({width:320,height:568});
-  assert((await el('.recipe[aria-current=true]').boundingBox()).width > 230);
+  await page.waitForFunction(() => document.querySelector('.recipe[aria-current=true]').getBoundingClientRect().width > 230);
   await shot('mobile');
   await page.mouse.move(220,360);
   await page.mouse.down();
@@ -528,8 +539,8 @@ async function test(page, url, output) {
           range.duration, range.high >= 250, plan.flow.slice(0,4),
           graphRange(signal.slice(0,3), [], current.graph, 0.5).rate,
           smoothed[2].flow_g_s < 10, signal[2].flow_g_s, smoothed[4].flow_g_s,
-          movingTip(smoothed.slice(0,3),0.5).at(-1).weight_g,
-          movingTip(smoothed,0.5).at(-1).weight_g
+          movingTip(smoothed.slice(0,3),0.5).weight_g,
+          movingTip(smoothed,0.5).weight_g
         ];
       }), [false,true,'On target','On target','Above target','Below target',120000,true,
         [[0,5],[10000,5],[10000,0],[45000,0]],22,true,30,0,18.5,16]);
@@ -731,7 +742,8 @@ async function test(page, url, output) {
   const output = process.env.DRS_SCREENSHOTS;
   let page;
   try {
-    for (const suite of [heartbeatTest,connectionTest,require('./test_ble_diagnostics.cjs'),historyTest, ...require('./test_collection.cjs')]) {
+    for (const suite of [heartbeatTest,connectionTest,require('./test_ble_diagnostics.cjs'),historyTest,
+        ...require('./test_brew_regressions.cjs'), ...require('./test_collection.cjs')]) {
       page = await browser.newPage({viewport:{width:1440,height:900}});
       await suite(await openPage(page,url,output));
       await page.close();

@@ -12,7 +12,7 @@ does not confirm execution. Wait for the matching application ACK.
 
 ## Commands
 
-Each write is 5 to 20 bytes: version 1, opcode, nonzero transaction byte,
+Each write has a five-byte header: version 1, opcode, nonzero transaction byte,
 16-bit sequence and payload. Sequence is zero except for chunks and commit.
 
 | Opcode | Action | Payload |
@@ -26,9 +26,10 @@ Each write is 5 to 20 bytes: version 1, opcode, nonzero transaction byte,
 | 7 | Save espresso target | enabled byte, tenths of ratio (10..40) |
 | 8, 9 | Reserved (retired container controls) | Not accepted |
 | 10 | Begin upload | uint16 length, uint32 CRC-32/ISO-HDLC |
-| 11 | Chunk | 1..15 bytes |
+| 11 | Chunk | 1..15 bytes, or up to 65 with fast transfer and whole frames |
 | 12 | Commit | none |
 | 13 | Cancel upload | none |
+| 14 | Select preset | 1-based choice, uint32 recipe fingerprint (fast transfer only) |
 
 ACK: 1, 128, transaction, sequence (uint16), status, echoed opcode.
 Status 0 succeeds, 1 disabled, 2 busy, 3 invalid, 4 expired, 5 storage
@@ -83,7 +84,25 @@ The optional `scale` object contains `notifyFailures` and `bufferFailures`.
 The export contains no weights or device identifiers. Reloading clears
 only the browser totals, not the scale counters.
 
-Use the same compact UTF-8 JSON as the version 2 brew-config route
+## Guide transfers
+
+Start each connection with a 20-byte write limit and no preset shortcut.
+Telemetry byte 67 equal to 0x81 enables fast transfer. Only a complete
+70-byte notification with this marker allows 70-byte writes (ATT MTU
+at least 73). Fragmented telemetry keeps the 20-byte write limit.
+
+For an exact built-in recipe the dashboard can send opcode 14 instead of
+an upload, even on a small MTU. The scale checks the choice and fingerprint
+against its own preset before applying the normal idle and transfer rules.
+The fingerprint starts at 2166136261. For each value, XOR it into the
+accumulator and multiply by 16777619 modulo 2^32. Mix the zero-terminated
+ASCII name, dose in decigrams, step count, then each step's target in
+decigrams, seconds, pace seconds and zero-terminated ASCII cue. Mix each
+number as one value, not separate bytes. Timing follows from the steps.
+The fingerprint detects preset differences, not identity or authorization.
+A rejection does not trigger an automatic upload or start.
+
+For other guides use the same compact UTF-8 JSON as the version 2 brew-config route
 (recipe, ghost, free or custom), with no trailing bytes. Maximum 4096
 bytes. Send consecutive chunks starting at 1, commit with the next
 sequence, all under the same transaction. The transfer expires after
@@ -115,7 +134,8 @@ Data layout (offsets exclude notification headers):
 | 52 | bytes: failed notifications and failed buffer allocations when flag bit 4 is set |
 | 54 | bytes: shot phase, start phase, guide phase, 1-based step, guide choice, flags, saved ratio in tenths, pace state |
 | 62 | int16 peak and average flow in hundredths of g/s |
-| 66 | step count byte, then a reserved byte (127, ignored) |
+| 66 | step count byte |
+| 67 | 0x81 enables fast transfer; other values use ordinary uploads |
 
 Sample, timer start and first drop use 0xffffffff when absent. Shot,
 start, guide and pace ordinals follow the DRS enums in parameter.h.

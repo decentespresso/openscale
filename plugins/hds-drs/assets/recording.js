@@ -1,5 +1,5 @@
 const DrsPhase = Object.freeze({ idle: 0, waiting: 1, brewing: 2, finished: 3 });
-const maxDrsSamples = 4096;
+const maxDrsSamples = 6144;
 const drsCaptureKey = Symbol();
 const drsPracticeKey = Symbol();
 const drsWallStartKey = Symbol();
@@ -181,7 +181,7 @@ function appendDrsSample(capture, drs, interval) {
   if (prev && (!delta || delta >= 0x80000000)) return capture;
   const timer_elapsed_ms = drsTimerElapsed(timestamp, capture);
   if (drsUint32(capture.timer_start_ms) && timer_elapsed_ms === null) return capture;
-  if (capture.samples.length === maxDrsSamples) return capture.partial ? capture : { ...capture, partial: true };
+  if (capture.samples.length >= maxDrsSamples) return capture.limited ? capture : { ...capture, partial: true, limited: true };
   const gap = capture.gap || delta > interval * 3;
   const segment = prev ? prev.segment + Number(gap) : 0;
   const sample = { timestamp, timer_elapsed_ms, weight_g: drs.weight, flow_g_s: drs.flow, segment };

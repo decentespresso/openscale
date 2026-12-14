@@ -1,4 +1,4 @@
-const drsTraceFileLimit = 1024 * 1024;
+const drsTraceFileLimit = 2 * 1024 * 1024;
 const drsTraceIdPattern = /^(?:[0-9a-f]{32}|legacy-[0-9a-f]{16})$/;
 const drsCsvFields = ['id', 'mode', 'dose_g', 'timer_start_ms', 'first_drop_ms', 'precision', 'partial'];
 const drsCsvResultFields = ['weight_g', 'timer_seconds', 'ratio', 'average_flow_g_s', 'peak_flow_g_s'];

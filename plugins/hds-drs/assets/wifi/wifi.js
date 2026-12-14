@@ -102,13 +102,13 @@ function wifiTransport(receive, link) {
     if (packet.type === 'status' && [100,200,500].includes(packet.interval_ms)) interval = packet.interval_ms;
     const f = wifiReading(packet,timing,interval);
     if (!f) return;
-    clearTimeout(watchdog);
-    watchdog = setTimeout(() => disconnected('No scale data'),7500);
     if (f.status) timing = f.metadata;
     latest = f;
     drsObserveGuideRevision(f.revision);
     if (!drsCurrentBoot()) return;
     if (boot && boot !== drsCurrentBoot()) return disconnected('Scale restarted');
+    clearTimeout(watchdog);
+    watchdog = setTimeout(() => disconnected('No scale data'),7500);
     if (!boot) {
       boot = drsCurrentBoot();
       link(location.host,true);

@@ -115,28 +115,32 @@ function bindStart(recipe) {
     if ($('paceSeconds') && !$('paceSeconds').reportValidity()) return;
     const token = connection;
     const picker = $('pourRecipe');
+    const oled = $('oled');
     const button = $(start ? 'start' : 'send');
     const before = button.innerHTML;
+    const espresso = mode === 'Espresso' || (mode === 'Ghost' && reference.shot.mode === 1);
     const config = recipe ? { version: 2, mode: 'recipe', recipe: drsRecipeForScale(recipe) } :
-      mode === 'Ghost' && $('oled').checked ? drsGhostPacket(reference.shot, reference.entry.name) : { version: 2, mode: 'free' };
+      mode === 'Ghost' && oled?.checked ? drsGhostPacket(reference.shot, reference.entry.name) : { version: 2, mode: 'free' };
     if (!config) throw new Error('OLED Ghost needs a complete pour-over trace.');
     busy = button.disabled = true;
     if (picker) picker.disabled = true;
+    if (oled) oled.disabled = true;
     if (start) button.textContent = 'Preparing…';
     try {
-      if (mode !== 'Espresso') await transport.send(10, config);
+      if (!espresso) await transport.send(10, config);
       if (token !== connection || !button.isConnected || live) return;
       if (!start) return notify(simulation ? 'Loaded in simulator.' : 'Loaded on scale.');
       selected = { mode: recipe ? 'Recipes' : mode, recipe, reference: mode === 'Ghost' ? reference : null,
         browserTarget: onScale && mode === 'Espresso' ? leverProfiles[$('lever').value]?.target_g : null,
         paceSeconds: mode === 'Espresso' ? Number($('paceSeconds').value) : null };
-      await transport.send(3, [Number(mode === 'Espresso' || selected.reference?.shot.mode === 1)]);
+      await transport.send(3, [Number(espresso)]);
     } catch (error) {
       selected = null;
       throw error;
     } finally {
       busy = button.disabled = false;
       if (picker) picker.disabled = mode === 'Practice';
+      if (oled) oled.disabled = false;
       button.innerHTML = before;
     }
   }
@@ -158,6 +162,7 @@ function setup(profile) {
 
 function showSetup() {
   const practice = mode === 'Practice', free = mode === 'Pour-over';
+  const oledAvailable = mode === 'Ghost' && !!drsGhostPacket(reference.shot, '');
   const t = targets[practice ? 'flow' : 'pour'];
   workspace.insertAdjacentHTML('beforeend', `<div class="setup"><div class="scaleDisplay">
     ${glass(mode === 'Ghost' && reference.shot.mode === 1, 'ready')}
@@ -167,8 +172,8 @@ function showSetup() {
       number('goalValue','Water ratio',t.ratio,0.1,50) + number('water','Water (g)',1,0.1,1500) +
       number('margin','Tolerance (g)',t.below,0,100)}</form>` :
       `<h2>${esc(reference.entry.name || 'Reference')}</h2><p>${summary(reference.entry)}</p>
-      <label class="spread">OLED Ghost<input type="checkbox" id="oled" ${drsGhostPacket(reference.shot, '') ? 'checked' : 'disabled'}></label>`}
-    ${startButtons(mode === 'Ghost')}</div></div>`);
+      ${oledAvailable ? '<label class="spread">OLED Ghost<input type="checkbox" id="oled" checked></label>' : ''}`}
+    ${startButtons(oledAvailable)}</div></div>`);
   if ($('targets')) {
     $('targets').onsubmit = e => e.preventDefault();
     $('targets').oninput = safe(event => {
@@ -189,6 +194,7 @@ function showSetup() {
     $('targets').oninput();
   }
   bindStart();
+  if ($('send')) $('oled').onchange = () => { $('send').hidden = !$('oled').checked; };
   updateSetup();
 }
 
@@ -324,6 +330,7 @@ for (const [name, symbol] of Object.entries({ Recipes: 'book-open', Espresso: 'c
   button.onclick = () => navigate(name);
   $('modes').append(button);
 }
+window.addEventListener('resize', () => drawGraph());
 navigate(mode);
 if (onScale) {
   transport = wifiTransport(receive, linkState);

@@ -3,7 +3,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright')
 const preview = require('./preview_wifi.cjs');
 
 async function test(data) {
-  const scale = preview(data);
+  const scale = preview(data,100);
   const browser = await chromium.launch({channel:'chrome'});
   try {
     await new Promise(resolve=>scale.server.listen(0,'127.0.0.1',resolve));
@@ -136,6 +136,16 @@ async function test(data) {
       await click('#deleteAll');
       await click('#deleteDialog [value=cancel]');
       assert.equal(await el('.entry').count(),2);
+      await el('[id^=ghost]').first().click();
+      assert.equal(await el('#oled,#send').count(),0);
+      const beforeGhost = scale.commands.length;
+      await click('#start');
+      await page.waitForFunction(()=>frame.mode === 1 && frame.phase === 2);
+      assert(scale.commands.slice(beforeGhost).every(c=>['drs espresso','drs brew start'].includes(c)));
+      assert.equal(scale.state.mode,'recipe');
+      await click('#stop');
+      await wait('#done');
+      await click('#done');
       await page.getByRole('button',{name:'Pour-over',exact:true}).click();
       const beforePick = scale.commands.length;
       const picker = el('#pourRecipe');
@@ -185,6 +195,7 @@ async function test(data) {
       assert.equal(scale.commands.length,count);
       assert.deepEqual(errors,[]);
       console.log('Espresso dose review, target, brew, history controls, free pour, Ghost and busy rejection passed');
+      await require('./test_wifi_recovery.cjs')(browser,data);
     } catch (error) {
       console.error(errors,scale.commands,(await el('body').innerText()).slice(0,1000));
       await shot('error');

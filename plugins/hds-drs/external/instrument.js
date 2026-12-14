@@ -13,13 +13,14 @@ function recipeResult(delta) {
 
 function receive(f) {
   const identity = f.boot;
-  if (lastDevice !== identity) {
+  const changedDevice = lastDevice !== identity;
+  if (changedDevice) {
     recorder = makeDrsRecorder();
     previousKey = finishedKey = null;
     lastDevice = identity;
   }
   frame = f;
-  updateSetup();
+  if (!live) updateSetup();
   const key = identity + ':' + f.id;
   const running = f.phase === 1 || f.phase === 2 || (f.start > 0 && f.start < 4);
   if (running && f.sample_ms != null) interruptedKey = null;
@@ -34,9 +35,10 @@ function receive(f) {
     if (changed || (f.id && recorder.visible()?.first_drop_ms !== f.first_drop_ms) || f.phase === 3 && key !== finishedKey)
       recorder.status(meta, 100, f.now, f.start === 4);
   }
-  if (running && (!live || (f.id && previousKey && previousKey !== key))) {
+  if (running && (!live || changedDevice || !$('done').hidden || (f.id && previousKey && previousKey !== key))) {
     const recipe = onScale ? wifiRecipe(f) : presets[f.choice - 1];
     current = selected || { mode: f.mode ? 'Espresso' : recipe ? 'Recipes' : 'Pour-over', recipe: f.mode ? null : recipe };
+    current.plan = current.recipe ? recipePlan(current.recipe) : null;
     selected = null;
     practice = current.mode === 'Practice' ? makeDrsFlowPractice(targets.flow) : null;
     $('runTitle').textContent = current.recipe?.name || current.mode;
@@ -108,7 +110,7 @@ function renderFrame(f) {
   const sign = n => (n > 0 ? '+' : '') + n.toFixed(1);
   const state = done ? 'Result' : ['', 'Taring', 'Waiting for water', 'Waiting for first drop'][f.start] ||
     (f.phase === 1 ? 'Waiting for first drop' : 'Recording');
-  $('liveState').textContent = state + (shot?.partial && f.id ? ' · Data gap' : '');
+  $('liveState').textContent = state + (shot?.limited && f.id ? ' · Trace full' : shot?.partial && f.id ? ' · Data gap' : '');
   $('weight').textContent = weight.toFixed(1);
   $('timer').textContent = clock(time) + (done ? '' : '.' + Math.floor(time * 10) % 10);
   $('flow').textContent = flow.toFixed(1);
@@ -141,7 +143,7 @@ function renderFrame(f) {
   $('stop').hidden = done;
   $('done').hidden = !done;
   const targetG = ghost || practice || f.guide ? null : target;
-  const plan = recipe ? recipePlan(recipe) : f.mode ? espressoPace(f, targetG, current.paceSeconds) : null;
+  const plan = recipe ? current.plan : f.mode ? espressoPace(f, targetG, current.paceSeconds) : null;
   current.graph = { recipe, plan, targetG };
   $('reference').hidden = !ghost && !plan;
   $('reference').classList.toggle('both', !!(ghost || plan?.flow.length));
@@ -160,11 +162,13 @@ const smoothingKey = 'sofronio.flow-smoothing-ms';
 const smoothingLevels = new Map([[0,'Off'], [200,'Light'], [400,'Normal'], [800,'Strong']]);
 let smoothingMs = 400;
 let displayCache = new WeakMap();
+let liveDisplay;
 
 function setSmoothing(value) {
   if (!smoothingLevels.has(value)) return;
   smoothingMs = value;
   displayCache = new WeakMap();
+  liveDisplay = null;
 }
 
 try {
@@ -174,12 +178,16 @@ try {
 
 function displaySeries(samples) {
   if (displayCache.has(samples)) return displayCache.get(samples);
-  const series = [];
-  let dip = -1;
-  for (const sample of samples) {
+  const streaming = live && samples === shot?.samples;
+  const reuse = streaming && liveDisplay && samples.length > liveDisplay.series.length &&
+    samples[liveDisplay.series.length - 1] === liveDisplay.tip;
+  const series = reuse ? liveDisplay.series : [];
+  let dip = reuse ? liveDisplay.dip : -1;
+  for (let index = series.length; index < samples.length; ++index) {
+    const sample = samples[index];
     const previous = series.at(-1);
     const dt = sample.timer_elapsed_ms - previous?.timer_elapsed_ms;
-    const continuous = previous?.segment === sample.segment && dt > 0 && dt <= 300;
+    const continuous = previous && drsSamplesContinuous(previous, sample) && (onScale || dt <= 300);
     const flow = continuous && smoothingMs ?
       sample.flow_g_s + (previous.flow_g_s - sample.flow_g_s) * Math.exp(-dt / smoothingMs) : sample.flow_g_s;
     let weight = sample.weight_g;
@@ -195,6 +203,10 @@ function displaySeries(samples) {
       dip = -1;
     }
     series.push({ timer_elapsed_ms: sample.timer_elapsed_ms, segment: sample.segment, weight_g: weight, flow_g_s: flow });
+  }
+  if (streaming && samples.length) {
+    if (reuse) displayCache.delete(liveDisplay.samples);
+    liveDisplay = { samples, series, dip, tip: samples.at(-1) };
   }
   displayCache.set(samples, series);
   return series;
@@ -256,12 +268,11 @@ function graphRange(series, ghost, { recipe, plan, targetG }, fraction = 1) {
 }
 
 function movingTip(points, fraction) {
-  if (fraction >= 1 || points.length < 2) return points;
   const a = points.at(-2), b = points.at(-1);
-  if (a.segment !== b.segment) return points;
+  if (fraction >= 1 || !a || a.segment !== b.segment) return b;
   const at = key => a[key] + (b[key] - a[key]) * fraction;
-  return [...points.slice(0, -1), { segment: b.segment, timer_elapsed_ms: at('timer_elapsed_ms'),
-    weight_g: at('weight_g'), flow_g_s: at('flow_g_s') }];
+  return { segment: b.segment, timer_elapsed_ms: at('timer_elapsed_ms'),
+    weight_g: at('weight_g'), flow_g_s: at('flow_g_s') };
 }
 
 function plot(canvas, samples, ghost, graph, fraction = 1) {
@@ -276,10 +287,10 @@ function plot(canvas, samples, ghost, graph, fraction = 1) {
   const style = getComputedStyle(canvas);
   const color = key => style.getPropertyValue('--' + key).trim();
   const { recipe, plan } = graph;
-  const points = displaySeries(samples);
-  const series = movingTip(points, fraction);
+  const series = displaySeries(samples);
+  const tip = movingTip(series, fraction);
   const reference = ghost ? displaySeries(ghost) : [];
-  const { duration, low, high, rate } = graphRange(points, reference, graph, fraction);
+  const { duration, low, high, rate } = graphRange(series, reference, graph, fraction);
   const left = 35, right = w - 30, bottom = h - 24;
   const x = t => left + (right - left) * t / duration;
   const y = v => bottom - (bottom - 14) * v;
@@ -322,6 +333,7 @@ function plot(canvas, samples, ghost, graph, fraction = 1) {
   fill.addColorStop(1, color('green') + '04');
   ctx.fillStyle = fill;
   series.forEach((point, i) => {
+    if (i === series.length - 1) point = tip;
     const at = x(point.timer_elapsed_ms);
     if (!i || point.segment !== series[i-1].segment) {
       ctx.beginPath();
@@ -351,6 +363,7 @@ function plot(canvas, samples, ghost, graph, fraction = 1) {
   function line(data, field, toY, ink, dashed) {
     ctx.beginPath();
     data.forEach((point, index) => {
+      if (!dashed && index === data.length - 1) point = tip;
       const move = !index || point.segment !== data[index - 1].segment;
       ctx[move ? 'moveTo' : 'lineTo'](x(point.timer_elapsed_ms), toY(point[field]));
     });
@@ -367,7 +380,6 @@ function plot(canvas, samples, ghost, graph, fraction = 1) {
   line(series, 'weight_g', weightY, 'green', false);
   line(series, 'flow_g_s', flowY, 'blue', false);
 
-  const tip = series.at(-1);
   if (tip) {
     const at = x(tip.timer_elapsed_ms);
     ctx.lineWidth = 1;
@@ -388,4 +400,3 @@ function plot(canvas, samples, ghost, graph, fraction = 1) {
   }
   ctx.restore();
 }
-window.addEventListener('resize', () => drawGraph());

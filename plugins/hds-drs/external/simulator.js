@@ -97,6 +97,7 @@ function simulator(onFrame, onState, targetFlow, recordSample = onFrame, getBrew
       run.previous = t;
       run.peak = Math.max(run.peak, flow);
       Object.assign(frame, { flow, seconds, now: run.origin + ms, sample_ms: run.origin + ms });
+      if (t >= 600 && frame.trun) recordSample({ ...frame, shot_id: frame.id });
       if ((frame.mode && frame.weight >= (frame.target || 36)) || (frame.guide === 6 && t > frame.drainAt + 5) ||
           (replay ? ms > replay.samples.at(-1).timer_elapsed_ms : ghost && seconds > ghost.start_s + ghost.weights_dg.length) || t >= 600) finish();
       if (run && run.nextMs <= elapsedMs) {

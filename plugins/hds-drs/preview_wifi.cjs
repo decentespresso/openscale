@@ -6,7 +6,8 @@ const { WebSocketServer } = require(process.env.WS_MODULE_PATH || 'ws');
 const mime = { '.js':'text/javascript', '.css':'text/css', '.svg':'image/svg+xml', '.html':'text/html' };
 const base = '/apps/hds-drs/';
 
-function previewWifi(data) {
+function previewWifi(data, intervalMs = 500) {
+  if (![100,200,500].includes(intervalMs)) throw Error('Unsupported WiFi sample interval.');
   const root = path.join(data,'apps/hds-drs');
   const files = new Map(fs.readdirSync(root).filter(name=>mime[path.extname(name)])
     .map(name=>[base+name,path.join(root,name)]));
@@ -67,7 +68,7 @@ function previewWifi(data) {
   const ws = new WebSocketServer({server,path:'/snapshot',maxPayload:200});
   const running = () => shot.phase === 2;
   const elapsed = () => running() ? (now()-started)/1000 : shot.result?.timer_seconds || 0;
-  const status = client => client.send(JSON.stringify({type:'status',status:'ok',ms:now(),interval_ms:100,
+  const status = client => client.send(JSON.stringify({type:'status',status:'ok',ms:now(),interval_ms:intervalMs,
     drs_enabled:true,drs_mode:mode,drs_extraction:extract,drs_start:start,drs_guide:guide,drs_guide_revision:revision,
     drs_shot:shot,drs_dose:dose(),drs_weight:weight,drs_flow:0,timer_running:running(),timer_seconds:Math.floor(elapsed())}));
 
@@ -94,7 +95,7 @@ function previewWifi(data) {
         guide = {name:plan.name,phase:s.target_dg?'pour':'wait',step:i+1,count:plan.steps.length,
           cue:s.cue || '',target_g:s.target_dg/10,remaining_ms:Math.max(0,Math.round((s.seconds-remain)*1000))};
       }
-      weight = Math.round((weight+flow/10)*100)/100;
+      weight = Math.round((weight+flow*intervalMs/1000)*100)/100;
     }
     const ms = now();
     const frame = JSON.stringify({grams:weight,ms,drs:{enabled:1,mode,extract:+extract,start,weight,flow,dose:dose(),
@@ -104,7 +105,7 @@ function previewWifi(data) {
   }
 
   ws.on('connection',client=>{
-    if (!interval) interval = setInterval(sample,100);
+    if (!interval) interval = setInterval(sample,intervalMs);
     client.on('close',()=>{ if (!ws.clients.size) {clearInterval(interval);interval=null;} });
     client.on('message',bytes=>{
       const cmd = bytes.toString();

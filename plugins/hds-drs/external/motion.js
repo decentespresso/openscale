@@ -29,7 +29,11 @@ function bindCovers(recipes) {
 
   function draw(value) {
     position = value;
-    buttons.forEach((card, i) => placeCover(card, distance(i)));
+    buttons.forEach((card, i) => {
+      const offset = distance(i);
+      if (!onScale && Math.abs(offset) < 1.5) bindPhoto(card.querySelector('img'), recipes);
+      placeCover(card, offset);
+    });
   }
 
   function settle() {

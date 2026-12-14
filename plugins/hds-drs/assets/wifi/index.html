@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#161816">
+  <meta name="description" content="Pour-over and espresso recipes, live weight and flow, and brew history for the HDS scale.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <title>SofronioDRS · Brew</title>
   <link rel="stylesheet" href="brew.css">
   <link rel="stylesheet" href="motion.css">
@@ -72,30 +74,20 @@
   <div id="notice" role="status"></div>
   <script>
     window.addEventListener('load',async () => {
-      const scripts = ['recording.js','history.js','trace-file.js','recipes.js','ghost.js',
-        'drs-targets.js','flow-practice.js','device-transfer.js','wifi.js','controls.js','profiles.js',
-        'motion.js','collection.js','library.js','espresso.js','instrument.js','brew.js'];
-      function load(name) {
+      function load() {
         return new Promise(resolve => {
           const script = document.createElement('script');
           script.onload = () => resolve(true);
           script.onerror = () => { script.remove(); resolve(false); };
-          script.src = './' + name;
+          script.src = './dashboard.js';
           document.head.append(script);
         });
       }
-      for (const name of scripts) {
-        let ok = await load(name);
-        for (const delay of [250,750]) {
-          if (ok) break;
-          await new Promise(resolve => setTimeout(resolve,delay));
-          ok = await load(name);
-        }
-        if (!ok) {
-          document.getElementById('notice').textContent = 'Dashboard could not load. Reload to try again.';
-          return;
-        }
+      for (const delay of [0,250,750]) {
+        if (delay) await new Promise(resolve => setTimeout(resolve,delay));
+        if (await load()) return;
       }
+      document.getElementById('notice').textContent = 'Dashboard could not load. Reload to try again.';
     },{once:true});
   </script>
 </body>

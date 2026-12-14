@@ -24,7 +24,7 @@ function collection() {
 
 function entry() {
   const html = read('index.html');
-  const scripts = html.indexOf('<script src=');
+  const scripts = html.indexOf('<script defer src=');
   assert(scripts > 0);
   const header = html.slice(0,scripts)
     .replace('<html lang="en"','<html data-wifi lang="en"')
@@ -37,7 +37,7 @@ function readWifiLoader() {
   return fs.readFileSync(path.join(__dirname,'wifi-loader.html'),'utf8').replaceAll('\r\n','\n');
 }
 
-for (const name of ['profiles.js','motion.js','library.js','espresso.js','instrument.js','brew.js','icons.svg','LICENSE-lucide-static']) {
+for (const name of ['profiles.js','motion.js','library.js','espresso.js','instrument.js','brew.js','icons.svg','favicon.svg','LICENSE-lucide-static']) {
   emit(name,read(name));
 }
 for (const file of ['brew.css','motion.css']) {

@@ -68,6 +68,30 @@ function checksum(data) {
   return ~crc >>> 0;
 }
 
+function blePreset(recipe) {
+  const index = presets.findIndex(p => p.name === recipe.name);
+  if (index < 0 || JSON.stringify(drsRecipeForScale(presets[index])) !== JSON.stringify(recipe)) return null;
+  let fingerprint = 2166136261;
+  const mix = word => { fingerprint = Math.imul(fingerprint ^ word, 16777619); };
+  const text = s => {
+    for (const char of s) mix(char.charCodeAt(0));
+    mix(0);
+  };
+  text(recipe.name);
+  mix(recipe.dose_dg);
+  mix(recipe.steps.length);
+  for (const step of recipe.steps) {
+    mix(step.target_dg);
+    mix(step.seconds);
+    mix(drsRecipeStepPace(step));
+    text(step.cue || '');
+  }
+  const packet = new DataView(new ArrayBuffer(5));
+  packet.setUint8(0,index + 1);
+  packet.setUint32(1,fingerprint,true);
+  return new Uint8Array(packet.buffer);
+}
+
 function decodeFrame(d) {
   const byte = i => d.getUint8(i);
   const u32 = i => d.getUint32(i, true);
@@ -94,6 +118,7 @@ function decodeFrame(d) {
 function bluetooth(onFrame, onState) {
   let device, characteristic, heartbeat, retry, pending, lastFrame, attempt = 0, serial = 0, epoch = 0;
   let session, frameId, next = 0, writing = false;
+  let fastTransfer = false, chunkSize = 15;
   const buffer = new Uint8Array(68);
   const maxRetries = 4;
   const missingPingAck = new Error('No heartbeat acknowledgement.');
@@ -127,6 +152,8 @@ function bluetooth(onFrame, onState) {
     }
     const frame = decodeFrame(data);
     if (frame) {
+      fastTransfer = data.getUint8(67) === 0x81;
+      chunkSize = fastTransfer && bytes[0] === 130 ? 65 : 15;
       lastFrame = performance.now();
       session.frame(frameId, frame.boot, lastFrame, data);
       onFrame(frame);
@@ -191,6 +218,8 @@ function bluetooth(onFrame, onState) {
       if (pending) await pending.done;
       if (token !== epoch) throw new Error('Disconnected.');
       if (op !== 10) return await packet(op, data);
+      const preset = fastTransfer && data.mode === 'recipe' && blePreset(data.recipe);
+      if (preset) return await packet(14, preset);
       const bytes = new TextEncoder().encode(JSON.stringify(data));
       if (bytes.length > 4096) throw new Error('Transfer exceeds 4096 bytes.');
       const head = new DataView(new ArrayBuffer(6));
@@ -199,9 +228,10 @@ function bluetooth(onFrame, onState) {
       const id = tx();
       await packet(10, new Uint8Array(head.buffer), id);
       let seq = 1;
-      for (let i = 0; i < bytes.length; i += 15) {
+      const size = chunkSize;
+      for (let i = 0; i < bytes.length; i += size) {
         if (token !== epoch) throw new Error('Transfer interrupted.');
-        await packet(11, bytes.subarray(i, i + 15), id, seq++);
+        await packet(11, bytes.subarray(i, i + size), id, seq++);
       }
       if (token !== epoch) throw new Error('Transfer interrupted.');
       await packet(12, [], id, seq);
@@ -216,6 +246,8 @@ function bluetooth(onFrame, onState) {
     clearTimeout(retry);
     clearInterval(heartbeat);
     heartbeat = null;
+    fastTransfer = false;
+    chunkSize = 15;
     next = 0;
     pending?.finish(new Error('Connection lost. Command not repeated.'));
     characteristic?.removeEventListener('characteristicvaluechanged', receive);
@@ -331,7 +363,7 @@ function bleLinkState(name, online) {
 async function connect(sim, saved) {
   transport?.close();
   simulation = sim;
-  const client = sim ? simulator(receive, linkState, () => mode === 'Practice' ? targets.flow.target : 5,
+  const client = sim ? simulator(receive, linkState, () => mode === 'Practice' ? targets.flow.target : 4,
     sample => recorder.weight(sample, sample.now), () => selected) : bluetooth(receive, bleLinkState);
   transport = client;
   frame = null;

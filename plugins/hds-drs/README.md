@@ -33,16 +33,18 @@ beside the recipe values below the photo.
 Dashed espresso lines are estimates.
 
 On a 4 KiB block filesystem the main test image (DRS only, with the
-launcher and gzip siblings) used 101 non-erased blocks, 404 KiB in total.
+launcher and gzip siblings) used 87 non-erased blocks, 348 KiB in total.
 The 448 KiB plugin budget includes some headroom for filesystem metadata.
 
 After editing shared dashboard sources in `external/`, run
 `node plugins/hds-drs/build_wifi.cjs` and check with `--check`.
-The main build selects `assets/wifi/` plus seven shared scripts, then
-the standard filesystem build adds gzip copies. For local checks with
+The main build bundles the ten WiFi scripts and seven shared scripts into
+`dashboard.js` in dependency order. Only the bundle and its gzip copy are
+staged, not the individual scripts. For local checks with
 Node, ws, Chrome and Playwright, run `node plugins/hds-drs/test_wifi.cjs <custom-data>`
 against the staged, compressed main filesystem, not the source directory.
-`preview_wifi.cjs <custom-data>` runs a loopback mock scale on port 8307.
+`preview_wifi.cjs <custom-data>` runs a loopback mock scale on port 8307
+at the firmware default of one weight reading every 500 ms.
 
 ## External dashboard (main only)
 
@@ -81,6 +83,9 @@ change. Missing samples split the graph into segments. History, custom
 recipes and reduced photos stay in this browser profile and origin.
 Photos use a separate IndexedDB database and are never exported or sent.
 Loading a new custom recipe replaces the one custom slot on the scale.
+Espresso Ghost stays in the browser and leaves the scale's pour-over
+selection intact. Only a compatible, complete pour-over Ghost offers
+**Load on scale**.
 
 **Recipes** includes three scale presets, twelve more pour-overs, six
 manual espresso profiles and up to 32 personal recipes. Use the funnel to
@@ -148,6 +153,11 @@ the scale is ready before pouring or starting the machine. The timer stays
 at zero until the scale detects liquid. Espresso still shows the delay from
 tare to the first drop. The former **Start** menu setting is no longer needed.
 
+On main, manual brews use the recipe screen's weight and timer layout.
+The header shows the method or tare prompt and the connection indicators.
+During espresso the ratio and **Drop** time appear after the first drop.
+An enabled yield target changes to **NEAR** and then **GOAL**.
+
 ### `v3.1.17`
 
 - **Square, short:** Enter extraction from weighing. In extraction, press to
@@ -205,7 +215,10 @@ and scale address; clearing site data removes it.
 CSV and JSON downloads use `timer_elapsed_ms` for samples and keep the event
 offsets, dose, and final result. **Import** recognizes SofronioDRS JSON and
 CSV exports by their contents. JSON also preserves saved names and target
-details. Importing a trace that is already saved opens the local copy
+details. The recorder holds 6,144 samples, enough for ten minutes at
+10 Hz including both endpoints. Longer recordings that reach the limit are
+marked partial. The trace import limit is 2 MiB.
+Importing a trace that is already saved opens the local copy
 without changing its name or position in the list. Late arrivals and
 dropped connections during a shot can leave a partial recording with gaps.
 Closing the page during a shot can lose unsaved samples. The scale does not

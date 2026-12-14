@@ -223,13 +223,14 @@ async function collectionTest({page,el,click,check,wait,shot,choose,brew,stop}) 
 
 async function artworkTest({page,el,click,check,wait,mode,shot}) {
   await page.emulateMedia({reducedMotion:'reduce'});
-  await page.waitForFunction(()=>document.querySelectorAll('#covers .hasPhoto').length===21);
-  assert.equal(await el('#covers .plot').count(),0);
+  await page.waitForFunction(()=>document.querySelectorAll('#covers .hasPhoto').length===3);
+  assert.equal(await el('#covers .plot').count(),18);
   const caption = el('.recipe[aria-current=true] .caption small');
   await el('#picker').selectOption('1');
   assert.equal(await caption.innerText(),'5 pours \u00b7 1:15.0 \u00b7 3:30 \u00b7 300 g');
   await shot('photoCaption');
   await el('#picker').selectOption('18');
+  await wait('.recipe[aria-current=true] .hasPhoto');
   await layout(page,320,568,['.recipe[aria-current=true] .caption']);
   assert.match(await caption.innerText(),/1:2 \u00b7 Est\. 32\.5 s \u00b7 36 g$/);
   await shot('photoCaptionMobile');
@@ -260,8 +261,8 @@ async function artworkTest({page,el,click,check,wait,mode,shot}) {
   await mode('Save recipe');
   await wait('.preparation .art.rose .curve');
   await page.route('**/robot-16.webp',route=>route.fulfill({contentType:'image/webp',body:'invalid'}));
-  await Promise.all([page.waitForResponse('**/robot-16.webp'),page.reload()]);
-  await el('#picker').selectOption('15');
+  await page.reload();
+  await Promise.all([page.waitForResponse('**/robot-16.webp'),el('#picker').selectOption('15')]);
   await page.waitForFunction(()=>{
     const img = document.querySelector('.recipe[aria-current=true] img');
     return img.complete && !img.naturalWidth;
@@ -433,6 +434,17 @@ async function pourPickerTest({page,el,click,mode,wait,check,shot,brew,stop}) {
   assert.deepEqual((await el('#pourRecipe option').allTextContents()).sort(),
     ['Manual','Hoffmann 1-Cup','Kasuya 4:6','Howell V60',...filters.map(f=>f[0])].sort());
   assert.equal(await el('#pourRecipe optgroup[label="Hario V60"] option').count(),4);
+  for (const width of [320,390,486]) {
+    await layout(page,width,844,['.title h1','#practice','#pourRecipe']);
+    const aligned = await el('.title').evaluate(title => {
+      const [heading,practice,picker] = [...title.querySelectorAll('h1,#practice,#pourRecipe')].map(node => node.getBoundingClientRect());
+      const center = rect => rect.top + rect.height / 2;
+      return heading.right < practice.left && practice.right < picker.left &&
+        [practice,picker].every(rect => Math.abs(center(rect) - center(heading)) < 1);
+    });
+    assert(aligned,'Pour-over controls should share one row at ' + width + 'px');
+  }
+  await page.setViewportSize({width:1440,height:900});
   await el('#water').fill('256.1');
   await el('#margin').fill('4');
   await picker.selectOption({label:'Hoffmann 1-Cup'});

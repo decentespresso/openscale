@@ -78,19 +78,23 @@ function showPhoto(art, recipe) {
 }
 
 function bindPhotos(recipes) {
-  workspace.querySelectorAll('[data-photo]').forEach(async image => {
-    const recipe = recipes[+image.dataset.photo];
-    const entry = isEspresso(recipe) ? recipe : collection.get(recipe);
-    const asset = entry?.photo?.file || photos[presets.indexOf(recipe)];
-    const file = defaults.includes(recipe) ? null : await photo(recipe.name).catch(() => null);
-    if (!image.isConnected || (!asset && !file)) return;
-    const url = asset || URL.createObjectURL(file);
-    image.onload = image.onerror = event => {
-      if (file) URL.revokeObjectURL(url);
-      if (event.type === 'load' && image.isConnected) showPhoto(image.closest('.art'), recipe);
-    };
-    image.src = url;
-  });
+  workspace.querySelectorAll('[data-photo]').forEach(image => bindPhoto(image, recipes));
+}
+
+async function bindPhoto(image, recipes) {
+  if (image.dataset.requested) return;
+  image.dataset.requested = 'true';
+  const recipe = recipes[+image.dataset.photo];
+  const entry = isEspresso(recipe) ? recipe : collection.get(recipe);
+  const asset = entry?.photo?.file || photos[presets.indexOf(recipe)];
+  const file = defaults.includes(recipe) ? null : await photo(recipe.name).catch(() => null);
+  if (!image.isConnected || (!asset && !file)) return;
+  const url = asset || URL.createObjectURL(file);
+  image.onload = image.onerror = event => {
+    if (file) URL.revokeObjectURL(url);
+    if (event.type === 'load' && image.isConnected) showPhoto(image.closest('.art'), recipe);
+  };
+  image.src = url;
 }
 
 function download(name, text) {
@@ -187,7 +191,7 @@ function showRecipes(recipes) {
   const group = (name, matches) => recipeGroup(recipes, name, matches);
   $('shelf').innerHTML = `<div class="deck" role="region" aria-roledescription="carousel" aria-label="Recipes">
       <div id="covers">${recipes.map((r, i) =>
-        `<button class="recipe" aria-label="${esc(r.name)}${defaults.includes(r) ? '' : ' · Mine'}" data-i="${i}">
+        `<button class="recipe" data-i="${i}">
           ${recipeArt(r, false, i)}
           <span class="caption"><small>${recipeCaption(r)}</small>
           <strong>${esc(r.name)}</strong></span></button>`).join('')}</div>
@@ -199,7 +203,6 @@ function showRecipes(recipes) {
         <span id="position" aria-live="polite"></span>${action('nextRecipe','arrow-right','Next recipe')}</div>
     </div><div class="selection"><div id="plan"></div><div id="totals"></div>
       ${action('prepare','arrow-right','Prepare',true)}</div>`;
-  if (!onScale) bindPhotos(recipes);
   bindCovers(recipes);
   $('prev').disabled = $('nextRecipe').disabled = recipes.length === 1;
 }
