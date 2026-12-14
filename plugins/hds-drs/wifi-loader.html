@@ -1,0 +1,30 @@
+<script>
+    window.addEventListener('load',async () => {
+      const scripts = ['recording.js','history.js','trace-file.js','recipes.js','ghost.js',
+        'drs-targets.js','flow-practice.js','device-transfer.js','wifi.js','controls.js','profiles.js',
+        'motion.js','collection.js','library.js','espresso.js','instrument.js','brew.js'];
+      function load(name) {
+        return new Promise(resolve => {
+          const script = document.createElement('script');
+          script.onload = () => resolve(true);
+          script.onerror = () => { script.remove(); resolve(false); };
+          script.src = './' + name;
+          document.head.append(script);
+        });
+      }
+      for (const name of scripts) {
+        let ok = await load(name);
+        for (const delay of [250,750]) {
+          if (ok) break;
+          await new Promise(resolve => setTimeout(resolve,delay));
+          ok = await load(name);
+        }
+        if (!ok) {
+          document.getElementById('notice').textContent = 'Dashboard could not load. Reload to try again.';
+          return;
+        }
+      }
+    },{once:true});
+  </script>
+</body>
+</html>

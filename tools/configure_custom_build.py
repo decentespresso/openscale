@@ -651,9 +651,22 @@ def resolveConfiguration(configPath):
     for pluginId in pluginIds:
         manifest, pluginAssets, pluginPatches = pluginCatalog[pluginId]
         plugins.append(manifest)
-        assets.extend(pluginAssets)
+        if pluginId == "hds-drs" and any(target.parts[2:] == ("wifi", "index.html") for _, target in pluginAssets):
+            classic = firmwareRef != "main"
+            shared = {"recording.js", "history.js", "trace-file.js", "recipes.js", "ghost.js",
+                      "drs-targets.js", "flow-practice.js"}
+            for source, target in pluginAssets:
+                modern = target.parts[2:3] == ("wifi",)
+                if modern and not classic:
+                    assets.append((source, PurePosixPath(*target.parts[:2], *target.parts[3:])))
+                elif not modern and (classic or target.name in shared):
+                    assets.append((source, target))
+        else:
+            assets.extend(pluginAssets)
         if firmwareRef in pluginPatches:
             patches.append((pluginId, pluginPatches[firmwareRef]))
+    if assetTargetCollision([target.as_posix() for _, target in assets]):
+        raise ValueError("plugin asset target collision")
     return {
         "firmware_ref": firmwareRef,
         "requested_features": sorted(requestedFeatures),

@@ -1,0 +1,53 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+
+const check = process.argv.includes('--check');
+const root = path.join(__dirname,'assets','wifi');
+const read = file => fs.readFileSync(path.join(__dirname,'external',file),'utf8').replaceAll('\r\n','\n');
+
+function emit(name, contents) {
+  const target = path.join(root,name);
+  if (check) {
+    assert.equal(fs.readFileSync(target,'utf8').replaceAll('\r\n','\n'),contents,'Stale WiFi asset: ' + name);
+  } else fs.writeFileSync(target,contents);
+}
+
+function collection() {
+  const prefix = 'const brewCollection = ';
+  const script = read('collection.js').trim();
+  assert(script.startsWith(prefix) && script.endsWith(';'));
+  const recipes = JSON.parse(script.slice(prefix.length,-1));
+  for (const r of [...recipes.pour_over,...recipes.espresso]) delete r.photo;
+  return prefix + JSON.stringify(recipes,null,1) + ';\n';
+}
+
+function entry() {
+  const html = read('index.html');
+  const scripts = html.indexOf('<script src=');
+  assert(scripts > 0);
+  const header = html.slice(0,scripts)
+    .replace('<html lang="en"','<html data-wifi lang="en"')
+    .replace('</head>','  <link rel="stylesheet" href="wifi.css">\n</head>')
+    .replace('icons.svg#bluetooth','icons.svg#wifi');
+  return header + readWifiLoader();
+}
+
+function readWifiLoader() {
+  return fs.readFileSync(path.join(__dirname,'wifi-loader.html'),'utf8').replaceAll('\r\n','\n');
+}
+
+for (const name of ['profiles.js','motion.js','library.js','espresso.js','instrument.js','brew.js','icons.svg','LICENSE-lucide-static']) {
+  emit(name,read(name));
+}
+for (const file of ['brew.css','motion.css']) {
+  emit(file,read(file).split('\n').filter(line => !line.startsWith('@font-face')).join('\n')
+    .replaceAll(/\b(Manrope|Archivo)(?:,sans-serif)?\b/g,'system-ui,sans-serif'));
+}
+emit('collection.js',collection());
+const transfer = fs.readFileSync(path.join(__dirname,'assets','device-transfer.js'),'utf8').replaceAll('\r\n','\n');
+const legacyPanel = transfer.indexOf("(() => {\n  const settings = document.getElementById('drs-settings');");
+assert(legacyPanel > 0);
+emit('device-transfer.js',transfer.slice(0,legacyPanel).trimEnd()+'\n');
+emit('index.html',entry());
+console.log(check ? 'WiFi assets up to date' : 'Built WiFi dashboard');

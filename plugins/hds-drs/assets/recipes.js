@@ -53,7 +53,16 @@ function drsRecipeStepPace(step) {
   return step.target_dg > 0 ? (step.pace_s ?? step.seconds) : 0;
 }
 
+const drsCoverIcons = ['cone', 'flat', 'robot', 'flair'];
+const drsCoverColors = ['mint', 'amber', 'blue', 'rose', 'iris'];
+
+function drsRecipeCover(cover) {
+  if (!drsCoverIcons.includes(cover?.icon) || !drsCoverColors.includes(cover?.color)) return null;
+  return { icon: cover.icon, color: cover.color };
+}
+
 function drsRecipeBrowserDetails(raw) {
+  const cover = drsRecipeCover(raw.cover);
   const notes = drsRecipeNotes(raw.notes);
   const text = value => typeof value === 'string' ? value.trim().slice(0, drsRecipePrepLimit) : '';
   const brewer = text(raw.prep?.brewer);
@@ -67,7 +76,7 @@ function drsRecipeBrowserDetails(raw) {
     ...(grind ? { grind } : {}),
     ...(temperature_c !== undefined ? { temperature_c } : {}),
   };
-  return { ...(notes ? { notes } : {}), ...(Object.keys(prep).length ? { prep } : {}) };
+  return { ...(notes ? { notes } : {}), ...(Object.keys(prep).length ? { prep } : {}), ...(cover ? { cover } : {}) };
 }
 
 function validateDrsRecipe(raw) {

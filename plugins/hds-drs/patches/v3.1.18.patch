@@ -1767,11 +1767,16 @@ new file mode 100644
 index 0000000..257e032
 --- /dev/null
 +++ b/include/hds_drs_recipe_oled.h
-@@ -0,0 +1,172 @@
+@@ -0,0 +1,177 @@
 +#ifndef HDS_DRS_RECIPE_OLED_H
 +#define HDS_DRS_RECIPE_OLED_H
 +
 +#include <cmath>
++
++#if HDS_ENABLE_ENERGY_MENU
++uint32_t mixEnergyDisplaySignature(uint32_t signature, uint32_t value);
++uint32_t mixEnergyDisplayText(uint32_t signature, const char *text);
++#endif
 +
 +struct DrsRecipeOledFrame {
 +  char cue[drsGuideCueSize];

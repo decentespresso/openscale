@@ -4,6 +4,126 @@ SofronioDRS adds pour-over and espresso extraction screens to OpenScale and
 a WiFi dashboard at `/apps/hds-drs/`. You can use extraction on the scale with
 WiFi off.
 
+## On-scale WiFi dashboard (main)
+
+The main custom build serves the 21-recipe dashboard at `/apps/hds-drs/`.
+It uses the scale's same-origin `/snapshot` WebSocket and
+`/api/drs/brew-config`, not Web Bluetooth. It reconnects without replaying
+brew commands. Recipe profiles and system fonts replace the external photos
+and fonts. No simulator is installed on the scale. The three firmware
+presets are unchanged. The tagged builds retain the classic dashboard.
+
+WiFi can change the default doses. An espresso profile's yield and pace
+are dashboard guides, not changes to the scale's ratio or an automatic stop.
+History is local to the browser and origin. Practice runs are not saved
+to WiFi history.
+
+Both main dashboards have four tabs: **Recipes**, **Espresso**, **Pour-over**
+and **History**. In **Pour-over**, choose Manual, a recipe grouped by brewer,
+or a saved recipe. Toggle **Practice** next to the picker for flow training.
+Turning it off restores the previous selection and manual targets.
+In **History**, choose **Use Ghost** on a row or in the brew details.
+
+In the recipe editor, choose a device icon and color. They travel with
+recipe JSON files and stay out of commands to the scale. The icon does
+not change the brew method. WiFi uses the illustrated cover. BLE uses
+the same cover when a photo is missing or unreadable. On photo cards,
+time and weight follow the ratio. In the preview, the weight plan sits
+beside the recipe values below the photo.
+Dashed espresso lines are estimates.
+
+On a 4 KiB block filesystem the main test image (DRS only, with the
+launcher and gzip siblings) used 101 non-erased blocks, 404 KiB in total.
+The 448 KiB plugin budget includes some headroom for filesystem metadata.
+
+After editing shared dashboard sources in `external/`, run
+`node plugins/hds-drs/build_wifi.cjs` and check with `--check`.
+The main build selects `assets/wifi/` plus seven shared scripts, then
+the standard filesystem build adds gzip copies. For local checks with
+Node, ws, Chrome and Playwright, run `node plugins/hds-drs/test_wifi.cjs <custom-data>`
+against the staged, compressed main filesystem, not the source directory.
+`preview_wifi.cjs <custom-data>` runs a loopback mock scale on port 8307.
+
+## External dashboard (main only)
+
+Run `node plugins/hds-drs/preview.cjs` and open
+[localhost:8306](http://localhost:8306/). The server binds to loopback and
+serves only static application files. The external entry point uses seven
+existing scripts from the sibling `assets` directory. Only that directory,
+not `external`, goes into LittleFS. No scale data passes through Node.
+
+Select **Connect > Simulator** for a local demonstration. Simulated brews
+are labelled in history. A Bluetooth error never switches to simulation.
+For a real scale, use Chrome or Edge on desktop, Chrome on Android, or
+Safari with [Beacio](https://apps.apple.com/gb/app/beacio/id6761301368)
+on iPhone. The iPhone bridge needs separate device validation. Use trusted
+HTTPS on a phone, or USB port forwarding to localhost on Android.
+
+Enable DRS and the BLE radio, then choose **SofronioDRS > API: BLE** on the
+scale. Select **Connect > Choose scale** or a previously authorized device.
+The API row defaults to WiFi, persists across restarts and cannot change
+during a brew or transfer. BLE disables the internal DRS dashboard, DRS
+HTTP API and DRS WebSocket commands and fields. Other WiFi features stay
+available. A dropped connection does not change that selection.
+
+**No client authentication.** The menu choice is the authorization.
+Anyone in BLE range who connects and negotiates DRS can operate it and
+change its saved settings, including the custom recipe. Use it in a trusted
+environment. Only a live DRS session unlocks parallel button input without
+changing the normal BLE Buttons preference. On main, DRS takes priority
+over external App Text, including during preparation and results. The
+App Text preference and recipe cues are independent.
+
+**Stop recording** ends the scale's DRS recording, not the espresso machine.
+The scale runs independently on disconnect. The browser reconnects without
+replaying commands. Check the scale before retrying an unacknowledged
+change. Missing samples split the graph into segments. History, custom
+recipes and reduced photos stay in this browser profile and origin.
+Photos use a separate IndexedDB database and are never exported or sent.
+Loading a new custom recipe replaces the one custom slot on the scale.
+
+**Recipes** includes three scale presets, twelve more pour-overs, six
+manual espresso profiles and up to 32 personal recipes. Use the funnel to
+filter by method, brewer, dose and hot water or espresso yield. **Prepare**
+opens the selected recipe or espresso profile without sending anything.
+Choose **Pour-over > Manual** for a free brew without a recipe.
+
+For brews without a timed pour plan, the weight axis starts about 25%
+above the final water or yield target, rounded up to a grid line. It only
+expands if the recorded weight crosses that ceiling. This does not change
+the target or the tolerance.
+
+Only **Load on scale** and **Start brew** transfer a pour-over recipe.
+For iced brews, add the ice before tare. The
+water target counts hot water only. For Switch Hybrid, the final step is
+the valve release, not a drain deadline.
+
+**Espresso** offers manual settings and six lever profiles. Browsing a
+profile does not write settings. **Review & save profile** asks before
+saving dose, then target, as two separate operations. If the second fails,
+check the reported settings: the dose may already have changed. Start the
+brew separately. Timing and pressure are guidance only. Stop the pull by
+hand and follow the manufacturer's instructions for releasing pressure.
+
+With a yield target enabled, **Pace from first drop** draws a dashed
+straight line to that yield. It is an estimate, not a measured flow curve
+or a timed stop. Clear the field to hide it. Starting times use the middle
+of the general brewing ranges for Robot (25-35 s), Flair 58 (30-35 s) and
+Flair PRO 2 (35-45 s). The dashboard counts from first drop; the guides
+do not all define the same starting point. PRO 3 Short and Manual start
+blank because there is no matching published time. Pace stays in the browser.
+
+[Collection data](external/collection.js) includes the guide links,
+adaptation notes and image credits. The [Spiral 350 photo](https://pxhere.com/en/photo/1488461)
+by rawpixel.com was marked [CC0](https://pxhere.com/en/license) on 2026-12-12.
+The other 17 covers in this collection are AI-generated illustrations,
+not official product photos or endorsements.
+
+Run `node plugins/hds-drs/test_external.cjs` with Chrome and Playwright
+installed. Set `PLAYWRIGHT_MODULE_PATH` to a local Playwright module if
+needed. Set `DRS_SCREENSHOTS` to capture layouts. See
+[the wire format](BLE.md) for packet details.
+
 ## Enable DRS
 
 DRS starts off on a fresh install. In Settings, open **SofronioDRS** and
@@ -43,8 +163,8 @@ tare** and **1st drop**.
 
 ### All supported versions
 
-- **Square, long:** Leave extraction or cancel container capture.
-- **Circle, long:** Switch between pour-over and espresso. If an App Text
+- **Square, long:** Leave extraction. On tagged builds this also cancels container capture.
+- **Circle, long:** Switch between pour-over and espresso. On tagged bases, if an App Text
   prompt is visible, dismiss it instead. Guided extraction takes display
   priority over App Text.
 
@@ -101,7 +221,11 @@ By default the dashboard follows this scale target. The completed result
 keeps its own color and target even after the cup is lifted. Espresso shots
 with no scale target stay neutral and show `No target set`.
 
-Use **Set Container** to capture the empty container. Tare the clear scale,
+On `main`, tare an empty dosing cup with **Circle** before weighing coffee.
+**Start brew** tares the complete setup. Old container settings are ignored
+and left intact for rollback.
+
+On tagged builds, use **Set Container** to capture the empty container. Tare the clear scale,
 place the container, and wait for a stable reading of at least 1 g. Toggle
 **Cont** to subtract the container during weighing when gross weight is
 between container weight minus 5 g and plus 25 g. The mode label shows `*`
@@ -204,7 +328,9 @@ it, tap **Circle** to tare, and add coffee to the recipe's dose goal. Tap
 
 The OLED counts **Add Coffee** as the first step and **Let Drain** as the
 last. The bar is visible only while the dose or water is below its current
-goal. **Let Drain** shows the step number without a bar; **Brew Complete**
+goal. On main, the bar tracks each pour from the previous water target
+to the next. The weight and target labels stay cumulative.
+**Let Drain** shows the step number without a bar; **Brew Complete**
 shows the result without a bar or step number. Long OLED cues scroll in
 the top line while the readings stay fixed.
 
@@ -329,11 +455,11 @@ report the recipe `dose_g`, current `cue`, and optional `pace_g_s`.
   and independent pouring times require updated guided firmware. Earlier
   recipes remain readable on both the updated scale and dashboard.
 - Uses existing WiFi setup and standard Decent BLE and USB interfaces.
-  DRS-specific BLE commands are not implemented.
-- Stores container settings, dose defaults, locally selected brew mode, and
+  Only `main` supports the optional [DRS BLE API](BLE.md).
+- Stores dose defaults, locally selected brew mode, and
   one explicitly saved custom recipe in the `hds-drs` NVS namespace. Missing
-  settings use pour-over mode, doses
-  of 16 g and 18 g, and no container subtraction. DRS adds no required keys
+  settings use pour-over mode and doses
+  of 16 g and 18 g. DRS adds no required keys
   to the base settings store.
 - Earlier PR builds' shared `hds` entries are left untouched, not imported.
   Configure DRS once after updating from those builds.
