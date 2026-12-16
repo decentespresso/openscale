@@ -554,20 +554,21 @@ void power_off(int min) {
 
 #if defined(ACC_MPU6050) || defined(ACC_BMA400)
 void power_off_gyro(int sec) {
-  if (!b_is_charging) {
-    if (sec == -1) {
-      t_power_off_gyro = millis();
-    }
-    if (sec > 0) {
-      double d_timeleft = sec - (millis() - t_power_off_gyro) / 1000;
-      if (d_timeleft <= 0) {
-        sendBlePowerOff(4);
+  if (b_is_charging || b_softSleep) {
+    t_power_off_gyro = 0;
+    return;
+  }
+  const unsigned long now = millis();
+  if (sec == -1 || t_power_off_gyro == 0) {
+    t_power_off_gyro = now;
+    return;
+  }
+  if (sec > 0 && now - t_power_off_gyro >= sec * 1000UL) {
+    sendBlePowerOff(4);
 #if HDS_FEATURE_WEBSOCKET
-        sendWebsocketPowerOff(4);
+    sendWebsocketPowerOff(4);
 #endif
-        shut_down_now();
-      }
-    }
+    shut_down_now();
   }
 }
 #endif
@@ -628,5 +629,8 @@ void checkBattery() {
       c_battery = (char*)"5";
     }
   }
+#if defined(ACC_MPU6050) || defined(ACC_BMA400)
+  if (b_is_charging || b_softSleep) t_power_off_gyro = 0;
+#endif
 }
 #endif
