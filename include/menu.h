@@ -1188,19 +1188,25 @@ void calibrationFail(CalibrationRejectReason reason,
   calibrationFinish(false);
 }
 
-void calibrationSave(float previousCalibrationValue,
+bool calibrationSave(float previousCalibrationValue,
                      float newCalibrationValue,
                      const CalibrationRawCapture &zeroCapture,
                      const CalibrationRawCapture &loadCapture,
                      float verifiedWeight) {
+  const CalibrationRejectReason result = storageSaveCalibration(newCalibrationValue);
+  if (result != CAL_REJECT_NONE) {
+    calibrationFail(result, previousCalibrationValue, newCalibrationValue,
+                    &zeroCapture, &loadCapture, verifiedWeight);
+    return false;
+  }
   f_calibration_value = newCalibrationValue;
   scale.setCalFactor(f_calibration_value);
-  storagePutFloat(KEY_CAL1, f_calibration_value);
   calibrationRecordDiagnostics(CAL_REJECT_NONE, f_calibration_value,
                                &zeroCapture, &loadCapture, verifiedWeight);
   calibrationPrintDiagnostics(CAL_REJECT_NONE, previousCalibrationValue,
                               f_calibration_value, &zeroCapture, &loadCapture,
                               verifiedWeight);
+  return true;
 }
 
 void calibration(int input) {
@@ -1510,8 +1516,10 @@ void calibration(int input) {
           return;
         }
 
-        calibrationSave(previousCalibrationValue, candidateCalibrationValue,
-                        calibrationZeroCapture, loadCapture, verifiedWeight);
+        if (!calibrationSave(previousCalibrationValue, candidateCalibrationValue,
+                             calibrationZeroCapture, loadCapture, verifiedWeight)) {
+          return;
+        }
         Serial.print(F("New calibration value f: "));
         Serial.println(f_calibration_value);
         formatFloatSafe(c_calval, sizeof(c_calval), f_calibration_value, 2);

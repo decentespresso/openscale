@@ -394,12 +394,15 @@ public:
     if (inputString.startsWith("cv ")) {
       float newCalibrationValue = inputString.substring(3).toFloat();
       if (isValidCalibrationValue(newCalibrationValue)) {
+        const CalibrationRejectReason result = storageSaveCalibration(newCalibrationValue);
+        if (result != CAL_REJECT_NONE) {
+          calibrationSetStatus(result);
+          Serial.println(calibrationRejectReasonText(result));
+          return;
+        }
         f_calibration_value = newCalibrationValue;
         scale.setCalFactor(f_calibration_value);
-        storagePutFloat(KEY_CAL1, f_calibration_value);
-        b_calibrationInvalid = false;
-        snprintf(c_calibrationStatus, sizeof(c_calibrationStatus), "%s",
-                 calibrationRejectReasonText(CAL_REJECT_NONE));
+        calibrationSetStatus(CAL_REJECT_NONE);
       } else {
         Serial.print("Ignoring invalid calibration value: ");
         Serial.println(inputString.substring(3));

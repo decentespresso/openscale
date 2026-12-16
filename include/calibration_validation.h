@@ -35,7 +35,9 @@ enum CalibrationRejectReason {
   CAL_REJECT_VERIFY_INVERTED,
   CAL_REJECT_VERIFY_TOLERANCE,
   CAL_REJECT_SMART_CAL_DISABLED,
-  CAL_REJECT_UNPLUG_USB
+  CAL_REJECT_UNPLUG_USB,
+  CAL_REJECT_STORAGE,
+  CAL_REJECT_STORAGE_UNCERTAIN
 };
 
 inline const char *calibrationRejectReasonText(CalibrationRejectReason reason) {
@@ -55,6 +57,8 @@ inline const char *calibrationRejectReasonText(CalibrationRejectReason reason) {
     case CAL_REJECT_VERIFY_TOLERANCE: return "verify_tolerance";
     case CAL_REJECT_SMART_CAL_DISABLED: return "smart_cal_disabled";
     case CAL_REJECT_UNPLUG_USB: return "unplug_usb";
+    case CAL_REJECT_STORAGE: return "storage_failed";
+    case CAL_REJECT_STORAGE_UNCERTAIN: return "storage_uncertain";
     default: return "unknown";
   }
 }
@@ -76,6 +80,8 @@ inline const char *calibrationRejectReasonDisplayText(CalibrationRejectReason re
     case CAL_REJECT_VERIFY_TOLERANCE: return "Verify failed";
     case CAL_REJECT_SMART_CAL_DISABLED: return "Smart cal off";
     case CAL_REJECT_UNPLUG_USB: return "Unplug USB";
+    case CAL_REJECT_STORAGE: return "Save failed";
+    case CAL_REJECT_STORAGE_UNCERTAIN: return "Check NVS";
     default: return "unknown";
   }
 }
