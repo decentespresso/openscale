@@ -43,6 +43,7 @@ bool setupMdns();
 #endif
 
 void setupAP() {
+  wifiSetupRuntime.stationRetry = {};
   const bool accessPointStarted = (WiFi.getMode() & WIFI_AP) != 0;
   mdnsWithdraw();
   WiFi.disconnect(false, false);
@@ -65,31 +66,40 @@ void setupAP() {
 #endif
 }
 
-void wifiStartStation(const char *ssid, const char *pass, bool keepSetupAp) {
-  mdnsWithdraw();
-  if (!keepSetupAp && (WiFi.getMode() & WIFI_AP)) WiFi.softAPdisconnect(false);
-  if (!WiFi.disconnect(false, false, 1000) && !keepSetupAp) WiFi.mode(WIFI_OFF);
-  WiFi.mode(keepSetupAp ? WIFI_AP_STA : WIFI_STA);
+void wifiStartStation(const char *ssid, const char *pass, WifiStationStart mode) {
+  const bool keepSetupAp = mode == WifiStationStart::KeepSetupAp;
+  const bool retry = mode == WifiStationStart::Retry;
+  if (!retry) mdnsWithdraw();
+  const bool resetRadio = (WiFi.getMode() & WIFI_STA) &&
+                          !WiFi.disconnect(false, false, 1000) && !keepSetupAp;
+  if (retry) mdnsWithdraw();
+  if (resetRadio) WiFi.mode(WIFI_OFF);
+  const auto target = keepSetupAp ? WIFI_AP_STA : WIFI_STA;
+  const bool modeReady = WiFi.mode(target) && WiFi.getMode() == target;
   portENTER_CRITICAL(&wifiSetupMux);
   wifiSetupRuntime.ipBaseline = wifiGotIpGeneration;
   wifiDisconnectReason = 0;
   wifiStaAssociated = false;
   portEXIT_CRITICAL(&wifiSetupMux);
-  WiFi.setMinSecurity(pass[0] == 0 ? WIFI_AUTH_OPEN : WIFI_AUTH_WPA2_PSK);
-  WiFi.begin(ssid, pass);
-  wifiSetupRuntime.stationStartedAt = millis();
-  WiFi.setTxPower(WIFI_POWER_18_5dBm);
+  if (modeReady) {
+    WiFi.setMinSecurity(pass[0] == 0 ? WIFI_AUTH_OPEN : WIFI_AUTH_WPA2_PSK);
+    WiFi.begin(ssid, pass);
+    WiFi.setTxPower(WIFI_POWER_18_5dBm);
+  }
+  wifiSetupRuntime.stationRetry.start(millis(), mode);
   b_wifiEnabled = true;
 }
 
 #if HDS_FEATURE_MDNS
 static void mdnsWithdraw() {
+  portENTER_CRITICAL(&wifiSetupMux);
+  g_mdnsAdvertisePending = false;
+  portEXIT_CRITICAL(&wifiSetupMux);
   if (!g_mdnsReady) {
     return;
   }
   MDNS.end();
   g_mdnsReady = false;
-  g_mdnsAdvertisePending = false;
   delay(MDNS_GOODBYE_DRAIN_MS);
 }
 #else
@@ -104,6 +114,7 @@ void stopWifi() {
   portEXIT_CRITICAL(&wifiSetupMux);
   xSemaphoreTake(wifiRadioMutex, portMAX_DELAY);
   wifiCancelSetup();
+  wifiSetupRuntime.stationRetry = {};
   const wifi_mode_t mode = WiFi.getMode();
   if (mode == WIFI_MODE_NULL) {
     mdnsWithdraw();
@@ -126,13 +137,11 @@ void stopWifi() {
   xSemaphoreGive(wifiRadioMutex);
 }
 
-static volatile uint32_t g_wifiDisconnects = 0;
-static volatile uint32_t g_wifiReconnects = 0;
-static volatile bool g_wifiInitDone = false;
+static uint32_t g_wifiReconnects = 0;
 
 #if HDS_FEATURE_MDNS
 bool setupMdns() {
-  if (WiFi.getMode() != WIFI_AP && WiFi.status() != WL_CONNECTED) {
+  if (WiFi.getMode() != WIFI_AP && !WiFi.isConnected()) {
     Serial.printf("[wifi] MDNS deferred wifi=%d ip=%s\n",
                   (int)WiFi.status(),
                   WiFi.localIP().toString().c_str());
@@ -165,24 +174,31 @@ bool setupMdns() {
   return true;
 }
 
+static bool ensureStaMdns(bool requested) {
+  portENTER_CRITICAL(&wifiSetupMux);
+  const bool pending = g_mdnsAdvertisePending;
+  g_mdnsAdvertisePending = false;
+  const uint32_t generation = wifiDisconnectGeneration;
+  portEXIT_CRITICAL(&wifiSetupMux);
+  if (g_mdnsReady && wifiSetupRuntime.mdnsDisconnectGeneration == generation) return true;
+  if (!requested && !pending) return false;
+  MDNS.end();
+  g_mdnsReady = false;
+  wifiSetupRuntime.mdnsDisconnectGeneration = generation;
+  return setupMdns();
+}
+
 bool wifiEnsureMdnsReadyForSta() {
   wifiInitLocks();
   xSemaphoreTake(wifiRadioMutex, portMAX_DELAY);
-  if (WiFi.status() != WL_CONNECTED || (uint32_t)WiFi.localIP() == 0) {
+  if (!WiFi.isConnected() || (uint32_t)WiFi.localIP() == 0) {
     Serial.printf("[wifi] MDNS not ready wifi=%d ip=%s\n",
                   (int)WiFi.status(),
                   WiFi.localIP().toString().c_str());
-    g_mdnsReady = false;
     xSemaphoreGive(wifiRadioMutex);
     return false;
   }
-  if (g_mdnsReady) {
-    xSemaphoreGive(wifiRadioMutex);
-    return true;
-  }
-  MDNS.end();
-  g_mdnsReady = false;
-  const bool ready = setupMdns();
+  const bool ready = ensureStaMdns(true);
   xSemaphoreGive(wifiRadioMutex);
   return ready;
 }
@@ -201,31 +217,32 @@ void onWifiEvent(arduino_event_id_t event, arduino_event_info_t info) {
     case ARDUINO_EVENT_WIFI_STA_GOT_IP:
       portENTER_CRITICAL(&wifiSetupMux);
       wifiGotIpGeneration = wifiGotIpGeneration + 1;
+#if HDS_FEATURE_MDNS
+      g_mdnsAdvertisePending = true;
+#endif
       portEXIT_CRITICAL(&wifiSetupMux);
       Serial.printf("[wifi] GOT_IP %s heap=%lu\n",
                     WiFi.localIP().toString().c_str(),
                     (unsigned long)ESP.getFreeHeap());
-#if HDS_FEATURE_MDNS
-      g_mdnsAdvertisePending = true;
-#endif
       break;
-    case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+    case ARDUINO_EVENT_WIFI_STA_DISCONNECTED: {
       portENTER_CRITICAL(&wifiSetupMux);
       wifiDisconnectGeneration = wifiDisconnectGeneration + 1;
+      const uint32_t disconnects = wifiDisconnectGeneration;
       wifiDisconnectReason = info.wifi_sta_disconnected.reason;
       wifiStaAssociated = false;
-      portEXIT_CRITICAL(&wifiSetupMux);
 #if HDS_FEATURE_MDNS
-      g_mdnsReady = false;
+      g_mdnsAdvertisePending = false;
 #endif
-      g_wifiDisconnects++;
+      portEXIT_CRITICAL(&wifiSetupMux);
       Serial.printf("[wifi] *** STA DISCONNECTED #%lu reason=%u heap=%lu minheap=%lu uptime=%lu\n",
-                    (unsigned long)g_wifiDisconnects,
+                    (unsigned long)disconnects,
                     info.wifi_sta_disconnected.reason,
                     (unsigned long)ESP.getFreeHeap(),
                     (unsigned long)ESP.getMinFreeHeap(),
                     (unsigned long)millis());
       break;
+    }
     default:
       break;
   }
@@ -240,6 +257,7 @@ void setupWifi() {
   }
   params.init();
 
+  WiFi.persistent(false);
   WiFi.setHostname(params.getMdnsName());
   WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, INADDR_NONE);
 
@@ -252,7 +270,6 @@ void setupWifi() {
 
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
   WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
-  WiFi.persistent(false);
 
   if (params.hasCredentials()) {
     Serial.printf("trying to connect to wifi: %s\n", params.getSSID().c_str());
@@ -262,38 +279,33 @@ void setupWifi() {
     setupAP();
   }
 
-  g_wifiInitDone = true;
   wifiPublishSetupStatus();
   xSemaphoreGive(wifiRadioMutex);
 }
 
-static void wifiReconnectSavedNetwork(unsigned long now) {
-  static unsigned long downSince = 0;
-  static unsigned long lastAttempt = 0;
-  static unsigned long backoffMs = 0;
-  if (!b_wifiEnabled || !g_wifiInitDone || !params.hasCredentials() ||
-      WiFi.status() == WL_CONNECTED || WiFi.getMode() != WIFI_STA ||
-      (!b_ota && wifiSetupBusy())) {
-    downSince = 0;
-    backoffMs = 0;
-    return;
-  }
-  if (downSince == 0 && now - wifiSetupRuntime.stationStartedAt < 20000) return;
-  if (downSince == 0) {
-    downSince = now;
-    backoffMs = 5000;
-    lastAttempt = now - backoffMs;
-    Serial.printf("[wifi] link down @%lu status=%d\n", now, (int)WiFi.status());
-  }
-  if (now - lastAttempt >= backoffMs) {
-    g_wifiReconnects++;
-    lastAttempt = now;
-    Serial.printf("[wifi] down %lums (status=%d) -> reconnect #%lu backoff=%lums heap=%lu\n",
-                  now - downSince, (int)WiFi.status(), (unsigned long)g_wifiReconnects,
-                  backoffMs, (unsigned long)ESP.getFreeHeap());
-    wifiStartStation(params.getSSID().c_str(), params.getPass().c_str());
-    backoffMs = backoffMs < 60000 ? backoffMs * 2 : 60000;
-  }
+bool wifiStationReadyForOta() {
+  wifiInitLocks();
+  if (xSemaphoreTake(wifiRadioMutex, 0) != pdTRUE) return false;
+  const bool ready = b_wifiEnabled && WiFi.isConnected();
+  xSemaphoreGive(wifiRadioMutex);
+  return ready;
+}
+
+static void wifiReconnectSavedNetwork(unsigned long now, bool connected) {
+  if (!params.hasCredentials() || (!connected && (WiFi.getMode() & WIFI_AP))) return;
+  portENTER_CRITICAL(&wifiSetupMux);
+  const bool failed = !wifiStaAssociated && wifiDisconnectReason != 0;
+  const bool ota = b_ota;
+  const bool canRetry = !wifiWorkerStopRequested && (ota || !wifiOperationReserved);
+  portEXIT_CRITICAL(&wifiSetupMux);
+  if (!canRetry || !wifiSetupRuntime.stationRetry.due(now, connected, failed, ota)) return;
+  const unsigned long elapsed = now - wifiSetupRuntime.stationRetry.startedAt;
+  const int status = WiFi.status();
+  if (WiFi.isConnected()) return;
+  wifiStartStation(params.getSSID().c_str(), params.getPass().c_str(), WifiStationStart::Retry);
+  g_wifiReconnects++;
+  Serial.printf("[wifi] status=%d -> reconnect #%lu after=%lums heap=%lu\n",
+                status, (unsigned long)g_wifiReconnects, elapsed, (unsigned long)ESP.getFreeHeap());
 }
 
 void wifiSupervise() {
@@ -309,23 +321,16 @@ void wifiSupervise() {
   lastRun = now;
   xSemaphoreTake(wifiRadioMutex, portMAX_DELAY);
   if (!b_wifiEnabled || b_ota) {
-    wifiReconnectSavedNetwork(now);
+    if (b_wifiEnabled) wifiReconnectSavedNetwork(now, WiFi.isConnected());
     xSemaphoreGive(wifiRadioMutex);
     return;
   }
   wifiProcessSetup();
   now = millis();
-  bool up = WiFi.status() == WL_CONNECTED;
-  wifiPublishSetupStatus();
+  const bool up = wifiPublishSetupStatus(false);
 
 #if HDS_FEATURE_MDNS
-  if (g_mdnsAdvertisePending) {
-    g_mdnsAdvertisePending = false;
-    if (!g_mdnsReady) {
-      MDNS.end();
-      setupMdns();
-    }
-  }
+  if (up) ensureStaMdns(false);
 #endif
 
   uint32_t freeHeap = ESP.getFreeHeap();
@@ -358,13 +363,16 @@ void wifiSupervise() {
 
   if (now - lastLog >= 5000) {
     lastLog = now;
+    portENTER_CRITICAL(&wifiSetupMux);
+    const uint32_t disconnects = wifiDisconnectGeneration;
+    portEXIT_CRITICAL(&wifiSetupMux);
     Serial.printf("[health] uptime=%lu wifi_status=%d rssi=%d heap=%lu minheap=%lu disc=%lu rec=%lu\n",
                   now, (int)WiFi.status(), up ? (int)WiFi.RSSI() : 0,
                   (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMinFreeHeap(),
-                  (unsigned long)g_wifiDisconnects, (unsigned long)g_wifiReconnects);
+                  (unsigned long)disconnects, (unsigned long)g_wifiReconnects);
   }
 
-  wifiReconnectSavedNetwork(now);
+  wifiReconnectSavedNetwork(now, up);
   xSemaphoreGive(wifiRadioMutex);
 }
 

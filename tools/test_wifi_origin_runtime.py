@@ -45,18 +45,25 @@ void portENTER_CRITICAL(int *mux) { assert(*mux == 0); *mux = 1; }
 void portEXIT_CRITICAL(int *mux) { assert(*mux == 1); *mux = 0; }
 volatile WifiSetupStatus wifiSetupStatus;
 volatile WifiSetupRequest wifiPendingRequest;
+volatile uint32_t wifiGotIpGeneration = 0;
+volatile bool wifiOperationReserved = false;
 WifiSetupRuntime wifiSetupRuntime;
 constexpr int WL_CONNECTED = 3, WIFI_AP = 2;
 struct Ip {
-  operator uint32_t() const { return 1; }
-  String toString() const { return "192.168.50.30"; }
+  uint32_t address = 30;
+  operator uint32_t() const { return address; }
+  String toString() const { return "192.168.50." + std::to_string(address); }
 };
 struct {
+  int ssidReads = 0, ipReads = 0;
+  bool connected = true;
+  Ip station;
   int status() const { return WL_CONNECTED; }
+  bool isConnected() const { return connected; }
   int getMode() const { return 1; }
-  Ip localIP() const { return {}; }
+  Ip localIP() { ++ipReads; return station; }
   Ip softAPIP() const { return {}; }
-  String SSID() const { return "Network"; }
+  String SSID() { ++ssidReads; return "Network"; }
 } WiFi;
 struct {
   String getSSID() const { return "Network"; }
@@ -75,7 +82,7 @@ int mdns_hostname_get(char *output) {
   return mdnsResult;
 }
 #endif
-void wifiPublishSetupStatus() { @PUBLISH@ }
+bool wifiPublishSetupStatus(bool force) { @PUBLISH@ }
 WifiSetupStatus wifiReadSetupStatus() { @READ@ }
 struct Header {
   String text;
@@ -117,12 +124,12 @@ int main() {
   assert(!originAllowed("hds-2.local", "http://hds-2.local", "cross-site"));
   assert(mdnsCalls == 1);
   responderName = "abcdefghijklmnopqrstuvwx-2";
-  wifiPublishSetupStatus();
+  assert(wifiPublishSetupStatus(false));
   assert(strcmp(wifiReadSetupStatus().mdnsHostname, responderName.c_str()) == 0);
   assert(originAllowed("abcdefghijklmnopqrstuvwx-2.local", "http://abcdefghijklmnopqrstuvwx-2.local"));
   assert(!originAllowed("hds-2.local", "http://hds-2.local"));
   mdnsResult = 1;
-  wifiPublishSetupStatus();
+  assert(wifiPublishSetupStatus(false));
   assert(wifiReadSetupStatus().mdnsHostname[0] == 0);
   assert(!originAllowed("abcdefghijklmnopqrstuvwx-2.local", "http://abcdefghijklmnopqrstuvwx-2.local"));
   assert(originAllowed("hds.local", "http://hds.local"));
@@ -130,9 +137,28 @@ int main() {
 #else
   assert(!originAllowed("hds-2.local", "http://hds-2.local"));
 #endif
+  for (int tick = 0; tick < 240; ++tick) assert(wifiPublishSetupStatus(false));
+  assert(WiFi.ssidReads == 1 && WiFi.ipReads == 1);
+  WiFi.station.address = 31;
+  ++wifiGotIpGeneration;
+  assert(wifiPublishSetupStatus(false));
+  assert(originAllowed("192.168.50.31", "http://192.168.50.31"));
+  assert(!originAllowed("192.168.50.30", "http://192.168.50.30"));
+  wifiSetupRuntime.change.phase = WifiSwitchPhase::Verifying;
+  assert(wifiPublishSetupStatus(false));
+  assert(wifiReadSetupStatus().phase == WifiSwitchPhase::Verifying);
+  wifiOperationReserved = true;
+  strcpy(wifiSetupRuntime.testedIp, "192.168.50.32");
+  assert(wifiPublishSetupStatus(false));
+  assert(strcmp(wifiReadSetupStatus().testedIp, "192.168.50.32") == 0);
+  wifiOperationReserved = false;
+  WiFi.connected = false;
+  assert(!wifiPublishSetupStatus(false));
+  assert(!wifiReadSetupStatus().connected);
+  assert(!originAllowed("192.168.50.31", "http://192.168.50.31"));
 }
 '''
-    source = source.replace("@PUBLISH@", block_after(control, "void wifiPublishSetupStatus() {"))
+    source = source.replace("@PUBLISH@", block_after(control, "bool wifiPublishSetupStatus(bool force) {"))
     source = source.replace("@READ@", block_after(control, "WifiSetupStatus wifiReadSetupStatus() {"))
     source = source.replace("@ORIGIN@", block_after(
         routes, "static bool wifiRequestOriginAllowed(AsyncWebServerRequest *request) {"))
