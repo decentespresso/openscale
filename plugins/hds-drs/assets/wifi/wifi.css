@@ -1,0 +1,21 @@
+.recipe { color:var(--ink); background:var(--surface) }
+.recipe:hover:not(:disabled) { color:var(--ink) }
+.recipe[data-slot=center]::before,.recipe::after { display:none }
+.recipe[data-slot=center] { background:var(--line); box-shadow:0 6px 16px #0001 }
+.recipe:not([data-slot=off]) { opacity:calc(var(--fade) * (1 - .18 * min(1,var(--depth)))) }
+#connect:not(.online) { background:var(--line); color:var(--ink) }
+#goal { overflow-wrap:anywhere }
+@media(max-width:940px) {
+  .caption strong { font-size:25px }
+}
+@media(max-width:680px) {
+  .caption { bottom:7%; left:6%; gap:2px }
+  .caption strong { font-size:22px }
+  .caption small { font-size:12px }
+  #totals b { font-size:20px }
+}
+@media(max-height:650px),(max-width:360px) {
+  .caption strong { font-size:19px }
+  .caption small { font-size:11px }
+  #totals b { font-size:17px }
+}
