@@ -1613,7 +1613,7 @@ index 6c2390f..db7841a 100644
      } else if (GPIO_power_on_with == BATTERY_CHARGING && !b_calibration) {
 @@ -2708,6 +2718,15 @@ void loop() {
          pureScale();
-         tapDetectTick();
+         if (!scaleSignal.invalid) tapDetectTick();
 +#if HDS_ENABLE_PRESSENSOR
 +        pressensorRuntimeTick(f_displayedValue, false);
 +        if (pressensorActive()) {

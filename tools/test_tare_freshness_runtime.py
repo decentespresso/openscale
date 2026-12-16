@@ -2,10 +2,43 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from firmware_host import runCpp, section
 from test_usb_text_actions_contract import block_after
 
 
 def main():
+    runCpp(
+        """
+        #include <cassert>
+        bool b_bootTare = true, b_bootFreshTarePending = true;
+        unsigned long t_bootTare, t_bootFreshTare, now = 1000;
+        const int i_bootTareDelay = 100, BOOT_FRESH_TARE_TIMEOUT = 1000;
+        struct { bool invalid = true; } scaleSignal;
+        struct { void println(const char*) {} } Serial;
+        struct { bool getTareStatus() { return true; } } scale;
+        int restored;
+        void restoreBootFreshTareSamples() { ++restored; }
+        bool refreshScaleDatasetAfterDiscontinuity(const char*) { return true; }
+        bool isBootFreshTareInputSettled() { return true; }
+        bool startBootFreshTare() { return b_bootFreshTarePending = true; }
+        unsigned long millis() { return now; }
+        void holdScaleOutputAtZero() {}
+        void resetScaleOutputAfterAdcDiscontinuity() {}
+        """,
+        section("src/hds.ino", "bool processBootFreshTare() {", "static void tareScaleFromDataset"),
+        """
+        int main() {
+          assert(!processBootFreshTare() && b_bootTare && !b_bootFreshTarePending);
+          assert(restored == 1 && t_bootTare == now);
+          now += 500;
+          assert(!processBootFreshTare() && !b_bootFreshTarePending);
+          scaleSignal.invalid = false;
+          now += 101;
+          assert(processBootFreshTare() && b_bootFreshTarePending);
+          assert(processBootFreshTare() && !b_bootTare && restored == 2);
+        }
+        """,
+    )
     root = Path(__file__).resolve().parents[1]
     firmware = (root / "src/hds.ino").read_text(encoding="utf-8")
     harness = r'''

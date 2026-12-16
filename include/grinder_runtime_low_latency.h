@@ -49,10 +49,34 @@ static inline void grinderResetGrindConfirmation() {
   grinderRuntime.grindCandidatePositiveSamples = 0;
 }
 
+static inline void grinderWeightSignalLost() {
+  if (!grinderSettings.enabled) return;
+  grinderRuntime.zeroTracking = false;
+  grinderRuntime.tarePending = false;
+  grinderRuntime.tareRequestArmsGrinder = false;
+  grinderRuntime.tareRearmRequested = false;
+  grinderRuntime.userTareComplete = false;
+  grinderRuntime.removalSeen = false;
+  grinderRuntime.resumeAfterRecovery = false;
+  if (grinderRuntime.state == GRINDER_STATE_ARMED ||
+      grinderRuntime.state == GRINDER_STATE_GRINDING ||
+      grinderRuntime.state == GRINDER_STATE_STOPPING) {
+    grinderEnterError("weight signal");
+  } else if (grinderRuntime.state == GRINDER_STATE_AWAIT_ZERO ||
+             grinderRuntime.state == GRINDER_STATE_AWAIT_REMOVAL) {
+    grinderSetState(GRINDER_STATE_CONNECTED);
+    grinderSetStatus("tare to arm");
+  }
+}
+
 static inline void grinderRuntimeNotifyTareRequested(bool userRequested) {
   if (!grinderSettings.enabled ||
       grinderRuntime.state == GRINDER_STATE_DISABLED ||
       grinderRuntime.state == GRINDER_STATE_ERROR) {
+    return;
+  }
+  if (grinderRuntime.state == GRINDER_STATE_ARMED) {
+    grinderEnterError("tare during start");
     return;
   }
   grinderRuntime.tarePending = true;

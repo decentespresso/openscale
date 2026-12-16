@@ -59,6 +59,12 @@ struct PowerCadenceState {
   uint32_t batterySampleSequence = 0;
 };
 PowerCadenceState powerCadence;
+struct ScaleSignalState {
+  unsigned long lastSampleAt = 0;
+  bool invalid = false;
+};
+ScaleSignalState scaleSignal;
+static inline void rejectScaleSignal();
 AutoOffWeightActivityTracker autoOffWeightActivity;
 #if HDS_ENABLE_ENERGY_MENU
 EnergyPolicy energyPolicy;

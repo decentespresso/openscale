@@ -63,6 +63,7 @@ unsigned long t_quickZeroStart = 0;
 char c_weight[10];
 int i_decimal_precision = 1;
 void resetAdcRecoveryState() {}
+bool acceptScaleReading(float value) { return std::isfinite(value); }
 void updatePressSampling() {}
 bool refreshScaleDatasetAfterDiscontinuity(const char*) { return true; }
 bool tareScaleWhenAdcReady(const char*) { return true; }

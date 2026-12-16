@@ -89,7 +89,13 @@ int batteryPercent() { return 50; }
 bool refreshScaleDatasetAfterDiscontinuity(const char*) { return true; }
 bool tareScaleWhenAdcReady(const char*) { return true; }
 void resetScaleOutputAfterAdcDiscontinuity() { ++adcResets; }
-void calibration(int input) { assert(input == i_calibration); ++calibrationFrames; }
+bool signalRejected = false;
+void rejectScaleSignal() { signalRejected = true; }
+void calibration(int input) {
+  assert(signalRejected && input == i_calibration);
+  signalRejected = false;
+  ++calibrationFrames;
+}
 struct { void powerUp() { ++adcWakes; } } scale;
 struct {
   void setPowerSave(int) {}

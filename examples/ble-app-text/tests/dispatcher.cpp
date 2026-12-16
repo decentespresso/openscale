@@ -47,8 +47,12 @@ unsigned long millis() { return now; }
 bool setScaleSamplesInUseWhenReady(uint8_t, const char *) { return true; }
 bool chargingUiActive() { return false; }
 bool fuelGaugeLegacyHardware() { return false; }
-bool quiesceFuelGaugeForShutdown() {
+void rejectScaleSignal() {
   assert(gaugeShutdownStep == 0 && !b_softSleep && !b_u8g2Sleep);
+  gaugeShutdownStep = -1;
+}
+bool quiesceFuelGaugeForShutdown() {
+  assert(gaugeShutdownStep == -1 && !b_softSleep && !b_u8g2Sleep);
   gaugeShutdownStep = 1;
   return true;
 }
