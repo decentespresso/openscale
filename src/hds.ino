@@ -720,6 +720,7 @@ void buttonCircle_Pressed() {
 
   if (b_menu) {
     navigateMenu(1);
+    return;
   }
   if (b_calibration) {
     recordEnergyActivity();
@@ -748,6 +749,7 @@ void buttonSquare_Pressed() {
   }
   if (b_menu) {
     selectMenu();
+    return;
   } else if (b_calibration) {
     recordEnergyActivity();
     i_button_cal_status++;
@@ -1753,8 +1755,8 @@ void pureScale() {
 
   if (b_newDataReady) {
     float raw_weight = scale.getData();
-    updatePressSampling();
     f_current_raw_value = raw_weight;
+    updatePressSampling();
     if (b_tapTraceEnabled) {
       Serial.printf("[TAPRAW] %lu %.3f\n", t_lastScaleData, raw_weight);
     }

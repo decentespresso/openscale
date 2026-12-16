@@ -107,7 +107,7 @@ int main() {
   const int beforeMenuPress = sampledPresses;
   executeUsbSet();
   assert(b_menu && !b_calibration && menuActions == 1);
-  assert(i_button_cal_status == 3 && sampledPresses == beforeMenuPress + 1);
+  assert(i_button_cal_status == 3 && sampledPresses == beforeMenuPress);
 
   b_menu = false;
   const int beforeTimerPress = sampledPresses;
