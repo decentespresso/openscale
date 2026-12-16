@@ -400,6 +400,7 @@ void processWsPendingCmds() {
   }
 #endif
   if (mask & WSP_SLEEP_ON) {
+    rejectScaleSignal();
     quiesceFuelGaugeForShutdown();
     fuelGaugeSleep();
     b_softSleep = true;

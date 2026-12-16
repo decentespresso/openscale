@@ -59,6 +59,7 @@ static bool grinderAutoTareScale();
 #include "finger_detection.h"
 #include "timing.h"
 #include "tap_detection.h"
+#include "scale_signal.h"
 #include "boot_startup.h"
 
 #if HDS_ENABLE_GRINDER
@@ -1727,7 +1728,6 @@ void pureScale() {
   if (scale.update()) {
     b_newDataReady = true;
     t_lastScaleData = millis();
-    resetAdcRecoveryState();
   } else if (scale.getSignalTimeoutFlag() &&
              millis() - t_lastScaleData > 1500 &&
              millis() - t_lastScaleRecovery > 5000) {
@@ -1755,6 +1755,10 @@ void pureScale() {
 
   if (b_newDataReady) {
     float raw_weight = scale.getData();
+    if (!acceptScaleReading(raw_weight)) {
+      b_newDataReady = false;
+      return;
+    }
     f_current_raw_value = raw_weight;
     updatePressSampling();
     if (b_tapTraceEnabled) {
@@ -1996,6 +2000,15 @@ bool startBootFreshTare() {
 
 bool processBootFreshTare() {
   holdScaleOutputAtZero();
+
+  if (scaleSignal.invalid) {
+    if (b_bootFreshTarePending) {
+      b_bootFreshTarePending = false;
+      restoreBootFreshTareSamples();
+    }
+    t_bootTare = millis();
+    return false;
+  }
 
   if (!b_bootFreshTarePending) {
     if (!isBootFreshTareInputSettled()) {
@@ -2627,6 +2640,7 @@ void loop() {
       }
     } else {
       if (b_calibration == true) {
+        rejectScaleSignal();
         calibration(i_calibration);
       } else if (b_usbLinked == true) {
       } else {
@@ -2681,6 +2695,7 @@ void loop() {
             sendAdsDebugInfoBLE();
           }
         }
+        checkScaleSignalBeforeTare();
         if (b_bootTare) {
           processBootFreshTare();
         } else if (b_tareByButton) {
@@ -2689,7 +2704,7 @@ void loop() {
             b_tareByButton = false;
             Serial.println(tareDone ? "Tare by button" : "Tare by button failed");
           }
-        } else if (hasRemoteTareRequest()) {
+        } else if (!scaleSignal.invalid && hasRemoteTareRequest()) {
           uint8_t remoteTareRequests = consumeRemoteTareRequests();
           bool tareDone = tareScaleWhenAdcReady("remote tare", true);
           if (tareDone) {
@@ -2708,7 +2723,7 @@ void loop() {
         const uint32_t priorWeightSequence = grinderFastWeightSequence;
 #endif
         pureScale();
-        tapDetectTick();
+        if (!scaleSignal.invalid) tapDetectTick();
         updateOled();
 #if HDS_ENABLE_GRINDER
         grinderRuntimeTick(f_displayedValue, grinderFastWeightSequence != priorWeightSequence);

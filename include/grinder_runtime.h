@@ -670,6 +670,10 @@ static inline void grinderPauseForMenu() {
 }
 
 static inline void grinderResumeAfterMenu() {
+  if (grinderRuntime.menuPaused) {
+    scaleSignal.lastSampleAt = millis();
+    scaleSignal.invalid = true;
+  }
   grinderRuntime.menuPaused = false;
 }
 
@@ -737,7 +741,10 @@ static inline void grinderRuntimeTick(float weight, bool freshSample = false) {
       grinderTickStopping(weight);
       break;
     case GRINDER_STATE_AWAIT_REMOVAL:
-      grinderTickAwaitRemoval(weight);
+      if (freshSample) {
+        const float removalWeight = grinderStartWeight();
+        if (isfinite(removalWeight)) grinderTickAwaitRemoval(removalWeight);
+      }
       grinderSendPingIfDue();
       break;
     case GRINDER_STATE_AWAIT_ZERO:
