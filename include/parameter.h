@@ -57,6 +57,7 @@ struct PowerCadenceState {
   uint32_t fuelGaugeSampleSequence = 0;
   BatterySampleGate batterySamples;
   uint32_t batterySampleSequence = 0;
+  uint8_t batteryReadFailures = 0;
 };
 PowerCadenceState powerCadence;
 AutoOffWeightActivityTracker autoOffWeightActivity;
@@ -422,7 +423,6 @@ uint8_t consumeRemoteTareRequests() {
 int i_icon = 0;  //充电指示电量数字0-6
 int i_setContainerWeight = 0;
 float f_filtered_temperature = 0;
-bool b_ads1115InitFail = true;  //ads1115 not detected flag
 // volatile: surfaced from AsyncTCP status while menu/setup code updates them.
 volatile bool b_wifiOnBoot = false;
 volatile bool b_autoSleep = true;

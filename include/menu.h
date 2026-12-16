@@ -1672,6 +1672,9 @@ void enableDebug() {
 }
 
 void calibrateVoltage() {
+#ifdef ADS1115ADC
+  return;
+#endif
   if (!fuelGaugeLegacyHardware()) return;
   actionMessage = "Calibrate 4.2v";
   menuActionMessageChanged();
