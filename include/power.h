@@ -17,7 +17,7 @@
 
 #ifdef ADS1115ADC
 #include <Adafruit_ADS1X15.h>
-Adafruit_ADS1115 ads;
+#include "battery_ads1115.h"
 #endif
 
 #define BUTTON_PIN_BITMASK(GPIO) (1ULL << GPIO)  // 2 ^ GPIO_NUMBER in hex
@@ -151,14 +151,8 @@ void reset() {
 
 #ifdef ADS1115ADC
 void ADS_init() {
-  if (!ads.begin()) {
-    Serial.println("Failed to initialize ADS1115!");
-    b_ads1115InitFail = true;
-  } else {
-    b_ads1115InitFail = false;
-    ads.setGain(GAIN_ONE);
-    ads.setDataRate(RATE_ADS1115_860SPS);
-  }
+  Wire.beginTransmission(ADS1X15_ADDRESS);
+  if (Wire.endTransmission() != 0) Serial.println("ADS1115 unavailable");
 }
 #endif
 
@@ -456,19 +450,28 @@ void updateBattery(int batteryPin){
     powerCadence.fuelGaugeSampleSequence = reading.sequence;
   } else if (!fuelGaugeLegacyHardware()) {
     return;
-  } else if (!b_ads1115InitFail) {
-    int16_t adc0;
-    float volts0;
-    adc0 = ads.readADC_SingleEnded(0);
-    volts0 = ads.computeVolts(adc0);
-    f_batteryVoltage = volts0 * 2.0;
-  }
-  else {
+  } else {
+#ifdef ADS1115ADC
+    (void)batteryPin;
+    if (!readBatteryVoltage(f_batteryVoltage)) {
+      t_batteryRefresh = millis() - (i_batteryRefreshTareInterval - 1000UL);
+      if (usbPowerKeepsAwake()) {
+        powerCadence.batteryReadFailures = 0;
+      } else if (++powerCadence.batteryReadFailures >= 30) {
+        powerCadence.batteryReadFailures = 0;
+        Serial.println("Battery voltage unavailable, powering off");
+        shut_down_now_nobeep();
+      }
+      return;
+    }
+    powerCadence.batteryReadFailures = 0;
+#else
     int adcValue = analogRead(batteryPin);
     float voltageAtPin = (adcValue / adcResolution) * referenceVoltage;
     float batteryVoltage = voltageAtPin * dividerRatio;
     float correctedVoltage = batteryVoltage * f_batteryCalibrationFactor;
     f_batteryVoltage = correctedVoltage;
+#endif
   }
   const int percent = b_hasFuelGauge
       ? static_cast<int>(fuelGaugeSocPercent())
@@ -597,9 +600,13 @@ float get_usb_voltage() {
 float get_bat_voltage() {
   if (b_hasFuelGauge) return fuelGaugeVoltageV();
   if (!fuelGaugeLegacyHardware()) return 0;
+#ifdef ADS1115ADC
+  return f_batteryVoltage;
+#else
   Serial.print("get_bat_voltage");
   Serial.println(readCheckBatteryVoltage(BATTERY_PIN));
   return readCheckBatteryVoltage(BATTERY_PIN);
+#endif
 }
 
 #endif  //CHECKBATTERY
