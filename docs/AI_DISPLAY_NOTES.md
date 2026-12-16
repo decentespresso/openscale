@@ -60,8 +60,9 @@ Normal display flow:
 loop()
   -> pureScale()
   -> updateOled()
-       -> drawWeight(f_displayedValue)
-       -> drawTime()
+       -> prepareWeighingFrame() once per rendered frame
+       -> drawWeight(weighingFrame) on each page
+       -> drawTime(weighingFrame)
        -> drawBattery()
        -> drawButton()
        -> drawBle()
@@ -83,7 +84,7 @@ The visible weight source is `f_displayedValue`, after the scale-processing pipe
 
 App Text replaces the timer and button icons only on the available weighing
 screen. `updateOled()` snapshots its protected state before the page loop and
-uses `drawWeightAt()` plus a clipped scrolling line. Keep rendering and scroll
+uses `drawWeight(weighingFrame, LCDHeight - 30)` plus a clipped scrolling line. Keep rendering and scroll
 updates on the main loop; retain `appTextScreenAvailable()` exclusions for menus,
 charging, OTA, recovery, and active integrations. See `docs/AI_PROTOCOL_NOTES.md`
 for session and local-opt-in rules.
@@ -121,7 +122,7 @@ Every font referenced by the firmware is linked into the image. Build after chan
 
 ## Weight And Timer Layout
 
-`drawWeight()` currently:
+`prepareWeighingFrame()` in `include/weighing_frame.h` runs before the first page. It:
 
 1. detects positive overweight using `OVER_WEIGHT`
 2. rounds to tenths
@@ -130,7 +131,7 @@ Every font referenced by the firmware is linked into the image. Build after chan
 5. centers the complete visual group
 6. chooses a baseline based on timer visibility and `b_timeOnTop`
 
-`drawTime()` hides the timer when the elapsed text is `0s`.
+`drawTime()` skips the empty timer prepared when elapsed seconds are zero.
 
 The existing persistent `Time On Top` menu option controls whether time or weight occupies the upper position. Reuse that state rather than adding a duplicate timer-position option.
 

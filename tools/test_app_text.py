@@ -39,7 +39,7 @@ def main():
     wifi = (ROOT / "src/wifi_setup.cpp").read_text(encoding="utf-8")
     mdns = block_after(wifi, "if (g_mdnsAdvertisePending)")
     assert mdns.index("if (!g_mdnsReady)") < mdns.index("MDNS.end();")
-    assert "drawWeightAt(f_displayedValue, LCDHeight - 30);" in sketch
+    assert "drawWeight(weighingFrame, LCDHeight - 30);" in sketch
     assert "if (!showPrompt) drawButton();" in sketch
     assert "setAppTextEnabled(textEnabled);" in sketch
     assert "saveAppTextEnabled(enabled)" in menu

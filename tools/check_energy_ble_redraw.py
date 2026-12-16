@@ -95,9 +95,10 @@ long map(long x, long inMin, long inMax, long outMin, long outMax) {
 void drawAdcRecovery() { recoveryFrames++; recoveryText = getAdcRecoveryDisplayText(); }
 void drawPressensorCell(int, int, const char *, const char *) { pressensorCells++; }
 void drawPressensorSmall(int, int, const char *) {}
-void drawWeight(float) {}
-void drawWeightAt(float, int) {}
-void drawTime() {}
+struct WeighingFrame {};
+WeighingFrame prepareWeighingFrame(float, unsigned long, bool) { return {}; }
+void drawWeight(WeighingFrame, int = -1) {}
+void drawTime(WeighingFrame) {}
 void drawBattery(unsigned long) {}
 void drawButton() {}
 void drawHeartBeat() {}
