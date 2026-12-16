@@ -533,7 +533,6 @@ static uint8_t g_resetReasonCode = 0;
 bool b_negativeWeight = false;
 
 bool b_weight_quick_zero = false;           //Tare后快速显示为0优化
-char c_weight[10];                          //咖啡重量显示
 char c_brew_ratio[10];                      //粉水比显示
 
 static inline void resetAdcRecoveryState() {

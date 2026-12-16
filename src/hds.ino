@@ -60,6 +60,7 @@ static bool grinderAutoTareScale();
 #include "timing.h"
 #include "tap_detection.h"
 #include "scale_signal.h"
+#include "weighing_frame.h"
 #include "boot_startup.h"
 
 #if HDS_ENABLE_GRINDER
@@ -1810,7 +1811,6 @@ void pureScale() {
       t_zeroDisplayMismatch = 0;
     }
 
-    formatFloatSafe(c_weight, sizeof(c_weight), f_displayedValue, i_decimal_precision);
     if (b_weight_in_serial == true) {
       unsigned long current_time = millis();
       if (current_time - t_last_status_display >= STATUS_DISPLAY_INTERVAL) {
@@ -1943,15 +1943,11 @@ void resetScaleOutputAfterAdcDiscontinuity() {
 #if HDS_ENABLE_GRINDER
   f_grinder_fast_weight = 0.0f;
 #endif
-  formatFloatSafe(c_weight, sizeof(c_weight), f_displayedValue,
-                  i_decimal_precision);
 }
 
 void holdScaleOutputAtZero() {
   resetDriftCompensation();
   f_displayedValue = 0.0;
-  formatFloatSafe(c_weight, sizeof(c_weight), f_displayedValue,
-                  i_decimal_precision);
 }
 
 bool isBootFreshTareInputSettled() {
@@ -2753,6 +2749,8 @@ void chargingOLED(int perc, float voltage) {
 
 void updateOled() {
   const AppPromptState promptFrame = snapshotAppPrompt();
+  const float stockWeight = f_displayedValue;
+  const bool showStock = !b_debug && !b_adc_recovery_active;
   const bool showPrompt = promptFrame.active && appTextScreenAvailable();
   const unsigned long frameNow = millis();
   const bool promptChanged = showPrompt != appPromptScrollState.visible ||
@@ -2791,6 +2789,9 @@ void updateOled() {
     }
 #endif
 
+    const auto weighingFrame = showStock
+        ? prepareWeighingFrame(stockWeight, showPrompt ? 0 : stopWatch.elapsed(), b_timeOnTop)
+        : WeighingFrame{};
     u8g2.firstPage();
     do {
       if (b_screenFlipped)
@@ -2804,12 +2805,12 @@ void updateOled() {
           drawAdcRecovery();
         } else {
           if (showPrompt) {
-            drawWeightAt(f_displayedValue, LCDHeight - 30);
+            drawWeight(weighingFrame, LCDHeight - 30);
             u8g2.setFont(u8g2_font_6x10_tr);
             u8g2.drawStr(promptX, LCDHeight - 16, promptFrame.text);
           } else {
-            drawWeight(f_displayedValue);
-            drawTime();
+            drawWeight(weighingFrame);
+            drawTime(weighingFrame);
           }
         }
       }
@@ -2843,75 +2844,6 @@ void drawShutdownFail() {
   }
   if (b_shutdownFailBle && millis() - t_shutdownFailBle >= 3000) {
     b_shutdownFailBle = false;
-  }
-}
-
-int i_weightInt;
-int i_weightFirstDecimal;
-void separateFloat(float number) {
-  int roundedTenths = (int)roundf(number * 10.0f);
-  b_negativeWeight = roundedTenths < 0;
-  i_weightInt = roundedTenths / 10;
-  i_weightFirstDecimal = abs(roundedTenths % 10);
-}
-
-void drawWeight(float input) {
-  drawWeightAt(input, -1);
-}
-
-void drawWeightAt(float input, int baseline) {
-  if (input > OVER_WEIGHT){
-    u8g2.setFont(FONT_GRAM);
-    u8g2.drawStr(AC((char *)"Over"), AT(), (char *)"Over");
-    u8g2.drawStr(AC((char *)"Weight"), AT() + 20, (char *)"Weight");
-  }
-  else {
-    separateFloat(input);
-    char integerStr[10] = "-0";
-    char decimalStr[10] = "0";
-    if (!b_negativeWeight || i_weightInt <= -1) {
-      snprintf(integerStr, sizeof(integerStr), "%d", i_weightInt);
-    }
-    snprintf(decimalStr, sizeof(decimalStr), "%d", i_weightFirstDecimal);
-
-    u8g2.setFont(FONT_TIMER);
-    int y_timer = u8g2.getMaxCharHeight();
-    u8g2.setFont(FONT_GRAM);
-    int gramWidth = u8g2.getUTF8Width("g");
-    u8g2.setFont(FONT_WEIGHT);
-    int integerWidth = u8g2.getUTF8Width(trim(integerStr));
-    int decimalWidth = u8g2.getUTF8Width(trim(decimalStr));
-    int decimalPointWidth = u8g2.getUTF8Width(".");
-    if (input <= -1000.0)
-      gramWidth = 0;
-    int x_integer = (128 - (integerWidth + decimalWidth + gramWidth + decimalPointWidth - 6 - 1)) / 2;
-    int x_decimalPoint = x_integer + integerWidth - 4;
-    int x_decimal = x_decimalPoint + decimalPointWidth - 4;
-    int x_gram = x_decimal + decimalWidth - 1;
-    int y = AT() - 15;
-    if (b_timeOnTop)
-      y = AT() + 9;
-    if (strcmp(sec2sec(stopWatch.elapsed()), "0s") == 0) {
-      y = AT();
-    }
-    if (baseline >= 0) y = baseline;
-    u8g2.drawStr(x_decimalPoint, y, ".");
-    u8g2.drawStr(x_integer, y, trim(integerStr));
-    u8g2.drawStr(x_decimal, y, trim(decimalStr));
-    if (input > -1000.0) {
-      u8g2.setFont(FONT_GRAM);
-      u8g2.drawStr(x_gram, y - 5, "g");
-    }
-  }
-}
-
-void drawTime() {
-  if (strcmp(sec2sec(stopWatch.elapsed()), "0s") != 0) {
-    u8g2.setFont(FONT_TIMER);
-    int y = LCDHeight - 8;
-    if (b_timeOnTop)
-      y = u8g2.getMaxCharHeight() - 8;
-    u8g2.drawStr(AC(sec2sec(stopWatch.elapsed())), y, sec2sec(stopWatch.elapsed()));
   }
 }
 
