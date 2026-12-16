@@ -224,14 +224,19 @@ static inline void grinderSetStatus(const char *status) {
 
 static inline void grinderSetState(GrinderDosingState state) {
   if (grinderRuntime.state != state) {
+    const bool trackingSetupRemoval = grinderRuntime.state == GRINDER_STATE_ARMED &&
+                                      state == GRINDER_STATE_GRINDING &&
+                                      grinderRuntime.cutoffGuard.setupMassBlocked;
     Serial.printf("[grinder] state %s -> %s status=%s\n",
                   grinderStateText(grinderRuntime.state),
                   grinderStateText(state),
                   grinderRuntime.status);
     grinderRuntime.state = state;
     grinderRuntime.stateEnteredAt = millis();
-    grinderRuntime.zeroStableSince = 0;
-    grinderRuntime.zeroTracking = false;
+    if (!trackingSetupRemoval) {
+      grinderRuntime.zeroStableSince = 0;
+      grinderRuntime.zeroTracking = false;
+    }
   }
 }
 
@@ -334,7 +339,6 @@ static inline void grinderClearDosingMetrics(float weight) {
   grinderRuntime.lastWeightAt = millis();
   grinderRuntime.stopWeight = 0.0f;
   grinderRuntime.removalSeen = false;
-  grinderResetCutoffGuard();
   grinderResetGrindConfirmation();
   grinderAdaptiveShotReset(&grinderRuntime.adaptiveShot);
 }
@@ -670,6 +674,10 @@ static inline void grinderPauseForMenu() {
 }
 
 static inline void grinderResumeAfterMenu() {
+  if (grinderRuntime.menuPaused) {
+    scaleSignal.lastSampleAt = millis();
+    scaleSignal.invalid = true;
+  }
   grinderRuntime.menuPaused = false;
 }
 
@@ -737,7 +745,10 @@ static inline void grinderRuntimeTick(float weight, bool freshSample = false) {
       grinderTickStopping(weight);
       break;
     case GRINDER_STATE_AWAIT_REMOVAL:
-      grinderTickAwaitRemoval(weight);
+      if (freshSample) {
+        const float removalWeight = grinderStartWeight();
+        if (isfinite(removalWeight)) grinderTickAwaitRemoval(removalWeight);
+      }
       grinderSendPingIfDue();
       break;
     case GRINDER_STATE_AWAIT_ZERO:

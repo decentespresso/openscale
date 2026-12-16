@@ -6,6 +6,7 @@
 #include <Preferences.h>
 #include <nvs.h>
 #include <math.h>
+#include <string.h>
 #include "calibration_validation.h"
 #include "config.h"
 
@@ -105,6 +106,27 @@ inline bool storagePutString(const char *key, const String &value) {
 
 inline float storageGetFloat(const char *key, float defaultValue) {
   return settingsPreferences.getFloat(key, defaultValue);
+}
+
+inline bool storageReadCalibration(float &factor) {
+  return settingsPreferences.getBytes(KEY_CAL1, &factor, sizeof(factor)) == sizeof(factor);
+}
+
+inline CalibrationRejectReason storageSaveCalibration(float factor) {
+  float previous;
+  if (!isValidCalibrationValue(factor) || !storageReadCalibration(previous)) {
+    return CAL_REJECT_STORAGE;
+  }
+  if (previous == factor) return CAL_REJECT_NONE;
+  const bool written = storagePutFloat(KEY_CAL1, factor);
+  float current;
+  if (storageReadCalibration(current)) {
+    if (written && current == factor) return CAL_REJECT_NONE;
+    if (memcmp(&current, &previous, sizeof(previous)) == 0) return CAL_REJECT_STORAGE;
+  }
+  storagePutFloat(KEY_CAL1, previous);
+  return storageReadCalibration(current) && memcmp(&current, &previous, sizeof(previous)) == 0
+      ? CAL_REJECT_STORAGE : CAL_REJECT_STORAGE_UNCERTAIN;
 }
 
 inline int storageGetInt(const char *key, int defaultValue) {

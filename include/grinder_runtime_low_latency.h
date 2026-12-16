@@ -47,10 +47,34 @@ static inline void grinderResetGrindConfirmation() {
   grinderRuntime.grindCandidatePositiveSamples = 0;
 }
 
+static inline void grinderWeightSignalLost() {
+  if (!grinderSettings.enabled) return;
+  grinderRuntime.zeroTracking = false;
+  grinderRuntime.tarePending = false;
+  grinderRuntime.tareRequestArmsGrinder = false;
+  grinderRuntime.tareRearmRequested = false;
+  grinderRuntime.userTareComplete = false;
+  grinderRuntime.removalSeen = false;
+  grinderRuntime.resumeAfterRecovery = false;
+  if (grinderRuntime.state == GRINDER_STATE_ARMED ||
+      grinderRuntime.state == GRINDER_STATE_GRINDING ||
+      grinderRuntime.state == GRINDER_STATE_STOPPING) {
+    grinderEnterError("weight signal");
+  } else if (grinderRuntime.state == GRINDER_STATE_AWAIT_ZERO ||
+             grinderRuntime.state == GRINDER_STATE_AWAIT_REMOVAL) {
+    grinderSetState(GRINDER_STATE_CONNECTED);
+    grinderSetStatus("tare to arm");
+  }
+}
+
 static inline void grinderRuntimeNotifyTareRequested(bool userRequested) {
   if (!grinderSettings.enabled ||
       grinderRuntime.state == GRINDER_STATE_DISABLED ||
       grinderRuntime.state == GRINDER_STATE_ERROR) {
+    return;
+  }
+  if (grinderRuntime.state == GRINDER_STATE_ARMED) {
+    grinderEnterError("tare during start");
     return;
   }
   grinderRuntime.tarePending = true;
@@ -135,37 +159,44 @@ static inline bool grinderTrackGrindConfirmation(float weight, uint32_t now) {
   return true;
 }
 
+static inline bool grinderObserveCutoff(float weight, uint32_t sampleAt, float cutoff) {
+  return grinderCutoffShouldStop(grinderRuntime.cutoffGuard,
+                                 weight,
+                                 grinderSettings.zeroMinGrams,
+                                 grinderSettings.zeroMaxGrams,
+                                 cutoff,
+                                 grinderSettings.maxRateGps,
+                                 grinderRuntime.tarePending,
+                                 sampleAt,
+                                 DEFAULT_SIGNAL_TIMEOUT_MS);
+}
+
 static inline void grinderTickGrindingCutoff(float weight, uint32_t sampleAt) {
-  if (grinderRuntime.state != GRINDER_STATE_GRINDING) {
-    return;
-  }
+  const bool armed = grinderRuntime.state == GRINDER_STATE_ARMED;
+  if (!armed && grinderRuntime.state != GRINDER_STATE_GRINDING) return;
   if (grinderRuntime.cutoffGuard.setupMassBlocked) {
     if (grinderZeroStable(weight)) {
       grinderResetCutoffGuard();
       grinderResetGrindConfirmation();
-      grinderSetStatus("ready");
-    } else {
+      if (!armed) grinderSetStatus("ready");
+    } else if (!armed) {
       grinderSetStatus("zero wait");
     }
     return;
   }
+  const float cutoff = grinderCutoffGrams(grinderSettings.targetGrams, grinderSettings.safetyMarginGrams);
+  if (armed) {
+    grinderObserveCutoff(weight, sampleAt, cutoff);
+    return;
+  }
   grinderUpdateRate(weight, sampleAt);
   const float rate = grinderRuntime.rateSamples > 0 ? grinderRuntime.grindRateGps : 0.0f;
-  const float cutoff = grinderCutoffGrams(grinderSettings.targetGrams, grinderSettings.safetyMarginGrams);
   if (!grinderWeightInPositiveDoseRange(weight)) {
     grinderResetGrindConfirmation();
   } else {
     grinderTrackGrindConfirmation(weight, sampleAt);
   }
-  if (!grinderCutoffShouldStop(grinderRuntime.cutoffGuard,
-                               weight,
-                               grinderSettings.zeroMinGrams,
-                               grinderSettings.zeroMaxGrams,
-                               cutoff,
-                               grinderSettings.maxRateGps,
-                               grinderRuntime.tarePending,
-                               sampleAt,
-                               DEFAULT_SIGNAL_TIMEOUT_MS)) {
+  if (!grinderObserveCutoff(weight, sampleAt, cutoff)) {
     if (grinderRuntime.cutoffGuard.setupMassBlocked) {
       grinderSetStatus("zero wait");
     }
@@ -193,10 +224,8 @@ static inline void grinderRuntimeFreshWeightTick(float weight, uint32_t sampleSe
     return;
   }
   grinderRuntime.lastFastWeightSequence = sampleSequence;
-  if (!grinderSettings.enabled || grinderRuntime.state != GRINDER_STATE_GRINDING) {
-    return;
-  }
-  if (grinderPlugConnectionStale(millis())) {
+  if (!grinderSettings.enabled) return;
+  if (grinderRuntime.state == GRINDER_STATE_GRINDING && grinderPlugConnectionStale(millis())) {
     grinderCheckConnectionLoss();
     return;
   }

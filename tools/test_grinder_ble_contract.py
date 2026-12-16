@@ -104,6 +104,7 @@ bool grinderSendSimpleCommand(const char*, Command command) {
   return true;
 }
 void grinderEnterError(const char *status) { @ERROR@ }
+void grinderResetCutoffGuard() {}
 void grinderStartFromZero() { @START@ }
 int main() {
   for (bool open : {false, true}) {
@@ -219,7 +220,9 @@ def test_low_latency_cutoff_source_contracts():
     assert "grinderRuntime.grindConfirmed = true" in low_latency
     assert "grinderWeightInPositiveDoseRange(weight)" in low_latency
     assert "grinderCutoffShouldStop" in low_latency
-    assert "grinderSettings.maxRateGps" in cutoff
+    observe = block_after(low_latency, "bool grinderObserveCutoff(")
+    assert "grinderSettings.maxRateGps" in observe
+    assert "grinderObserveCutoff(weight, sampleAt, cutoff)" in cutoff
     assert "grinderRuntime.userTareComplete" not in low_latency[cutoff_start:fresh_start]
     assert 'grinderSetStatus("ready");' in runtime
     assert low_latency.index('grinderSetStatus("grinding");') > low_latency.index("grinderRuntime.grindConfirmed = true")

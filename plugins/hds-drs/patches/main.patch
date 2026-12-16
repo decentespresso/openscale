@@ -1629,7 +1629,7 @@ index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426
 +#endif
    if (b_newDataReady) {
      float raw_weight = scale.getData();
-     updatePressSampling();
+     if (!acceptScaleReading(raw_weight)) {
 @@ -1828,10 +1869,32 @@ void pureScale() {
        }
      }
@@ -1688,7 +1688,7 @@ index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426
  #endif
 @@ -2689,6 +2761,9 @@ void loop() {
            }
-         } else if (hasRemoteTareRequest()) {
+         } else if (!scaleSignal.invalid && hasRemoteTareRequest()) {
            uint8_t remoteTareRequests = consumeRemoteTareRequests();
 +#if HDS_ENABLE_HDS_DRS
 +          hdsDrsPrepareManualTare();
@@ -1696,7 +1696,7 @@ index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426
            bool tareDone = tareScaleWhenAdcReady("remote tare", true);
            if (tareDone) {
              Serial.print("Tare by remote command");
-@@ -2734,10 +2809,90 @@ void chargingOLED(int perc, float voltage) {
+@@ -2734,12 +2809,92 @@ void chargingOLED(int perc, float voltage) {
  }
  
  
@@ -1767,6 +1767,8 @@ index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426
 +
  void updateOled() {
    const AppPromptState promptFrame = snapshotAppPrompt();
+-  const float stockWeight = f_displayedValue;
+-  const bool showStock = !b_debug && !b_adc_recovery_active;
 -  const bool showPrompt = promptFrame.active && appTextScreenAvailable();
    const unsigned long frameNow = millis();
 +#if HDS_ENABLE_HDS_DRS
@@ -1781,8 +1783,10 @@ index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426
 +  const bool showDrs = drsActive && !showPrompt && !b_debug && !b_about &&
 +      !b_adc_recovery_active && stockWeight <= OVER_WEIGHT;
 +  const auto containerNotice = showDrs ? drsContainerNoticeAt(frameNow) : DrsContainerNotice::None;
++  const bool showStock = !showDrs && !b_debug && !b_adc_recovery_active;
 +#else
 +  const float stockWeight = f_displayedValue;
++  const bool showStock = !b_debug && !b_adc_recovery_active;
 +  const bool showPrompt = promptFrame.active && appTextScreenAvailable();
 +#endif
    const bool promptChanged = showPrompt != appPromptScrollState.visible ||
@@ -1818,13 +1822,12 @@ index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426
 +          if (b_adc_recovery_active) {
 +            drawAdcRecovery();
 +          } else if (showPrompt) {
-             drawWeightAt(f_displayedValue, LCDHeight - 30);
+             drawWeight(weighingFrame, LCDHeight - 30);
              u8g2.setFont(u8g2_font_6x10_tr);
              u8g2.drawStr(promptX, LCDHeight - 16, promptFrame.text);
            } else {
--            drawWeight(f_displayedValue);
-+            drawWeight(stockWeight);
-             drawTime();
+             drawWeight(weighingFrame);
+             drawTime(weighingFrame);
            }
          }
 -      }
@@ -2631,7 +2634,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d577350fbe0f0
 --- /dev/null
 +++ b/tools/test_hds_drs_oled.py
-@@ -0,0 +1,312 @@
+@@ -0,0 +1,314 @@
 +from pathlib import Path
 +import re
 +import shutil
@@ -2679,6 +2682,7 @@ index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d5773
 +} WiFi;
 +bool b_screenFlipped = false;
 +int drsBrewMode = 0, i_decimal_precision = 1;
++bool b_timeOnTop = false;
 +float f_displayedValue = 12.0f, drsExtractionWeight = 0.0f, f_weight_dose = 18.0f;
 +float f_flow_rate = 0.0f, drsContainerWeight = 60.0f;
 +struct { bool hasDrink = false; } drsBrewCapture;
@@ -2773,10 +2777,11 @@ index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d5773
 +  return static_cast<uint32_t>(f_displayedValue * 10) + (b_shutdownFailBle ? 1 : 0) +
 +         (b_adc_recovery_active ? 2 : 0);
 +}
-+void drawWeight(float value) { u8g2.drawStr(0, 0, value > OVER_WEIGHT ? "Over Weight" : "Stock"); }
-+void drawWeightAt(float value, int) { drawWeight(value); }
++using WeighingFrame = float;
++float prepareWeighingFrame(float value, unsigned long, bool) { return value; }
++void drawWeight(float value, int = -1) { u8g2.drawStr(0, 0, value > OVER_WEIGHT ? "Over Weight" : "Stock"); }
 +void drawAdcRecovery() { u8g2.drawStr(0, 0, "ADC Recover"); }
-+void drawTime() {}
++void drawTime(float) {}
 +void drawBattery(unsigned long) {}
 +void drawButton() {}
 +void drawBle(unsigned long) {}

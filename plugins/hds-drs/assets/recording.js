@@ -186,13 +186,3 @@ function drsExportData(shot) {
     })),
   };
 }
-
-function drsExportCsv(data) {
-  const fields = ['id', 'mode', 'dose_g', 'timer_start_ms', 'first_drop_ms', 'precision', 'partial'];
-  const result = ['weight_g', 'timer_seconds', 'ratio', 'average_flow_g_s', 'peak_flow_g_s'];
-  const columns = ['timer_elapsed_ms', 'weight_g', 'flow_g_s', 'segment'];
-  const header = [...fields, ...result.map(key => `final_${key}`), ...columns].join(',');
-  const meta = [...fields.map(key => data[key]), ...result.map(key => data.result[key])];
-  return [header, ...data.samples.map(sample => [...meta, ...columns.map(key => sample[key])].join(',')), '']
-    .join('\r\n');
-}

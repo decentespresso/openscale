@@ -60,8 +60,9 @@ Normal display flow:
 loop()
   -> pureScale()
   -> updateOled()
-       -> drawWeight(f_displayedValue)
-       -> drawTime()
+       -> prepareWeighingFrame() once per rendered frame
+       -> drawWeight(weighingFrame) on each page
+       -> drawTime(weighingFrame)
        -> drawBattery()
        -> drawButton()
        -> drawBle()
@@ -83,7 +84,7 @@ The visible weight source is `f_displayedValue`, after the scale-processing pipe
 
 App Text replaces the timer and button icons only on the available weighing
 screen. `updateOled()` snapshots its protected state before the page loop and
-uses `drawWeightAt()` plus a clipped scrolling line. Keep rendering and scroll
+uses `drawWeight(weighingFrame, LCDHeight - 30)` plus a clipped scrolling line. Keep rendering and scroll
 updates on the main loop; retain `appTextScreenAvailable()` exclusions for menus,
 charging, OTA, recovery, and active integrations. See `docs/AI_PROTOCOL_NOTES.md`
 for session and local-opt-in rules.
@@ -121,7 +122,7 @@ Every font referenced by the firmware is linked into the image. Build after chan
 
 ## Weight And Timer Layout
 
-`drawWeight()` currently:
+`prepareWeighingFrame()` in `include/weighing_frame.h` runs before the first page. It:
 
 1. detects positive overweight using `OVER_WEIGHT`
 2. rounds to tenths
@@ -130,7 +131,7 @@ Every font referenced by the firmware is linked into the image. Build after chan
 5. centers the complete visual group
 6. chooses a baseline based on timer visibility and `b_timeOnTop`
 
-`drawTime()` hides the timer when the elapsed text is `0s`.
+`drawTime()` skips the empty timer prepared when elapsed seconds are zero.
 
 The existing persistent `Time On Top` menu option controls whether time or weight occupies the upper position. Reuse that state rather than adding a duplicate timer-position option.
 
@@ -235,11 +236,12 @@ Adding a category requires all of these:
 
 Do not add a third ordinary menu level. Dedicated calibration, discovery, OTA, and numeric editors may temporarily own their own interaction flow.
 
-`showMenu()` currently uses four rows per page, a `>` marker, and a top-right page count. Long labels do not wrap. After changing font, row spacing, or labels, check every menu and the page indicator.
+`showMenu()` uses four rows per page. The selected row's `>` sits one pixel above the label baseline. On multi-page menus, the counter sits just left of the right button strip, on the first row with room for it. This can be an empty row; if no row has room, the counter is omitted. Labels do not wrap or move to fit the counter.
 
 Inside that frame, `drawMenuButtonIndicators()` runs after list or action-feedback
-content. While held, Circle XORs a 12-pixel full-height strip at the left edge;
-Square XORs the strip starting at `LCDWidth - 13`. Text beneath those strips
+content. Each full-height strip is as wide as `>` measured in `FONT_S`
+(8 pixels with the current font). Holding Circle XORs the strip at the left edge;
+holding Square XORs the strip one pixel in from the right edge. Text beneath those strips
 inverts. The helper restores draw color 1 and must not start a page loop.
 Nonblocking information pages return before this overlay, and weighing-mode
 button icons remain unchanged. Check text overlap and both display rotations.
