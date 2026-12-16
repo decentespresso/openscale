@@ -956,6 +956,7 @@ void calibrationRestoreSampleWindow() {
 }
 
 void calibrationFinish(bool returnToMenu) {
+  const bool needsBootTare = b_bootTare && !b_calibrationZeroCaptured;
   const bool restoreMenu = returnToMenu || calibrationReturnToMenu;
   calibrationReturnToMenu = false;
   i_button_cal_status = 0;
@@ -964,6 +965,10 @@ void calibrationFinish(bool returnToMenu) {
   clearPendingAutomaticTareState();
   consumeScaleTareStatus();
   calibrationRestoreSampleWindow();
+  if (needsBootTare) {
+    b_bootTare = true;
+    t_bootTare = millis();
+  }
   if (restoreMenu) {
     b_menu = true;
     invalidateMenuFrame();
