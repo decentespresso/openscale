@@ -36,6 +36,7 @@ struct GrinderSettings {
   char selectedMac[18] = { 0 };
   float targetGrams = 15.0f;
   float safetyMarginGrams = 2.0f;
+  float maxRateGps = GRINDER_DEFAULT_MAX_RATE_GPS;
   float zeroMinGrams = -1.0f;
   float zeroMaxGrams = 1.0f;
   float targetToleranceGrams = 0.5f;
@@ -62,14 +63,13 @@ struct GrinderRuntime {
   bool removalSeen = false;
   bool zeroTracking = false;
   bool settingsDirty = false;
-  bool cutoffGuardActive = false;
+  GrinderCutoffGuard cutoffGuard;
   bool tarePending = false;
   bool tareRequestArmsGrinder = false;
   bool userTareComplete = false;
   bool tareRearmRequested = false;
   bool grindConfirmed = false;
   bool grindCandidateActive = false;
-  bool setupMassBlocked = false;
   bool menuPaused = false;
   bool resumeAfterRecovery = false;
   GrinderRecoveryState recovery = { false, 0 };
@@ -92,7 +92,6 @@ struct GrinderRuntime {
   uint32_t stateEnteredAt = 0;
   uint32_t lastRuntimeLogAt = 0;
   uint32_t lastFastWeightSequence = 0;
-  uint32_t cutoffGuardZeroExitAt = 0;
   uint32_t grindCandidateStartAt = 0;
   uint8_t grindCandidatePositiveSamples = 0;
   uint8_t missedPingResponses = 0;
@@ -130,6 +129,7 @@ static inline void grinderNormalizeSettings() {
   }
   grinderSettings.targetGrams = grinderNormalizeTargetGrams(grinderSettings.targetGrams);
   grinderSettings.safetyMarginGrams = grinderNormalizeSafetyGrams(grinderSettings.safetyMarginGrams, grinderSettings.targetGrams);
+  grinderSettings.maxRateGps = grinderNormalizeMaxRateGps(grinderSettings.maxRateGps);
   if (!grinderFiniteInRange(grinderSettings.zeroMinGrams, -20.0f, 0.0f)) {
     grinderSettings.zeroMinGrams = -1.0f;
   }
@@ -161,6 +161,7 @@ static inline void grinderLoadSettings() {
   grinderCopyString(grinderSettings.selectedMac, sizeof(grinderSettings.selectedMac), preferences.getString("mac", ""));
   grinderSettings.targetGrams = preferences.getFloat("target", 15.0f);
   grinderSettings.safetyMarginGrams = preferences.getFloat("safety", 2.0f);
+  grinderSettings.maxRateGps = preferences.getFloat("max_rate", GRINDER_DEFAULT_MAX_RATE_GPS);
   grinderSettings.zeroMinGrams = preferences.getFloat("zmin", -1.0f);
   grinderSettings.zeroMaxGrams = preferences.getFloat("zmax", 1.0f);
   grinderSettings.targetToleranceGrams = preferences.getFloat("tol", 0.5f);
@@ -223,14 +224,19 @@ static inline void grinderSetStatus(const char *status) {
 
 static inline void grinderSetState(GrinderDosingState state) {
   if (grinderRuntime.state != state) {
+    const bool trackingSetupRemoval = grinderRuntime.state == GRINDER_STATE_ARMED &&
+                                      state == GRINDER_STATE_GRINDING &&
+                                      grinderRuntime.cutoffGuard.setupMassBlocked;
     Serial.printf("[grinder] state %s -> %s status=%s\n",
                   grinderStateText(grinderRuntime.state),
                   grinderStateText(state),
                   grinderRuntime.status);
     grinderRuntime.state = state;
     grinderRuntime.stateEnteredAt = millis();
-    grinderRuntime.zeroStableSince = 0;
-    grinderRuntime.zeroTracking = false;
+    if (!trackingSetupRemoval) {
+      grinderRuntime.zeroStableSince = 0;
+      grinderRuntime.zeroTracking = false;
+    }
   }
 }
 
@@ -333,7 +339,6 @@ static inline void grinderClearDosingMetrics(float weight) {
   grinderRuntime.lastWeightAt = millis();
   grinderRuntime.stopWeight = 0.0f;
   grinderRuntime.removalSeen = false;
-  grinderResetCutoffGuard();
   grinderResetGrindConfirmation();
   grinderAdaptiveShotReset(&grinderRuntime.adaptiveShot);
 }
@@ -365,10 +370,9 @@ static inline bool grinderZeroStable(float weight) {
   return now - grinderRuntime.zeroStableSince >= grinderSettings.zeroHoldMs;
 }
 
-static inline void grinderUpdateRate(float weight) {
-  const uint32_t now = millis();
+static inline void grinderUpdateRate(float weight, uint32_t sampleAt) {
   if (grinderRuntime.lastWeightAt != 0) {
-    const float elapsed = (now - grinderRuntime.lastWeightAt) / 1000.0f;
+    const float elapsed = (sampleAt - grinderRuntime.lastWeightAt) / 1000.0f;
     const float delta = weight - grinderRuntime.lastWeight;
     if (elapsed > 0.02f && delta > 0.03f) {
       const float instantRate = delta / elapsed;
@@ -383,7 +387,7 @@ static inline void grinderUpdateRate(float weight) {
     }
   }
   grinderRuntime.lastWeight = weight;
-  grinderRuntime.lastWeightAt = now;
+  grinderRuntime.lastWeightAt = sampleAt;
 }
 
 static inline bool grinderPlugConnectionStale(uint32_t now) {
@@ -670,6 +674,10 @@ static inline void grinderPauseForMenu() {
 }
 
 static inline void grinderResumeAfterMenu() {
+  if (grinderRuntime.menuPaused) {
+    scaleSignal.lastSampleAt = millis();
+    scaleSignal.invalid = true;
+  }
   grinderRuntime.menuPaused = false;
 }
 
@@ -737,7 +745,10 @@ static inline void grinderRuntimeTick(float weight, bool freshSample = false) {
       grinderTickStopping(weight);
       break;
     case GRINDER_STATE_AWAIT_REMOVAL:
-      grinderTickAwaitRemoval(weight);
+      if (freshSample) {
+        const float removalWeight = grinderStartWeight();
+        if (isfinite(removalWeight)) grinderTickAwaitRemoval(removalWeight);
+      }
       grinderSendPingIfDue();
       break;
     case GRINDER_STATE_AWAIT_ZERO:

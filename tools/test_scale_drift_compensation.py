@@ -64,6 +64,7 @@ unsigned long t_quickZeroStart = 0;
 char c_weight[10];
 int i_decimal_precision = 1;
 void resetAdcRecoveryState() {}
+bool acceptScaleReading(float value) { return std::isfinite(value); }
 void updatePressSampling() {}
 bool refreshScaleDatasetAfterDiscontinuity(const char*) { return true; }
 bool tareScaleWhenAdcReady(const char*) { return true; }
@@ -348,7 +349,7 @@ def sourceSection(text, start, end):
     return text[first:last]
 
 
-def replaySource(tests=CPP_TESTS):
+def replaySource(tests=CPP_TESTS, beforePipeline=""):
     sketch = (ROOT / "src" / "hds.ino").read_text(encoding="utf-8")
     parameter = (ROOT / "include" / "parameter.h").read_text(encoding="utf-8")
     state = sourceSection(parameter, "static float f_tracking_offset",
@@ -360,7 +361,7 @@ def replaySource(tests=CPP_TESTS):
     adcReset = sourceSection(sketch, "void resetScaleOutputAfterAdcDiscontinuity() {",
                              "void holdScaleOutputAtZero() {")
     return "\n".join((CPP_PREFIX, state, '#include "scale_drift.h"',
-                      pipeline, resets, adcReset, tests))
+                      beforePipeline, pipeline, resets, adcReset, tests))
 
 
 def main():

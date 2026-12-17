@@ -9,7 +9,7 @@
 #if HDS_FEATURE_WEBSOCKET
 void sendWebsocketButton(int buttonNumber, int buttonShortPress);
 #endif
-#define TOTAL_SAMPLES 50           // Total samples per button
+#define TOTAL_SAMPLES 160
 static_assert(TOTAL_SAMPLES < UINT8_MAX);
 bool b_fingerDetectionSerialOutput = false;
 
@@ -382,20 +382,21 @@ void onButtonReleased(int button) {
 }
 
 void updatePressSampling() {
-  for (int i = BUTTON_CIRCLE; i <= BUTTON_SQUARE; i++) {
-    int button = static_cast<int>(i);
+  const int buttons[] = {BUTTON_CIRCLE, BUTTON_SQUARE};
+  for (const int button : buttons) {
     ButtonPressData* data = getButtonPressData(button);
 
     if (!data || !data->active) continue;
 
-    if (data->phase == SamplingPhase::Idle) {
+    const unsigned long current_time = millis();
+    const unsigned long sampleGap = current_time - data->lastSampleTime;
+    if (data->phase == SamplingPhase::Idle || sampleGap > DEFAULT_SIGNAL_TIMEOUT_MS) {
+      data->phase = SamplingPhase::Idle;
       data->active = false;
       continue;
     }
 
-    unsigned long current_time = millis();
-
-    if (current_time - data->lastSampleTime < 10) continue;
+    if (data->sampleCount > 1 && sampleGap < 10) continue;
 
     if (data->phase == SamplingPhase::Pressing) {
       if (current_time - data->pressStartTime > 2000) {

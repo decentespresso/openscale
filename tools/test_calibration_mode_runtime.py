@@ -23,6 +23,8 @@ def run_check(hds, menu):
 constexpr int LOW = 0, HIGH = 1, BUTTON_CIRCLE = 1, BUTTON_SQUARE = 2, BATTERY_CHARGING = 3;
 bool b_menu, b_calibration, b_showChargingUI, b_powerOff, b_is_charging;
 bool calibrationReturnToMenu = false, b_calibrationZeroCaptured = false;
+bool b_bootTare = false;
+unsigned long t_bootTare = 0;
 bool b_ble_enabled = false, restartRequired = false;
 bool b_ota = false, otaStartAccepted = true;
 bool b_u8g2Sleep = false, b_softSleep = false, b_websocketLowPowerEnabled = false;
@@ -59,7 +61,7 @@ void leaveMenu() {
   if (restartRequired) { ++restartRequests; restartRequired = false; }
 }
 void invalidateMenuFrame() { ++menuInvalidations; }
-void clearPendingAutomaticTareState() {}
+void clearPendingAutomaticTareState() { b_bootTare = false; }
 void consumeScaleTareStatus() {}
 void calibrationRestoreSampleWindow() { ++restoredSamples; }
 void calibrationFinish(bool returnToMenu) { @FINISH@ }
@@ -89,7 +91,13 @@ int batteryPercent() { return 50; }
 bool refreshScaleDatasetAfterDiscontinuity(const char*) { return true; }
 bool tareScaleWhenAdcReady(const char*) { return true; }
 void resetScaleOutputAfterAdcDiscontinuity() { ++adcResets; }
-void calibration(int input) { assert(input == i_calibration); ++calibrationFrames; }
+bool signalRejected = false;
+void rejectScaleSignal() { signalRejected = true; }
+void calibration(int input) {
+  assert(signalRejected && input == i_calibration);
+  signalRejected = false;
+  ++calibrationFrames;
+}
 struct { void powerUp() { ++adcWakes; } } scale;
 struct {
   void setPowerSave(int) {}
@@ -232,8 +240,12 @@ void testCalibrationMenuReturn() {
       b_menu = restartRequired = true;
       calibrate();
       assert(!b_menu && b_calibration && restartRequired && restartRequests == 0);
-      b_calibrationZeroCaptured = true;
+      b_bootTare = true;
+      t_bootTare = 0;
+      b_calibrationZeroCaptured = !cancel;
       calibrationFinish(cancel);
+      assert(b_bootTare == cancel);
+      if (cancel) assert(t_bootTare == millis());
       assert(b_menu && !b_calibration && !b_calibrationZeroCaptured);
       assert(!calibrationReturnToMenu && i_button_cal_status == 0);
       assert(restoredSamples == 1 && menuInvalidations == 1);
@@ -244,6 +256,8 @@ void testCalibrationMenuReturn() {
       assert(!restartRequired && restartRequests == 1);
       calibrationFinish(false);
       assert(!b_menu && !calibrationReturnToMenu);
+      assert(b_bootTare == cancel);
+      b_bootTare = false;
     }
   }
 }

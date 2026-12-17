@@ -69,7 +69,12 @@ def main():
     assert "xSemaphoreTake(wifiRadioMutex, portMAX_DELAY)" in radio
     assert "wifiCancelSetup();" in radio
     assert "WiFi.setSleep(false)" not in radio
-    assert "downSince == 0 && now - wifiSetupRuntime.stationStartedAt < 20000" in radio
+    startup = radio[radio.index("void setupWifi()"):radio.index("static void wifiReconnectSavedNetwork(")]
+    assert startup.index("WiFi.persistent(false)") < startup.index("WiFi.config(")
+    assert startup.index("WiFi.setHostname(") < startup.index("WiFi.config(")
+    assert "wifiSetupRuntime.stationRetry.start(millis(), mode)" in radio
+    assert "wifiSetupRuntime.stationRetry = {}" in radio[radio.index("void setupAP()"):radio.index("void wifiStartStation(")]
+    assert "wifiSetupRuntime.stationRetry = {}" in radio[radio.index("void stopWifi()"):radio.index("void onWifiEvent(")]
     assert 'putString(wifiSSIDKey, record.ssid)' in settings
     assert 'putString(wifiPassKey, record.pass)' in settings
     assert 'putBytes("credentials", &record, sizeof(record))' in settings

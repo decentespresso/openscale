@@ -137,25 +137,47 @@ bool wifiQueueActivation(uint32_t operationId) {
   return accepted;
 }
 
-void wifiPublishSetupStatus() {
-  const bool connected = WiFi.status() == WL_CONNECTED && (uint32_t)WiFi.localIP() != 0;
+bool wifiPublishSetupStatus(bool force) {
+  const bool hasLink = WiFi.isConnected();
   const bool accessPoint = (WiFi.getMode() & WIFI_AP) != 0;
-  const String ssid = connected ? WiFi.SSID() : params.getSSID();
-  const String ip = accessPoint ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
   WifiSetupStatus status;
+#if HDS_FEATURE_MDNS
+  if (mdns_hostname_get(status.mdnsHostname) != ESP_OK) status.mdnsHostname[0] = 0;
+#endif
+  portENTER_CRITICAL(&wifiSetupMux);
+  const uint32_t generation = wifiGotIpGeneration;
+  const bool unchanged = !force && !wifiOperationReserved &&
+                         wifiSetupRuntime.publishedIpGeneration == generation &&
+                         wifiSetupStatus.connected == hasLink &&
+                         wifiSetupStatus.accessPoint == accessPoint &&
+                         wifiSetupStatus.phase == wifiSetupRuntime.change.phase &&
+                         wifiSetupStatus.operationId == wifiSetupRuntime.operationId &&
+                         (!hasLink || wifiSetupStatus.ssid[0] != 0);
+#if HDS_FEATURE_MDNS
+  if (unchanged) {
+    memcpy((void *)wifiSetupStatus.mdnsHostname, status.mdnsHostname, sizeof(status.mdnsHostname));
+  }
+#endif
+  portEXIT_CRITICAL(&wifiSetupMux);
+  if (unchanged) return hasLink;
+
+  if (hasLink) {
+    const auto stationIp = WiFi.localIP();
+    status.connected = (uint32_t)stationIp != 0;
+    if (!accessPoint) stationIp.toString().toCharArray(status.ip, sizeof(status.ip));
+  } else if (!accessPoint) {
+    strcpy(status.ip, "0.0.0.0");
+  }
+  if (accessPoint) WiFi.softAPIP().toString().toCharArray(status.ip, sizeof(status.ip));
+  if (status.connected) WiFi.SSID().toCharArray(status.ssid, sizeof(status.ssid));
+  else params.getSSID().toCharArray(status.ssid, sizeof(status.ssid));
   status.phase = wifiSetupRuntime.change.phase;
   status.error = wifiSetupRuntime.change.error;
   status.operationId = wifiSetupRuntime.operationId;
   memcpy(status.requestedSsid, wifiSetupRuntime.requestedSsid, sizeof(status.requestedSsid));
   memcpy(status.testedIp, wifiSetupRuntime.testedIp, sizeof(status.testedIp));
-  ssid.toCharArray(status.ssid, sizeof(status.ssid));
-  ip.toCharArray(status.ip, sizeof(status.ip));
-  status.connected = connected;
   status.accessPoint = accessPoint;
   status.credentialsSaved = params.hasCredentials();
-#if HDS_FEATURE_MDNS
-  if (mdns_hostname_get(status.mdnsHostname) != ESP_OK) status.mdnsHostname[0] = 0;
-#endif
   portENTER_CRITICAL(&wifiSetupMux);
   if (wifiPendingRequest.command != WifiSetupCommand::None) {
     status.phase = wifiSetupStatus.phase;
@@ -165,7 +187,9 @@ void wifiPublishSetupStatus() {
            sizeof(status.requestedSsid));
   }
   memcpy((void *)&wifiSetupStatus, &status, sizeof(status));
+  wifiSetupRuntime.publishedIpGeneration = generation;
   portEXIT_CRITICAL(&wifiSetupMux);
+  return status.connected;
 }
 
 void wifiCancelSetup() {
@@ -202,14 +226,15 @@ static bool wifiFreshConnection(const char *ssid, uint32_t &connectionGeneration
   const bool freshIp = wifiGotIpGeneration != wifiSetupRuntime.ipBaseline;
   connectionGeneration = wifiDisconnectGeneration + wifiGotIpGeneration;
   portEXIT_CRITICAL(&wifiSetupMux);
-  return freshIp && WiFi.status() == WL_CONNECTED && (uint32_t)WiFi.localIP() != 0 &&
+  return freshIp && WiFi.isConnected() && (uint32_t)WiFi.localIP() != 0 &&
          WiFi.SSID() == ssid;
 }
 
 static void wifiExecuteSwitchAction(WifiSwitchAction action) {
   if (action == WifiSwitchAction::Connect) {
+    const bool keepAp = wifiSetupRuntime.change.testOnly && wifiSetupRuntime.change.returnToAp;
     wifiStartStation(wifiSetupRuntime.candidate.ssid, wifiSetupRuntime.candidate.pass,
-                     wifiSetupRuntime.change.testOnly && wifiSetupRuntime.change.returnToAp);
+                     keepAp ? WifiStationStart::KeepSetupAp : WifiStationStart::Connect);
     wifiSetupRuntime.change.startedAt = millis();
   } else if (action == WifiSwitchAction::Restore) {
     wifiStartStation(params.getSSID().c_str(), params.getPass().c_str());

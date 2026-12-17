@@ -14,6 +14,7 @@ void setupWifi();
 void stopWifi();
 bool saveCredentials(const String &ssid, const String &pass);
 bool wifiCredentialsSaved();
+bool wifiStationReadyForOta();
 #if HDS_FEATURE_MDNS
 bool wifiEnsureMdnsReadyForSta();
 #endif
@@ -71,7 +72,11 @@ struct WifiSetupRuntime {
   char requestedSsid[33] = {};
   char testedIp[16] = {};
   uint32_t ipBaseline = 0;
-  unsigned long stationStartedAt = 0;
+  uint32_t publishedIpGeneration = 0;
+#if HDS_FEATURE_MDNS
+  uint32_t mdnsDisconnectGeneration = 0;
+#endif
+  WifiStationRetry stationRetry;
   unsigned long recoveryApAt = 0;
   unsigned long scanStartedAt = 0;
   uint8_t scanPreviousMode = 0;
@@ -93,8 +98,9 @@ WifiScanResult wifiReadScanResult();
 bool wifiScannedSsid(const char *ssid, size_t length);
 void wifiProcessSetup();
 void wifiCancelSetup();
-void wifiPublishSetupStatus();
-void wifiStartStation(const char *ssid, const char *pass, bool keepSetupAp = false);
+bool wifiPublishSetupStatus(bool force = true);
+void wifiStartStation(const char *ssid, const char *pass,
+                      WifiStationStart mode = WifiStationStart::Connect);
 void setupAP();
 const char *wifiSetupPhaseName(WifiSwitchPhase phase);
 const char *wifiSetupErrorName(WifiSetupError error);

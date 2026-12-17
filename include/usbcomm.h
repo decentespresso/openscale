@@ -347,7 +347,8 @@ public:
     if (inputString.startsWith("v")) {
       Serial.print("Battery Voltage:");
       Serial.print(f_batteryVoltage);
-      if (b_ads1115InitFail && fuelGaugeLegacyHardware()) {
+#ifndef ADS1115ADC
+      if (fuelGaugeLegacyHardware()) {
         int adcValue = analogRead(BATTERY_PIN);
         float voltageAtPin = (adcValue / adcResolution) * referenceVoltage;
         Serial.print("\tADC Voltage:");
@@ -355,10 +356,12 @@ public:
         Serial.print("\tbatteryCalibrationFactor: ");
         Serial.print(f_batteryCalibrationFactor);
       }
+#endif
       Serial.print("\tlowBatteryCounterTotal: ");
       Serial.print(i_lowBatteryCountTotal);
     }
 
+#ifndef ADS1115ADC
     if (fuelGaugeLegacyHardware() && inputString.startsWith("vf ")) {
       int adcValue = analogRead(BATTERY_PIN);
       float voltageAtPin = (adcValue / adcResolution) * referenceVoltage;
@@ -369,6 +372,7 @@ public:
       Serial.print("Battery Voltage Factor set to: ");
       Serial.println(f_batteryCalibrationFactor);
     }
+#endif
 
     if (inputString == "bc" || inputString.startsWith("bc ")) {
       uint16_t cap;
@@ -394,12 +398,15 @@ public:
     if (inputString.startsWith("cv ")) {
       float newCalibrationValue = inputString.substring(3).toFloat();
       if (isValidCalibrationValue(newCalibrationValue)) {
+        const CalibrationRejectReason result = storageSaveCalibration(newCalibrationValue);
+        if (result != CAL_REJECT_NONE) {
+          calibrationSetStatus(result);
+          Serial.println(calibrationRejectReasonText(result));
+          return;
+        }
         f_calibration_value = newCalibrationValue;
         scale.setCalFactor(f_calibration_value);
-        storagePutFloat(KEY_CAL1, f_calibration_value);
-        b_calibrationInvalid = false;
-        snprintf(c_calibrationStatus, sizeof(c_calibrationStatus), "%s",
-                 calibrationRejectReasonText(CAL_REJECT_NONE));
+        calibrationSetStatus(CAL_REJECT_NONE);
       } else {
         Serial.print("Ignoring invalid calibration value: ");
         Serial.println(inputString.substring(3));
