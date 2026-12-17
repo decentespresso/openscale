@@ -137,19 +137,23 @@ struct Ip {
 struct IPAddress { IPAddress(int, int, int, int) {} };
 struct Network { String ssid; int16_t rssi; bool secure; };
 int stationStarts = 0, apStarts = 0;
+bool mdnsRunning = false;
 struct {
   int stationStatus = 0, currentMode = WIFI_AP;
   int apStops = 0, radioStops = 0;
-  bool disconnectOk = true;
+  bool disconnectOk = true, modeOk = true;
   String stationSsid;
   Ip ip;
   std::vector<Network> networks;
   int status() const { return stationStatus; }
+  bool isConnected() const { return stationStatus == WL_CONNECTED && ip.value != 0; }
   int getMode() const { return currentMode; }
-  void mode(int value) {
+  bool mode(int value) {
+    if (!modeOk) return false;
     if ((currentMode & WIFI_AP) && !(value & WIFI_AP)) ++apStops;
-    if (value == WIFI_OFF) ++radioStops;
+    if (value == WIFI_OFF) { assert(!mdnsRunning); ++radioStops; }
     currentMode = value;
+    return true;
   }
   bool disconnect(bool, bool, unsigned long = 0) {
     stationStatus = 0;
@@ -189,7 +193,7 @@ WifiSetupRuntime wifiSetupRuntime;
 const char *wifiPrefsKey = "wifi", *wifiSSIDKey = "ssid", *wifiPassKey = "pass";
 const char *wifiMdnsNameKey = "mdns_name";
 WiFiParams params;
-static void mdnsWithdraw() {}
+static void mdnsWithdraw() { mdnsRunning = false; }
 @STATION_DECLARATION@ { @STATION@ }
 void setupAP() { @AP@ }
 #include "wifi_settings.cpp"
@@ -746,6 +750,7 @@ int main() {
   testWifiHandoffRuntime();
   testSetupApFailureKeepsBrowserNetwork();
   testSetupApRecoveryRetryReleasesReservation();
+  testFailedDisconnectWithdrawsBeforeRadioReset();
   testCredentialsSurviveStableDowngrade();
   testFreshProvisioningAndOpenNetwork();
   testCredentialWriteFailures();

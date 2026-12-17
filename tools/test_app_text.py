@@ -37,8 +37,8 @@ def main():
     standby = block_after(sketch, "void enterUsbStandby()")
     assert standby.index("grinderPrepareForShutdown();") < standby.index('refreshOLED((char*)"Off"')
     wifi = (ROOT / "src/wifi_setup.cpp").read_text(encoding="utf-8")
-    mdns = block_after(wifi, "if (g_mdnsAdvertisePending)")
-    assert mdns.index("if (!g_mdnsReady)") < mdns.index("MDNS.end();")
+    mdns = block_after(wifi, "static bool ensureStaMdns(bool requested)")
+    assert mdns.index("if (g_mdnsReady && wifiSetupRuntime.mdnsDisconnectGeneration == generation) return true;") < mdns.index("MDNS.end();")
     assert "drawWeight(weighingFrame, LCDHeight - 30);" in sketch
     assert "if (!showPrompt) drawButton();" in sketch
     assert "setAppTextEnabled(textEnabled);" in sketch
