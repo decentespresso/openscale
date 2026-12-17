@@ -1629,32 +1629,31 @@ index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426
 +#endif
    if (b_newDataReady) {
      float raw_weight = scale.getData();
-     if (!acceptScaleReading(raw_weight)) {
-@@ -1828,10 +1869,32 @@ void pureScale() {
+     if (!acceptScaleReading(raw_weight)) return false;
+@@ -1828,9 +1869,31 @@ bool pureScale(bool menuSample) {
+         t_last_status_display = current_time;
        }
      }
- 
 +#if HDS_ENABLE_HDS_DRS
-+    if (b_extraction && !drsWebTarePending) {
++    if (!menuSample && b_extraction && !drsWebTarePending) {
 +      drsEspressoCupTareRequested = hdsDrsSample(temperature_compensated);
 +    }
 +#endif
-     b_newDataReady = false;
    }
  
 +#if HDS_ENABLE_HDS_DRS
-+  if (drsWebTarePending) {
++  if (!menuSample && drsWebTarePending) {
 +    drsWebTarePending = false;
 +    if (hdsDrsIsActive() && !b_bootTare && !b_adc_recovery_active && !b_tareByButton) {
 +      hdsDrsPrepareManualTare();
 +      recordEnergyActivity();
 +      tareScaleWhenAdcReady("DRS web tare");
 +    }
-+  } else {
++  } else if (!menuSample) {
 +    hdsDrsApplyEspressoPrimeTare();
 +    if (hdsDrsIsActive()) hdsDrsServiceContainerCapture(drsFreshSample);
 +  }
-+  if (completeScaleTare() && hdsDrsIsActive()) {
++  if (!menuSample && completeScaleTare() && hdsDrsIsActive()) {
 +    hdsDrsOnTareComplete(drsEspressoCupTareRequested);
 +  }
 +#else
@@ -1663,13 +1662,14 @@ index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426
    if (b_weight_quick_zero && millis() - t_quickZeroStart > QUICK_ZERO_HOLD_TIMEOUT) {
      Serial.println("Quick zero timeout. Releasing display zero hold.");
      b_weight_quick_zero = false;
-@@ -1848,6 +1911,9 @@ void pureScale() {
+@@ -1848,7 +1911,10 @@ bool pureScale(bool menuSample) {
      f_displayedValue = 0.0;
      resetDriftCompensation();
    }
 +#if HDS_ENABLE_HDS_DRS
-+  if (hdsDrsIsActive()) hdsDrsRefreshSnapshots();
++  if (!menuSample && hdsDrsIsActive()) hdsDrsRefreshSnapshots();
 +#endif
+   return b_newDataReady;
  }
  
  float getTemperatureDriftCompensation() {

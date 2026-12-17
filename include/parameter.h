@@ -609,7 +609,7 @@ const int i_serial_print_interval = 0;  //称重输出间隔（毫秒）
 bool b_extraction = false;  //萃取模式标识
 int b_mode = 0;             //0 = pourover; 1 = espresso;
 
-bool b_menu = false;
+volatile std::atomic<bool> b_menu{false};
 volatile std::atomic<bool> b_showAbout{false};
 bool b_showLogo = false;
 bool b_showNumber = false;

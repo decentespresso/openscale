@@ -76,6 +76,8 @@ inline void menuActionMessageChanged() {
 void waitForMenuButtonRelease() {
   while (digitalRead(BUTTON_CIRCLE) == LOW || digitalRead(BUTTON_SQUARE) == LOW) {
     if (b_ota) return;
+    if (!b_menu) return;
+    serviceMenuEditor();
     serviceFuelGauge();
     delay(20);
   }
@@ -821,6 +823,8 @@ static inline float grinderHandleDraftAdjust(const char *title, float draft, flo
   bool held = false;
   while (digitalRead(BUTTON_SQUARE) == LOW) {
     if (b_ota) return draft;
+    if (!b_menu) return draft;
+    serviceMenuEditor();
     power_off(-1);
     const uint32_t now = millis();
     if (now - startedAt >= 650 && now - lastStepAt >= 250) {
@@ -843,6 +847,8 @@ static inline bool grinderEditNumber(const char *title, float *output, float min
   waitForMenuButtonRelease();
   while (true) {
     if (b_ota) return false;
+    if (!b_menu) return false;
+    serviceMenuEditor();
     power_off(-1);
     grinderDrawNumberEditor(title, draft, selected, unit);
     if (digitalRead(BUTTON_CIRCLE) == LOW) {

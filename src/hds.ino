@@ -52,6 +52,7 @@ static bool grinderAutoTareScale();
 #endif
 
 
+static void serviceMenuEditor();
 #include "menu.h"
 #include "ble.h"
 #include "usbcomm.h"
@@ -1708,8 +1709,7 @@ static bool completeScaleTare() {
   return true;
 }
 
-void pureScale() {
-  static bool b_newDataReady = 0;
+bool pureScale(bool menuSample = false) {
 #if HDS_ENABLE_ENERGY_MENU
   static float f_last_displayed = 0.0;
 #endif
@@ -1726,8 +1726,8 @@ void pureScale() {
     t_lastScaleData = millis();
   }
 
-  if (scale.update()) {
-    b_newDataReady = true;
+  const bool b_newDataReady = scale.update();
+  if (b_newDataReady) {
     t_lastScaleData = millis();
   } else if (scale.getSignalTimeoutFlag() &&
              millis() - t_lastScaleData > 1500 &&
@@ -1756,10 +1756,7 @@ void pureScale() {
 
   if (b_newDataReady) {
     float raw_weight = scale.getData();
-    if (!acceptScaleReading(raw_weight)) {
-      b_newDataReady = false;
-      return;
-    }
+    if (!acceptScaleReading(raw_weight)) return false;
     f_current_raw_value = raw_weight;
     updatePressSampling();
     if (b_tapTraceEnabled) {
@@ -1772,12 +1769,16 @@ void pureScale() {
 
     float tracking_compensated = applyTrackingCompensation(temperature_compensated);
 #if HDS_ENABLE_GRINDER
-    f_grinder_fast_weight = tracking_compensated;
-    grinderFastWeightSequence++;
-    if (grinderFastWeightSequence == 0) {
-      grinderFastWeightSequence = 1;
+    if (!menuSample) {
+      f_grinder_fast_weight = tracking_compensated;
+      grinderFastWeightSequence++;
+      if (grinderFastWeightSequence == 0) {
+        grinderFastWeightSequence = 1;
+      }
+      grinderRuntimeFreshWeightTick(f_grinder_fast_weight, grinderFastWeightSequence, t_lastScaleData);
     }
-    grinderRuntimeFreshWeightTick(f_grinder_fast_weight, grinderFastWeightSequence, t_lastScaleData);
+#else
+    (void)menuSample;
 #endif
     float stable_output = applyStableOutput(tracking_compensated, temperature_compensated);
 
@@ -1833,8 +1834,6 @@ void pureScale() {
         t_last_status_display = current_time;
       }
     }
-
-    b_newDataReady = false;
   }
 
   completeScaleTare();
@@ -1854,6 +1853,7 @@ void pureScale() {
     f_displayedValue = 0.0;
     resetDriftCompensation();
   }
+  return b_newDataReady;
 }
 
 float getTemperatureDriftCompensation() {
@@ -2434,6 +2434,31 @@ void serviceEnergyHousekeeping(unsigned long now) {
 
 
 
+static void serviceMenuBleWeight() {
+#if HDS_ENABLE_GRINDER
+  if (grinderSettings.enabled && !grinderRuntime.menuPaused) grinderPauseForMenu();
+#endif
+  if (b_calibration || b_usbLinked || !bleCanNotifyCurrent()) return;
+  const bool fresh = pureScale(true);
+  if (!fresh || b_adc_recovery_active || b_bootTare || b_weight_quick_zero ||
+      !isfinite(f_displayedValue)) return;
+
+  static unsigned long lastMenuWeight = 0;
+  const unsigned long sampleTime = millis();
+  if (sampleTime - lastMenuWeight >= weightBleNotifyInterval) {
+    lastMenuWeight = sampleTime;
+    sendBleWeight();
+  }
+}
+
+static void serviceMenuEditor() {
+  if (!b_menu || b_ota) return;
+  serviceMenuBleWeight();
+#if HDS_ENABLE_GRINDER
+  if (grinderRuntime.menuPaused) grinderRuntimeTick(f_displayedValue);
+#endif
+}
+
 void loop() {
   processAppPromptSession();
   if (!appTextScreenAvailable()) appPromptScrollState = {};
@@ -2590,7 +2615,11 @@ void loop() {
     if (millis() - t_batteryRefresh > i_batteryRefreshTareInterval){
       updateBattery(BATTERY_PIN);
     }
+#if HDS_ENABLE_GRINDER
+    if (!b_menu && !b_calibration && grinderRuntime.menuPaused) grinderResumeAfterMenu();
+#endif
     if (b_menu) {
+      serviceMenuBleWeight();
 #if HDS_FEATURE_WIFI
       if (b_wifiEnabled) {
         wifiSupervise();
