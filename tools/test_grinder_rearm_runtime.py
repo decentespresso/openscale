@@ -33,6 +33,7 @@ struct {
   bool enabled = true;
   float zeroMinGrams = -1.0f, zeroMaxGrams = 1.0f;
   float targetGrams = 15.0f, safetyMarginGrams = 2.0f;
+  float maxRateGps = GRINDER_DEFAULT_MAX_RATE_GPS;
   uint32_t zeroHoldMs = 600;
 } grinderSettings;
 struct {
@@ -45,6 +46,12 @@ struct {
   float zeroTrackWeight = 0;
   unsigned long zeroStableSince = 0, zeroTrackUpdatedAt = 0;
   uint32_t lastCommandAt = 0, lastRuntimeLogAt = 0;
+  GrinderCutoffGuard cutoffGuard;
+  uint32_t lastFastWeightSequence = 0, lastWeightAt = 0;
+  float lastWeight = 0, stopWeight = 0, grindRateGps = 0;
+  int rateSamples = 0, adaptiveShot = 0;
+  uint32_t stateEnteredAt = 0;
+  const char *status = "";
 } grinderRuntime;
 struct ADS1232DebugInfo {
   bool signalTimeout = false, dataOutOfRange = false;
@@ -77,13 +84,8 @@ bool b_adc_recovery_active = false;
 void resetAdcRecoveryState() { b_adc_recovery_active = false; }
 int digitalRead(int) { return stuckLow ? LOW : 1; }
 void grinderSetStatus(const char*) {}
-void grinderSetState(GrinderDosingState state) {
-  if (grinderRuntime.state != state) {
-    grinderRuntime.state = state;
-    grinderRuntime.zeroStableSince = 0;
-    grinderRuntime.zeroTracking = false;
-  }
-}
+const char *grinderStateText(GrinderDosingState) { return ""; }
+void grinderSetState(GrinderDosingState state) { @SET_STATE@ }
 void grinderEnterError(const char*) { grinderSetState(GRINDER_STATE_ERROR); }
 void grinderWeightSignalLost() { @SIGNAL_LOST@ }
 void grinderResumeAfterMenu() { @RESUME_MENU@ }
@@ -116,6 +118,7 @@ void grinderTickArmed() { @ARMED@ }
 float grinderStartWeight() { @START_WEIGHT@ }
 bool grinderAutoTareScale() { @AUTO_TARE@ }
 bool grinderReadyToStart(float weight) { @READY_TO_START@ }
+void grinderResetCutoffGuard() { @RESET_GUARD@ }
 void grinderStartFromZero() { @START_FROM_ZERO@ }
 void grinderTickConnected(float weight, bool freshSample) { @CONNECTED@ }
 void grinderTickAwaitZero(float weight) { @AWAIT_ZERO@ }
@@ -132,6 +135,22 @@ void grinderReadClient(float) {
   pingReply = false;
 }
 void grinderCheckConnectionLoss() {}
+bool grinderPlugConnectionStale(uint32_t) { return false; }
+void grinderResetGrindConfirmation() {}
+void grinderAdaptiveShotReset(int*) {}
+void grinderClearDosingMetrics(float weight) { @CLEAR_DOSING@ }
+void grinderUpdateRate(float weight, uint32_t sampleAt) { @UPDATE_RATE@ }
+bool grinderWeightInPositiveDoseRange(float weight) { @POSITIVE@ }
+void grinderTrackGrindConfirmation(float, uint32_t) {}
+int offAttempts = 0;
+bool grinderSendOff() {
+  assert(grinderRuntime.state == GRINDER_STATE_GRINDING && grinderRuntime.relayOn);
+  ++offAttempts;
+  return true;
+}
+bool grinderObserveCutoff(float weight, uint32_t sampleAt, float cutoff) { @OBSERVE@ }
+void grinderTickGrindingCutoff(float weight, uint32_t sampleAt) { @CUTOFF@ }
+void grinderRuntimeFreshWeightTick(float weight, uint32_t sampleSequence, uint32_t sampleAt) { @FRESH@ }
 void grinderResolveAndConnect() {}
 void grinderSendPingIfDue() {}
 void grinderTrackAdaptiveShot(float) {}
@@ -384,13 +403,59 @@ void testSignalLoss() {
   assertStarted();
 }
 
+void testDelayedOnReply() {
+  for (const int replyAt : {800, 1300, 1700}) {
+    for (const int scenario : {0, 1, 2, 3}) {
+      reset(GRINDER_STATE_CONNECTED);
+      grinderSettings.targetGrams = 10.0f;
+      grinderSettings.zeroHoldMs = 1000;
+      const bool setupMass = scenario == 1;
+      const int doseStart = scenario == 2 ? 1300 : 0;
+      const float rate = scenario == 3 ? 5.5f : 4.0f;
+      const int cutoffAt = scenario == 3 ? (replyAt == 1700 ? 1800 : 1700) : doseStart + 2000;
+      offAttempts = 0;
+      grinderRuntime.cutoffGuard.setupMassBlocked = true;
+      grinderStartFromZero();
+      assert(!grinderRuntime.cutoffGuard.setupMassBlocked);
+      for (int time = 100; time <= 10000; time += 100) {
+        now = time;
+        const float weight = setupMass || (scenario == 2 && time == 100) ? 12.0f :
+                             time <= doseStart ? 0.0f : (time - doseStart) * rate / 1000.0f;
+        grinderRuntimeFreshWeightTick(weight, time / 100, time);
+        if (time <= replyAt) assert(!offAttempts);
+        if (time == replyAt) {
+          grinderRuntime.pendingCommand = GRINDER_COMMAND_NONE;
+          grinderRuntime.relayOn = true;
+          grinderClearDosingMetrics(weight);
+          grinderSetState(GRINDER_STATE_GRINDING);
+        }
+        if (offAttempts) {
+          assert(!setupMass && time == cutoffAt);
+          break;
+        }
+      }
+      assert(offAttempts == (setupMass ? 0 : 1));
+      assert(grinderRuntime.cutoffGuard.setupMassBlocked == setupMass);
+    }
+  }
+}
+
 int main() {
+  testDelayedOnReply();
   testSignalLoss();
   testManualArm();
   testAutoRearm();
 }
 '''
     for token, source_text, marker in (
+        ("SET_STATE", runtime, "void grinderSetState("),
+        ("RESET_GUARD", low_latency, "void grinderResetCutoffGuard() {"),
+        ("CLEAR_DOSING", runtime, "void grinderClearDosingMetrics("),
+        ("UPDATE_RATE", runtime, "void grinderUpdateRate("),
+        ("POSITIVE", runtime, "bool grinderWeightInPositiveDoseRange("),
+        ("OBSERVE", low_latency, "bool grinderObserveCutoff("),
+        ("CUTOFF", low_latency, "void grinderTickGrindingCutoff("),
+        ("FRESH", low_latency, "void grinderRuntimeFreshWeightTick("),
         ("IN_RANGE", runtime, "bool grinderWeightInZeroRange("),
         ("STABLE", runtime, "bool grinderZeroStable("),
         ("ARMED", runtime, "void grinderTickArmed("),

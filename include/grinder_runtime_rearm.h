@@ -15,6 +15,7 @@ static inline void grinderStartFromZero() {
     grinderEnterError("invalid zero range");
     return;
   }
+  grinderResetCutoffGuard();
   grinderSetStatus("armed");
   grinderSetState(GRINDER_STATE_ARMED);
   Serial.println("[grinder] armed send ON");

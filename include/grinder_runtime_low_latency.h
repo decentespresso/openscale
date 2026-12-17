@@ -35,9 +35,7 @@ static inline bool grinderRuntimeLocksScaleSampling() {
 }
 
 static inline void grinderResetCutoffGuard() {
-  grinderRuntime.cutoffGuardActive = false;
-  grinderRuntime.cutoffGuardZeroExitAt = 0;
-  grinderRuntime.setupMassBlocked = false;
+  grinderRuntime.cutoffGuard = {};
 }
 
 static inline void grinderResetGrindConfirmation() {
@@ -125,7 +123,7 @@ static inline void grinderRuntimeNotifyTareComplete() {
 static inline void grinderStartGrindCandidate(float weight, uint32_t now) {
   grinderRuntime.grindCandidateActive = true;
   grinderRuntime.grindCandidateStartAt = now;
-  grinderRuntime.grindCandidateStartWeight = grinderSettings.zeroMaxGrams;
+  grinderRuntime.grindCandidateStartWeight = weight;
   grinderRuntime.grindCandidateLastWeight = weight;
   grinderRuntime.grindCandidatePositiveSamples = 0;
 }
@@ -153,8 +151,7 @@ static inline bool grinderTrackGrindConfirmation(float weight, uint32_t now) {
       grinderRuntime.grindCandidatePositiveSamples < GRINDER_CONFIRM_MIN_POSITIVE_SAMPLES) {
     return false;
   }
-  const float averageRate = rise / ((float)duration / 1000.0f);
-  if (averageRate > GRINDER_MAX_GRIND_RATE_GPS) {
+  if (grinderRiseExceedsRate(rise, grinderSettings.maxRateGps, duration)) {
     return false;
   }
   grinderRuntime.grindConfirmed = true;
@@ -162,44 +159,50 @@ static inline bool grinderTrackGrindConfirmation(float weight, uint32_t now) {
   return true;
 }
 
-static inline void grinderTickGrindingCutoff(float weight) {
-  if (grinderRuntime.state != GRINDER_STATE_GRINDING) {
-    return;
-  }
-  if (grinderRuntime.setupMassBlocked) {
+static inline bool grinderObserveCutoff(float weight, uint32_t sampleAt, float cutoff) {
+  return grinderCutoffShouldStop(grinderRuntime.cutoffGuard,
+                                 weight,
+                                 grinderSettings.zeroMinGrams,
+                                 grinderSettings.zeroMaxGrams,
+                                 cutoff,
+                                 grinderSettings.maxRateGps,
+                                 grinderRuntime.tarePending,
+                                 sampleAt,
+                                 DEFAULT_SIGNAL_TIMEOUT_MS);
+}
+
+static inline void grinderTickGrindingCutoff(float weight, uint32_t sampleAt) {
+  const bool armed = grinderRuntime.state == GRINDER_STATE_ARMED;
+  if (!armed && grinderRuntime.state != GRINDER_STATE_GRINDING) return;
+  if (grinderRuntime.cutoffGuard.setupMassBlocked) {
     if (grinderZeroStable(weight)) {
       grinderResetCutoffGuard();
       grinderResetGrindConfirmation();
-      grinderSetStatus("ready");
-    } else {
+      if (!armed) grinderSetStatus("ready");
+    } else if (!armed) {
       grinderSetStatus("zero wait");
     }
     return;
   }
-  const uint32_t now = millis();
-  grinderUpdateRate(weight);
-  const float rate = grinderRuntime.rateSamples > 0 ? grinderRuntime.grindRateGps : 0.0f;
   const float cutoff = grinderCutoffGrams(grinderSettings.targetGrams, grinderSettings.safetyMarginGrams);
+  if (armed) {
+    grinderObserveCutoff(weight, sampleAt, cutoff);
+    return;
+  }
+  grinderUpdateRate(weight, sampleAt);
+  const float rate = grinderRuntime.rateSamples > 0 ? grinderRuntime.grindRateGps : 0.0f;
   if (!grinderWeightInPositiveDoseRange(weight)) {
     grinderResetGrindConfirmation();
   } else {
-    grinderTrackGrindConfirmation(weight, now);
+    grinderTrackGrindConfirmation(weight, sampleAt);
   }
-  if (!grinderCutoffShouldStop(weight,
-                               grinderSettings.zeroMaxGrams,
-                               grinderSettings.targetGrams,
-                               grinderSettings.safetyMarginGrams,
-                               grinderRuntime.tarePending,
-                               now,
-                               &grinderRuntime.cutoffGuardActive,
-                               &grinderRuntime.cutoffGuardZeroExitAt,
-                               &grinderRuntime.setupMassBlocked)) {
-    if (grinderRuntime.setupMassBlocked) {
+  if (!grinderObserveCutoff(weight, sampleAt, cutoff)) {
+    if (grinderRuntime.cutoffGuard.setupMassBlocked) {
       grinderSetStatus("zero wait");
     }
     return;
   }
-  const uint32_t guardAge = now - grinderRuntime.cutoffGuardZeroExitAt;
+  const uint32_t guardAge = sampleAt - grinderRuntime.cutoffGuard.zeroExitAt;
   grinderRuntime.stopWeight = weight;
   if (!grinderSendOff()) {
     grinderEnterError("off send failed");
@@ -216,19 +219,17 @@ static inline void grinderTickGrindingCutoff(float weight) {
                 (unsigned long)guardAge);
 }
 
-static inline void grinderRuntimeFreshWeightTick(float weight, uint32_t sampleSequence) {
+static inline void grinderRuntimeFreshWeightTick(float weight, uint32_t sampleSequence, uint32_t sampleAt) {
   if (sampleSequence == 0 || grinderRuntime.lastFastWeightSequence == sampleSequence) {
     return;
   }
   grinderRuntime.lastFastWeightSequence = sampleSequence;
-  if (!grinderSettings.enabled || grinderRuntime.state != GRINDER_STATE_GRINDING) {
-    return;
-  }
-  if (grinderPlugConnectionStale(millis())) {
+  if (!grinderSettings.enabled) return;
+  if (grinderRuntime.state == GRINDER_STATE_GRINDING && grinderPlugConnectionStale(millis())) {
     grinderCheckConnectionLoss();
     return;
   }
-  grinderTickGrindingCutoff(weight);
+  grinderTickGrindingCutoff(weight, sampleAt);
 }
 
 #endif
