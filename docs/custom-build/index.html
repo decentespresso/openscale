@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta id="theme-color" name="theme-color" content="#0d6b4f">
-  <title>HDS Custom Build</title>
+  <title>Customize your scale | OpenScale</title>
   <script id="theme-bootstrap">
     (() => {
       let preference = "system";
@@ -27,27 +27,29 @@
   <link rel="stylesheet" href="preview.css?v=2">
   <link rel="stylesheet" href="fleet.css?v=9">
   <link rel="stylesheet" href="wizard.css?v=1">
+  <link rel="stylesheet" href="guide.css?v=1">
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true"></span>
-        <h1 class="brand-name">HDS custom build</h1>
+        <h1 class="brand-name">OpenScale</h1>
       </div>
       <div class="topbar-actions">
-        <button id="start-wizard" class="workflow-link" type="button" aria-label="Wizard" title="Wizard" aria-expanded="false" aria-controls="build-wizard">
+        <button id="start-wizard" class="workflow-link" type="button" aria-label="Guide me" title="Guide me" aria-expanded="false" aria-controls="build-wizard">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-          <span>Wizard</span>
+          <span>Guide me</span>
         </button>
+        <a class="review-link" href="#review">Review</a>
         <nav class="topbar-links" aria-label="Related tools">
           <a id="hds-updater-link" class="workflow-link" href="https://decentespresso.github.io/hds-updater/" target="_blank" rel="noreferrer" aria-label="Open HDS Updater">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
             <span>HDS Updater</span>
           </a>
-          <a class="workflow-link" href="https://github.com/decentespresso/openscale/actions/workflows/custom-build.yml" target="_blank" rel="noreferrer" aria-label="Open source repository">
+          <a class="workflow-link" href="https://github.com/decentespresso/openscale/actions/workflows/custom-build.yml" target="_blank" rel="noreferrer" aria-label="View build history on GitHub">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
-            <span>Source repository</span>
+            <span>Build history</span>
           </a>
         </nav>
         <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme" aria-pressed="false" title="Toggle color theme">
@@ -76,11 +78,8 @@
 
   <main class="page">
     <section class="intro" aria-labelledby="page-heading">
-      <div>
-        <p class="eyebrow">Build configurator</p>
-        <h2 id="page-heading">Compose a firmware build.</h2>
-      </div>
-      <p class="intro-copy">Choose a firmware version, build it once, then download it or assign it to your scales.</p>
+      <h2 id="page-heading">Customize your scale</h2>
+      <p class="intro-copy">Choose what your Half Decent Scale can do. Nothing changes on your scale until you install the software.</p>
     </section>
 
     <div class="layout">
@@ -89,42 +88,29 @@
           <div class="panel-body">
             <div class="panel-head">
               <div class="panel-title-wrap">
-                <h3 id="firmware-heading">Firmware version</h3>
-                <p class="panel-note">Choose the source version for your custom firmware.</p>
+                <h3 id="firmware-heading">Choose your software</h3>
+                <p class="panel-note">For everyday use, we recommend <strong id="recommended-version">the latest stable version</strong>.</p>
               </div>
             </div>
-            <label class="field-label" for="firmware-ref">Firmware version</label>
+            <label class="field-label" for="firmware-ref">Software version</label>
             <div class="firmware-row">
               <div class="select-wrap"><select id="firmware-ref"></select></div>
-              <button id="reset" class="ghost-bordered-button" type="button">Reset defaults</button>
+              <button id="reset" class="ghost-bordered-button" type="button">Restore defaults</button>
             </div>
             <fieldset class="install-method">
-              <legend class="field-label">Install method</legend>
+              <legend class="field-label">How will you install it?</legend>
               <div class="install-options">
                 <label class="install-option">
                   <input type="radio" name="install-method" value="wifi">
-                  <span><strong>WiFi from scale</strong><small>Assign and install from the scale</small></span>
+                  <span><strong>Over WiFi</strong><small>No computer needed. Keep your scale connected to USB power.</small></span>
                 </label>
                 <label class="install-option">
                   <input type="radio" name="install-method" value="usb">
-                  <span><strong>Download ZIP / USB</strong><small>Flash manually with HDS Updater</small></span>
+                  <span><strong>With a USB cable</strong><small>Use Chrome or Edge on a computer and a USB data cable.</small></span>
                 </label>
               </div>
-              <p>Scale install includes WiFi and Pull OTA automatically.</p>
+              <p id="method-hint"></p>
             </fieldset>
-          </div>
-        </section>
-
-        <section class="panel" aria-labelledby="features-heading">
-          <div class="panel-body">
-            <div class="panel-head">
-              <div class="panel-title-wrap">
-                <h3 id="features-heading">Features</h3>
-                <p class="panel-note">Dependencies are included and locked automatically.</p>
-              </div>
-              <span id="feature-count" class="count-pill">0 selected</span>
-            </div>
-            <div id="features" class="options-grid"></div>
           </div>
         </section>
 
@@ -132,37 +118,53 @@
           <div class="panel-body">
             <div class="panel-head">
               <div class="panel-title-wrap">
-                <h3 id="plugins-heading">Approved plugins</h3>
-                <p class="panel-note">Only reviewed extensions compatible with the selected ref are shown.</p>
+                <h3 id="plugins-heading">Extra features</h3>
+                <p class="panel-note">Pick the tools you want. Basic weighing and the timer are always included.</p>
               </div>
               <span id="plugin-count" class="count-pill">0 selected</span>
             </div>
             <div id="plugins" class="options-grid plugin-grid"></div>
+            <p class="panel-note" id="integration-note" hidden>Grind by weight and Pressensor can both be included, but only one can run at a time.</p>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="features-heading">
+          <div class="panel-body">
+            <div class="panel-head">
+              <div class="panel-title-wrap">
+                <h3 id="features-heading">Connection and update settings</h3>
+                <p class="panel-note">We include everything your choices need. Leave these settings as they are unless you want to change them.</p>
+              </div>
+              <span id="feature-count" class="count-pill">0 selected</span>
+            </div>
+            <div id="features" class="options-grid"></div>
           </div>
         </section>
       </div>
 
-      <aside class="sidebar" aria-label="Build summary">
+      <aside class="sidebar" id="review" tabindex="-1" aria-label="Review your software">
         <section class="panel summary-panel" aria-labelledby="summary-heading">
           <div class="summary-top">
             <div class="summary-kicker">
-              <h3 id="summary-heading">Build summary</h3>
+              <h3 id="summary-heading">Review and install</h3>
               <span id="build-state" class="ready state-checking">Checking</span>
             </div>
-            <div id="resolved" class="resolved-list" aria-live="polite"></div>
             <div class="summary-meta">
-              <div class="meta-item"><span class="meta-label">Firmware version</span><span id="summary-ref" class="meta-value">main (development)</span></div>
-              <div class="meta-item"><span class="meta-label">Plugins</span><span id="summary-plugins" class="meta-value">None</span></div>
+              <div class="meta-item"><span class="meta-label">Version</span><span id="summary-ref" class="meta-value"></span></div>
+              <div class="meta-item"><span class="meta-label">Install with</span><span id="summary-method" class="meta-value"></span></div>
             </div>
+            <p class="summary-label">Extra features</p>
+            <ul id="summary-plugins" aria-live="polite"></ul>
+            <details class="settings-summary">
+              <summary id="settings-count">Connection and update settings</summary>
+              <ul id="resolved"></ul>
+            </details>
           </div>
           <div class="service-section">
-            <div class="service-heading">
-              <span>Build status</span>
-            </div>
             <div id="build-progress" hidden>
               <ol class="build-steps" aria-label="Build progress">
-                <li data-build-step>Queued</li>
-                <li data-build-step>Building</li>
+                <li data-build-step>Waiting</li>
+                <li data-build-step>Preparing</li>
                 <li data-build-step>Ready</li>
               </ol>
               <div class="build-activity" aria-hidden="true"><span></span></div>
@@ -171,32 +173,57 @@
                 <span data-build-checked></span>
               </div>
             </div>
-            <p id="status-message" class="status-message" role="status" aria-live="polite">Checking the build cache.</p>
-            <p id="pull-ota-warning" class="pull-ota-warning" hidden>Wifi Pull OTA installs official releases and replaces this custom build.</p>
+            <p id="status-message" class="status-message" role="status" aria-live="polite">Checking whether your software is ready.</p>
             <div id="downloads" class="downloads" aria-label="Build downloads"></div>
+            <p id="restore-prompt" class="panel-note" hidden>Already linked a scale? <button type="button" id="restore-access">Restore access first</button></p>
             <div class="actions">
-              <button id="request-build" class="primary-button" type="button" disabled>Request build</button>
-              <button id="add-fleet-build" class="primary-button" type="button" hidden disabled>Save build</button>
+              <button id="request-build" class="primary-button" type="button" disabled>Prepare my software</button>
+              <button id="add-fleet-build" class="primary-button" type="button" hidden disabled>Save to My scales</button>
             </div>
+            <a id="open-updater" href="https://decentespresso.github.io/hds-updater/" target="_blank" rel="noopener noreferrer" hidden>Open HDS Updater</a>
+            <p id="pull-ota-warning" class="pull-ota-warning" hidden>On the scale, <strong>WiFi Update</strong> replaces your custom software with the official version. For saved software, use <strong>Custom Build</strong>.</p>
+            <details id="install-guide">
+              <summary>How to install</summary>
+              <div id="wifi-guide">
+                <button class="example" data-example="wifi" type="button" aria-label="Enlarge the Custom Build menu">
+                  <img src="examples/wifi.jpg" alt="The scale's Connections menu with Custom Build selected below WiFi Update." width="940" height="300">
+                </button>
+                <ol>
+                  <li>Already linked a scale on another browser? Restore access in Scale settings first. Save your software to <strong>My scales</strong>. Keep your recovery key private and somewhere safe.</li>
+                  <li>Connect your scale to WiFi. To open Setup, hold Circle and Square while turning the scale on. Choose <strong>Connections &gt; Custom Build</strong>. If this menu is missing, use USB instead.</li>
+                  <li>First time? At <strong>Pair scale?</strong> hold Square. Enter the code in My scales and choose <strong>Add scale</strong>.</li>
+                  <li>Choose the saved software, select your scale and choose <strong>Assign to selected</strong>. This does not install it.</li>
+                  <li>Open <strong>Custom Build</strong> again. Check the version and eight-character code, then hold Square to install. Keep the scale connected to USB power until the update and any restarts finish.</li>
+                </ol>
+                <a href="#fleet-panel">Go to My scales</a>
+                <div id="wifi-download" class="downloads"></div>
+              </div>
+              <div id="usb-guide" hidden>
+                <button class="example" data-example="usb" type="button" aria-label="Enlarge the HDS Updater file chooser">
+                  <img src="examples/usb.png" alt="The updater's Choose File control above Connect Device." width="700" height="250">
+                </button>
+                <ol>
+                  <li>Download the ZIP file. Leave it zipped.</li>
+                  <li>Open HDS Updater in Chrome or Edge on a computer. Choose your downloaded ZIP instead of downloading an official release.</li>
+                  <li>Plug in your scale with a USB data cable. Choose <strong>Connect Device</strong> and select your scale.</li>
+                  <li>Leave <strong>Erase Entire Flash</strong> unchecked. Choose <strong>Flash Firmware</strong> and keep the cable connected until the update finishes.</li>
+                </ol>
+              </div>
+            </details>
           </div>
         </section>
-
-        <div class="helper-card">
-          <span class="helper-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-          </span>
-          <div><strong>Dependency-aware</strong><p>Required features stay selected until the feature or plugin that needs them is removed.</p></div>
-        </div>
       </aside>
     </div>
 
-    <section id="fleet-panel" class="panel fleet-panel" aria-labelledby="fleet-heading" hidden>
+    <section id="fleet-panel" tabindex="-1" class="panel fleet-panel" aria-labelledby="fleet-heading" hidden>
       <div class="fleet-head">
         <div>
           <h3 id="fleet-heading">My scales</h3>
+          <p>In Scale settings, copy your recovery key and keep it private. You'll need it to access your scales in another browser.</p>
         </div>
-        <button id="fleet-settings-toggle" class="icon-button" type="button" title="Scale settings" aria-label="Scale settings" aria-expanded="false" aria-controls="fleet-settings">
+        <button id="fleet-settings-toggle" class="ghost-bordered-button" type="button" title="Scale settings" aria-label="Scale settings" aria-expanded="false" aria-controls="fleet-settings">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          Scale settings
         </button>
       </div>
 
@@ -223,14 +250,17 @@
       </div>
 
       <div id="fleet-onboarding" class="fleet-onboarding">
+        <p class="panel-note">Already linked a scale? Restore access with your recovery key in Scale settings before saving new software.</p>
         <button id="start-fleet" class="primary-button" type="button">Add first scale</button>
       </div>
 
       <div id="fleet-console" hidden>
         <form id="pair-scale" class="pair-scale-form">
-          <label class="field-label" for="pair-code">Pairing code</label>
+          <label class="field-label" for="pair-code">Link a scale</label>
+          <p id="pair-retry" class="panel-note" role="alert" hidden>Check the pairing code and your connection. If the code expired, choose Connections &gt; Relink on your scale if available and hold Circle for a new code.</p>
+          <p class="panel-note" id="pair-help">On your scale, open Setup &gt; Connections &gt; Custom Build. At "Pair scale?" hold Square, then enter the code here.</p>
           <div class="inline-form">
-            <input id="pair-code" type="text" inputmode="text" autocomplete="off" spellcheck="false" maxlength="13" placeholder="A3F921-482193">
+            <input id="pair-code" aria-label="Pairing code" aria-describedby="pair-help" type="text" inputmode="text" autocomplete="off" spellcheck="false" maxlength="13" placeholder="A3F921-482193">
             <button class="primary-button" type="submit">Add scale</button>
           </div>
         </form>
@@ -238,12 +268,12 @@
         <section class="fleet-section" aria-labelledby="fleet-builds-heading">
           <div class="fleet-section-head">
             <div>
-              <h4 id="fleet-builds-heading">Saved builds</h4>
+              <h4 id="fleet-builds-heading">Saved software</h4>
               <p id="fleet-build-status" class="fleet-status" role="status" aria-live="polite"></p>
             </div>
           </div>
           <div class="fleet-build-labels" aria-hidden="true">
-            <span>Label</span><span>Firmware and options</span><span>Availability</span><span></span>
+            <span>Label</span><span>Version and options</span><span>Availability</span><span></span>
           </div>
           <ul id="fleet-builds" class="fleet-build-list"></ul>
         </section>
@@ -251,12 +281,13 @@
         <section class="fleet-section fleet-scales-section" aria-labelledby="fleet-scales-heading">
           <div class="fleet-section-head">
             <div>
-              <h4 id="fleet-scales-heading">My scales</h4>
+              <h4 id="fleet-scales-heading">Linked scales</h4>
               <p id="fleet-status" class="fleet-status" role="status" aria-live="polite"></p>
             </div>
           </div>
+          <p class="panel-note" role="status" id="assignment-help"></p>
           <div class="deployment-toolbar">
-            <label for="fleet-build-select">Build</label>
+            <label for="fleet-build-select">Saved software</label>
             <div class="select-wrap"><select id="fleet-build-select" disabled></select></div>
             <label class="select-all-control"><input id="select-all-scales" type="checkbox"> Select all</label>
             <span id="selected-scale-count" class="selection-count">0 selected</span>
@@ -270,8 +301,8 @@
                   <th><span class="sr-only">Select</span></th>
                   <th>Scale</th>
                   <th>Installed</th>
-                  <th>Desired</th>
-                  <th>Deployment</th>
+                  <th>Assigned software</th>
+                  <th>Status</th>
                   <th>Last seen</th>
                   <th><span class="sr-only">Actions</span></th>
                 </tr>
@@ -316,11 +347,31 @@
       <h2 id="plugin-preview-title"></h2>
       <button id="plugin-preview-close" type="button" aria-label="Close preview">Close</button>
     </div>
+    <svg id="grinder-setup" hidden role="img" aria-label="Illustration: the scale signals a smart plug that powers the grinder." viewBox="0 0 360 128">
+      <g fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="14" y="58" width="82" height="22" rx="5"/>
+        <rect x="42" y="63" width="26" height="12" rx="2"/>
+        <circle cx="27" cy="69" r="3"/>
+        <rect x="80" y="66" width="6" height="6" rx="1"/>
+        <path d="M37 24h36l-4 34H41zM110 57q10 10 0 20M118 51q16 16 0 32"/>
+        <rect x="148" y="17" width="56" height="68" rx="10"/>
+        <circle cx="176" cy="46" r="18"/>
+        <circle cx="169" cy="46" r="2"/><circle cx="183" cy="46" r="2"/>
+        <path d="M172 74h8M204 46h14v32h36V61h20M273 29h56v54h-13V49h-43zM278 6h46l-7 23h-32zM280 49v9h11v-9M267 83h66v6h-66z"/>
+        <circle cx="307" cy="39" r="5"/>
+      </g>
+      <g text-anchor="middle">
+        <text x="55" y="113">Scale</text>
+        <text x="176" y="113">Smart plug</text>
+        <text x="300" y="113">Grinder</text>
+      </g>
+    </svg>
     <img id="plugin-preview-image" alt="">
+    <p id="example-caption" hidden></p>
     <pre id="plugin-preview-handbook" hidden></pre>
   </dialog>
 
-  <script type="module" src="app.js?v=42"></script>
-  <script type="module" src="wizard.js?v=2"></script>
+  <script type="module" src="app.js?v=43"></script>
+  <script type="module" src="wizard.js?v=3"></script>
 </body>
 </html>
