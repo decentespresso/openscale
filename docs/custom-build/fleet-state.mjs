@@ -1,3 +1,5 @@
+import {displayName} from "./guide.mjs?v=1";
+
 const hashPattern = /^[0-9a-f]{64}$/;
 const offlineAfterMs = 7 * 24 * 60 * 60 * 1000;
 
@@ -17,10 +19,10 @@ export function buildSourceLabel(build) {
 export function buildSummary(build) {
   const features = Array.isArray(build?.features) ? build.features : [];
   const plugins = Array.isArray(build?.plugins)
-    ? build.plugins.map(plugin => plugin.version ? `${plugin.id} ${plugin.version}` : plugin.id)
+    ? build.plugins.map(plugin => plugin.version ? `${displayName(plugin.id)} ${plugin.version}` : displayName(plugin.id))
     : [];
-  const entries = [...features, ...plugins];
-  if (!entries.length) return "Base firmware";
+  const entries = [...features.filter(id => id !== "grinder").map(id => displayName(id)), ...plugins];
+  if (!entries.length) return "Basic weighing and timer";
   return entries.join(", ");
 }
 
