@@ -45,6 +45,13 @@ static const char *parseDeviceNameRequest(JsonVariant &json) {
   return jsonObj["name"].as<const char *>();
 }
 
+#if HDS_FEATURE_ELEGANT_OTA && HDS_FEATURE_LITTLEFS
+struct WebFilesystemReader {
+  WebFilesystemReader() { ++webFilesystemReaders; }
+  ~WebFilesystemReader() { --webFilesystemReaders; }
+};
+#endif
+
 void startWebServer() {
 #if HDS_FEATURE_LITTLEFS
   webFilesystemReady.store(!filesystemRecoveryActive.load() && LittleFS.begin());
@@ -122,7 +129,12 @@ void startWebServer() {
         .setTryGzipFirst(true)
         .setDefaultFile("index.html")
         .setCacheControl(LITTLEFS_CACHE_CONTROL)
-        .setFilter([](AsyncWebServerRequest *) {
+        .setFilter([](AsyncWebServerRequest *request) {
+#if HDS_FEATURE_ELEGANT_OTA
+          if (request->method() != HTTP_GET || b_ota) return false;
+          auto reader = std::make_shared<WebFilesystemReader>();
+          request->onDisconnect([reader]() {});
+#endif
           return webFilesystemReady.load() && !filesystemRecoveryActive.load();
         });
 #endif
@@ -134,7 +146,9 @@ void startWebServer() {
 
     server.addMiddleware([](AsyncWebServerRequest *request, ArMiddlewareNext next) {
       const String &url = request->url();
-      const bool activeOtaUpload = b_ota && !b_pullOtaRunning && url == "/ota/upload";
+      const bool activeOtaUpload = b_ota && !b_pullOtaRunning &&
+          (url == "/ota/upload" || url == "/ota/littlefs/status" ||
+           url == "/ota/littlefs/block");
       if (!activeOtaUpload && (wifiSetupBusy() || b_ota) &&
           (url == "/setup/name" || url == "/setup/wifi" || url == "/setup/wifi/activate" ||
            (url == "/setup/wifi/scan" && request->method() == HTTP_POST) ||
@@ -149,12 +163,7 @@ void startWebServer() {
       }
 #endif
 #if HDS_FEATURE_ELEGANT_OTA
-      if (url == "/ota/start" && request->hasParam("mode") &&
-          request->getParam("mode")->value() == "fs") {
-        request->send(400, "text/plain", "filesystem OTA requires WiFi Update");
-        return;
-      }
-      if (b_ota && !b_pullOtaRunning && url == "/ota/upload") {
+      if (activeOtaUpload) {
         next();
         return;
       }
@@ -172,7 +181,7 @@ void startWebServer() {
         return;
       }
 #if HDS_FEATURE_ELEGANT_OTA
-      if (url == "/ota/start") {
+      if (url == "/ota/start" || url == "/ota/littlefs/start") {
         if (!wifiRequestOriginAllowed(request)) {
           request->send(403, "application/json", "{\"error\":\"origin_denied\"}");
           return;
