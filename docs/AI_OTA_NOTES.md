@@ -257,7 +257,9 @@ While OTA is active, the main loop closes WebSocket clients and the HTTP middlew
 
 Official and custom OTA entry points reserve the same WiFi operation guard as setup switching. Custom task creation failure, cancellation, pairing/relink completion, and other non-rebooting exits release that guard. While OTA owns it, the WiFi worker may reconnect only the saved STA network; setup mutations and scans remain paused. Do not suppress that reconnect loop while `pullOtaEnsureWifi()` waits for connectivity.
 
-ElegantOTA accepts firmware images only. Direct filesystem uploads are rejected because they bypass the signed, staged LittleFS transaction and its rollback protection. Use the WiFi Update menu for firmware and filesystem release updates.
+ElegantOTA firmware uploads remain separate. The legacy GET with `mode=fs` must not start a write. Builds with ElegantOTA and LittleFS accept unsigned, full-partition local images via the embedded portal's `/ota/littlefs/` routes. POST start requires explicit replacement intent, size and MD5, WiFi reservation and OTA dispatch ownership. After the runtime pause the user must release and hold Square on the device. Only the session token and next offset can queue a block. AsyncTCP buffers data; the main loop checks for open readers and active signed work, persists `ota_recovery/active`, unmounts and writes. It checks readback against the browser MD5 and mounts without formatting before clearing paused metadata and the recovery flag. MD5 detects transfer errors, not authenticity.
+
+No previous filesystem image is kept. Failure after writing or an interrupted transfer leaves the embedded setup page and `/update` available after reboot, even without Pull OTA. Retry manually or reinstall via signed OTA or USB. Do not release OTA ownership after a partial write. Never route a signed update through this manual flow.
 
 ElegantOTA firmware sessions with no progress for 30 seconds restart through the main-loop reset queue. This recovers both `Update.begin()` failures and uploads abandoned by a disconnected client without resuming normal work around an incomplete flash session.
 
@@ -270,6 +272,7 @@ The rollback path withdraws WiFi and mDNS with `stopWifi()` before `esp_ota_mark
 Core files:
 
 - `include/wifi_ota.h`
+- `include/littlefs_upload.h`
 - `include/pull_ota.h`
 - `include/ota_rollback.h`
 - `include/custom_build_ota.h`
@@ -293,6 +296,7 @@ python tools/test_ota_reboot_routing_contract.py
 python tools/test_custom_build_ota_contract.py
 python tools/test_ota_selection_runtime.py
 python tools/test_ota_wifi_runtime.py
+python tools/test_ota_littlefs_upload.py
 node --test cloudflare/custom-build-worker/test/fleet.test.mjs
 node --test cloudflare/custom-build-worker/test/configurator.test.mjs
 pio run -e esp32s3

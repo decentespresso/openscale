@@ -226,11 +226,19 @@ volatile bool requestedOtaTargetPresent = false;
 volatile unsigned long pendingResetAt = 0;
 volatile unsigned long pendingOtaResetAt = 0;
 std::mutex otaDispatchMutex;
+#if HDS_FEATURE_ELEGANT_OTA && HDS_FEATURE_LITTLEFS
+struct LittleFsUpload;
+LittleFsUpload *volatile littleFsUpload = nullptr;
+std::mutex littleFsUploadMutex;
+volatile std::atomic<bool> littleFsUploadWork{false};
+volatile std::atomic<unsigned> webFilesystemReaders{0};
+#endif
 
 const uint8_t OTA_DISPLAY_NONE = 0;
 const uint8_t OTA_DISPLAY_PROGRESS = 1;
 const uint8_t OTA_DISPLAY_SUCCESS = 2;
 const uint8_t OTA_DISPLAY_FAILURE = 3;
+const uint8_t OTA_DISPLAY_RETRY = 4;
 const unsigned long OTA_RUNTIME_PAUSE_TIMEOUT_MS = 10000;
 portMUX_TYPE otaDisplayMux = portMUX_INITIALIZER_UNLOCKED;
 volatile uint8_t otaDisplayState = OTA_DISPLAY_NONE;

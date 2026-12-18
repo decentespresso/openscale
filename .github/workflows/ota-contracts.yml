@@ -7,6 +7,9 @@ on:
       - ".github/workflows/release.yml"
       - ".github/workflows/nightly.yml"
       - "include/*ota*.h"
+      - "include/littlefs_upload.h"
+      - "include/webserver.h"
+      - "src/hds.ino"
       - "include/decent_protocol.h"
       - "include/websocket.h"
       - "include/ble.h"
@@ -49,6 +52,7 @@ jobs:
           python tools/test_ota_selection_runtime.py
           python tools/test_ota_wifi_runtime.py
           python tools/test_filesystem_recovery_runtime.py
+          python tools/test_ota_littlefs_upload.py
 
   public-key-header-platforms:
     strategy:
