@@ -28,7 +28,19 @@ public:
     initialized = false;
   }
 
+  void trackWeighingFrame(int32_t tenths, uint32_t seconds, bool due) {
+    if (due) {
+      shownTenths = tenths;
+      shownSeconds = seconds;
+    }
+    weighingFramePending = shownTenths != tenths || shownSeconds != seconds;
+  }
+
+  bool weighingFramePending = false;
+
 private:
+  int32_t shownTenths = 0;
+  uint32_t shownSeconds = 0;
   bool initialized = false;
   uint32_t lastSignature = 0;
   uint32_t lastRenderAt = 0;

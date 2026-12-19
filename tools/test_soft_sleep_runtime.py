@@ -117,7 +117,7 @@ struct {
   bool explicitDisplayOff = false;
   DisplayIdleMode displayMode = DisplayIdleMode::Active;
   int requestedDisplayContrast = 255;
-  struct { void invalidate() {} } oledFrames;
+  OledFrameGate oledFrames;
 } energyRuntime;
 struct { void recordActivity(unsigned long) {} } energyPolicy;
 unsigned long clockMs = 1;
@@ -234,6 +234,9 @@ void testTimerCommands() {
   }
 }
 #if HDS_ENABLE_ENERGY_MENU
+#include "tap_detector.h"
+TapDetector tapDetector;
+bool tapDetectionGated = true;
 AppPromptScrollState appPromptScrollState;
 constexpr int LCDWidth = 128;
 int remoteTareMux = 0;
@@ -244,7 +247,13 @@ unsigned long t_batteryRefresh = 0, t_oled_refresh = 0;
 unsigned long i_batteryRefreshTareInterval = 30000;
 unsigned long t_firstConnect = 0, t_heartBeat = 0, t_lastDisconnectAttempt = 0;
 bool b_weight_in_serial = false, b_usbweight_enabled = false, b_requireHeartBeat = true;
-unsigned int bleStatusResponsesPending = 0, bleVoltageResponsesPending = 0;
+bool b_usbLinked = false, b_bootTare = false, b_tareByButton = false;
+bool b_adc_recovery_active = false, qualifying = false;
+unsigned long t_tareByButton = 0, i_tareDelay = 0;
+unsigned long gaugeWait = UINT32_MAX;
+struct { bool invalid = false; } scaleSignal;
+unsigned long fuelGaugeWaitMs(unsigned long) { return gaugeWait; }
+unsigned long bleResponseWaitMs(unsigned long) { return UINT32_MAX; }
 unsigned int otaDisplayState = 0;
 constexpr unsigned int OTA_DISPLAY_NONE = 0;
 constexpr int SCALE_DOUT = 11;
@@ -256,7 +265,7 @@ constexpr unsigned long ENERGY_ADC_SIGNAL_TIMEOUT_MS = 301;
 constexpr unsigned long ADS1232_DEFAULT_CONVERSION_MS = 100;
 constexpr unsigned long BUTTON_POLL_INTERVAL_MS = 2;
 constexpr unsigned long ENERGY_USB_FALLBACK_POLL_MS = 10;
-constexpr unsigned long ENERGY_DISPLAY_DEADLINE_MS = 500;
+constexpr unsigned long i_oled_print_interval = 100;
 constexpr unsigned long WIFI_SUPERVISE_INTERVAL_MS = 250;
 constexpr unsigned long HEARTBEAT_TIMEOUT = 5000;
 constexpr unsigned long HEARTBEAT_DISCONNECT_RETRY_INTERVAL = 10000;
@@ -270,12 +279,29 @@ struct {
 bool anyScaleButtonPressed() { return false; }
 bool bleHasLiveClient() { return false; }
 bool energyMainLoopCanBlock() { return true; }
+bool energyButtonQualifying() { return qualifying; }
+bool energyWsWorkReady() { @WS_READY@ }
+struct {
+  bool waiting = false;
+  bool setIdleWait(bool enabled) {
+    assert(enabled != waiting);
+    waiting = enabled;
+    return true;
+  }
+} energyPowerManagement;
+void serviceEnergyLightSleepWakeRestore() { assert(false); }
+void setEnergyLightSleepEnabled(bool) { assert(false); }
+void clearEnergyLightSleepProfileSelection() { assert(false); }
 using TickType_t = unsigned long;
 constexpr bool pdTRUE = true;
 TickType_t pdMS_TO_TICKS(unsigned long ms) { return ms; }
 int waits = 0;
 TickType_t lastWaitTicks = 0;
-void ulTaskNotifyTake(bool, TickType_t ticks) { ++waits; lastWaitTicks = ticks; }
+void ulTaskNotifyTake(bool, TickType_t ticks) {
+  assert(energyPowerManagement.waiting);
+  ++waits;
+  lastWaitTicks = ticks;
+}
 void requestRemoteTare() { @REQUEST_TARE@ }
 bool hasRemoteTareRequest() { @HAS_TARE@ }
 uint8_t consumeRemoteTareRequests() { @CONSUME_TARE@ }
@@ -563,6 +589,52 @@ int main() {
   assert(energyMainLoopWaitMs(clockMs) == 200);
   appPromptScrollState = {};
   assert(energyMainLoopWaitMs(clockMs) == 200);
+  stopWatch.running = false;
+  b_tareByButton = true;
+  t_tareByButton = clockMs;
+  assert(energyMainLoopWaitMs(clockMs) == 1);
+  assert(energyMainLoopWaitMs(clockMs + 1) == 0);
+  b_bootTare = true;
+  assert(energyMainLoopWaitMs(clockMs + 1) == 200);
+  b_bootTare = false;
+  scaleSignal.invalid = true;
+  assert(energyMainLoopWaitMs(clockMs + 1) == 200);
+  scaleSignal.invalid = false;
+  b_tareByButton = false;
+  b_usbweight_enabled = true;
+  assert(energyMainLoopWaitMs(clockMs) == 0);
+  b_adc_recovery_active = true;
+  assert(energyMainLoopWaitMs(clockMs) == 200);
+  b_adc_recovery_active = b_usbweight_enabled = false;
+  tapDetectionGated = false;
+  tapDetector.reset(clockMs, 0);
+  assert(energyMainLoopWaitMs(clockMs + 95) == 5);
+  tapDetectionGated = true;
+  t_oled_refresh = clockMs;
+  energyRuntime.oledFrames.trackWeighingFrame(123, 0, false);
+  assert(energyMainLoopWaitMs(clockMs + 95) == 5);
+  b_u8g2Sleep = true;
+  assert(energyMainLoopWaitMs(clockMs + 95) == 200);
+  b_u8g2Sleep = false;
+  energyRuntime.oledFrames.trackWeighingFrame(123, 0, true);
+  assert(energyMainLoopWaitMs(clockMs + 95) == 200);
+  b_hasFuelGauge = true;
+  t_batteryRefresh = 0;
+  assert(energyMainLoopWaitMs(clockMs) == 200);
+  gaugeWait = 2;
+  waitForEnergyMainLoopWork();
+  assert(lastWaitTicks == 2 && !energyPowerManagement.waiting);
+  gaugeWait = 0;
+  assert(energyMainLoopWaitMs(clockMs) == 0);
+  gaugeWait = UINT32_MAX;
+  b_hasFuelGauge = false;
+  qualifying = true;
+  wsPendingMask = WSP_SET_SAMPLES | WSP_DISPLAY_ON;
+  assert(!energyMainLoopHasPendingWork());
+  wsPendingMask |= WSP_POWER_OFF;
+  assert(energyMainLoopHasPendingWork());
+  wsPendingMask = 0;
+  qualifying = false;
 #endif
   b_wifiEnabled = false;
   supervise();
@@ -620,6 +692,7 @@ int main() {
         "REQUEST_TARE": block_after(parameter, "void requestRemoteTare()"),
         "HAS_TARE": block_after(parameter, "bool hasRemoteTareRequest()"),
         "CONSUME_TARE": block_after(parameter, "uint8_t consumeRemoteTareRequests()"),
+        "WS_READY": block_after(hds, "bool energyWsWorkReady()"),
         "PENDING_WORK": block_after(hds, "bool energyMainLoopHasPendingWork()"),
         "WAIT_MS": block_after(hds, "unsigned long energyMainLoopWaitMs("),
         "WAIT_WORK": block_after(hds, "void waitForEnergyMainLoopWork() {"),

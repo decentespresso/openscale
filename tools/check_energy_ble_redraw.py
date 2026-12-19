@@ -9,6 +9,7 @@ from test_energy_stage0_contract import body, FIRMWARE, ROOT
 def main():
     source = r'''
 #include <cassert>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -188,6 +189,36 @@ void testPromptRedraw(bool redraw) {
   assert(u8g2.promptText.empty());
 }
 
+void testWeighingDeadline(bool redraw, bool moving, unsigned long period) {
+  energyPolicy.settings.select(EnergyFeature::OledRedraw, redraw);
+  energyPolicy.settings.select(EnergyFeature::LightSleep, true);
+  energyRuntime.oledFrames.invalidate();
+  b_ble_enabled = b_wifiEnabled = connected = false;
+  f_displayedValue = 0;
+  now = 10000;
+  t_oled_refresh = now - i_oled_print_interval;
+  updateOled();
+  const unsigned frames = u8g2.frames;
+  unsigned long nextData = now + period;
+  unsigned long first = 0, passes = 0;
+  while (now < 20000) {
+    const unsigned long due = t_oled_refresh + i_oled_print_interval;
+    now = energyRuntime.oledFrames.weighingFramePending ? std::min(nextData, due) : nextData;
+    if (now > 20000) break;
+    ++passes;
+    assert(passes <= 210);
+    if (now == nextData) {
+      f_displayedValue = moving ? f_displayedValue + 0.5f : 12.3f;
+      nextData += period;
+    }
+    updateOled();
+    if (!first && u8g2.frames > frames) first = now - 10000;
+  }
+  assert(first == std::max(period, 100UL));
+  if (moving && period == 95) assert(u8g2.frames - frames == 100);
+  if (!moving) assert(passes <= 10000 / period + 1);
+}
+
 int main() {
   for (auto render : {updatePressensorOled0, updatePressensorOled1,
                       updatePressensorOled2, updatePressensorOled3}) {
@@ -250,6 +281,13 @@ int main() {
     }
   }
   for (bool redraw : {false, true}) testPromptRedraw(redraw);
+#if HDS_ENABLE_ENERGY_MENU
+  for (bool redraw : {false, true}) {
+    for (bool moving : {false, true}) {
+      for (unsigned long period : {95UL, 100UL, 105UL}) testWeighingDeadline(redraw, moving, period);
+    }
+  }
+#endif
 }
 '''
     compiler = shutil.which("g++")

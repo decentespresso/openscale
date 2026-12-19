@@ -35,6 +35,19 @@ class TapDetector {
     sequenceCount = 0;
   }
 
+  unsigned long nextWaitMs(unsigned long now) const {
+    unsigned long elapsed = now - sampleMs;
+    unsigned long interval = sampleIntervalMs;
+    if (state == State::Rising || (state == State::Valley && !finalReleased)) {
+      elapsed = now - (state == State::Rising ? riseStartedMs : lastTapStartedMs);
+      interval = maxTapDurationMs + 1;
+    } else if (state == State::Locked || state == State::Valley) {
+      elapsed = now - (state == State::Locked ? lockedMs : lastPeakMs);
+      interval = interTapWindowMs + 1;
+    }
+    return elapsed >= interval ? 0 : interval - elapsed;
+  }
+
   TapEvent tick(unsigned long now, float weight) {
     if (!isfinite(weight)) {
       reset(now, 0.0f);

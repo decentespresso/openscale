@@ -1,5 +1,6 @@
 #include <limits.h>
 #include <initializer_list>
+#include <algorithm>
 #include <unity.h>
 #include "tap_detector.h"
 
@@ -274,10 +275,55 @@ void testInvalidSamplesCancelGesture() {
   }
 }
 
-void testCapturedTenSpsDouble() {
+static Sample replayCaptured(float load, std::initializer_list<Sample> samples,
+                             unsigned long period, unsigned long extra, bool sparse) {
   TapDetector detector;
-  establishBaseline(detector, 0, -0.95f);
-  trace(detector, {{715, -0.978f}, {828, -0.955f}, {939, 0.090f},
+  detector.reset(0, load);
+  Sample result = {};
+  auto input = samples.begin();
+  unsigned long next = input->at % period;
+  if (!next) next = period;
+  unsigned long lastData = 0;
+  const unsigned long end = (samples.end() - 1)->at + 800;
+  for (unsigned long now = 0; now <= end;) {
+    if (now == next) {
+      lastData = now;
+      if (now < input->at) {
+        next += period;
+      } else {
+        load = input->weight;
+        ++input;
+        next = input == samples.end() ? end + 1 : input->at;
+      }
+    }
+    const TapEvent event = detector.tick(now, load);
+    if (event != TapEvent::None) {
+      TEST_ASSERT_EQUAL(TapEvent::None, result.event);
+      result = {now, load, event};
+    }
+    const unsigned long wait = sparse && now - lastData >= extra ? detector.nextWaitMs(now) : 1;
+    TEST_ASSERT_GREATER_THAN(0, wait);
+    now = std::min(next, now + std::min(200UL, wait));
+  }
+  return result;
+}
+
+static void traceCaptured(float load, std::initializer_list<Sample> samples) {
+  TapDetector detector;
+  establishBaseline(detector, 0, load);
+  trace(detector, samples);
+  for (unsigned long period = 90; period <= 110; ++period) {
+    for (unsigned long extra : {0UL, 2UL}) {
+      const auto awake = replayCaptured(load, samples, period, extra, false);
+      const auto idle = replayCaptured(load, samples, period, extra, true);
+      TEST_ASSERT_EQUAL(awake.event, idle.event);
+      TEST_ASSERT_EQUAL(awake.at, idle.at);
+    }
+  }
+}
+
+void testCapturedTenSpsDouble() {
+  traceCaptured(-0.95f, {{715, -0.978f}, {828, -0.955f}, {939, 0.090f},
                   {1033, 21.978f}, {1129, 30.091f}, {1226, 2.472f},
                   {1337, -0.278f}, {1434, 15.724f}, {1529, 24.785f},
                   {1624, 2.376f}, {1735, -0.993f}, {1846, -0.998f},
@@ -285,9 +331,7 @@ void testCapturedTenSpsDouble() {
 }
 
 void testCapturedTenSpsTriple() {
-  TapDetector detector;
-  establishBaseline(detector, 0, -1.261f);
-  trace(detector, {{729, -1.217f}, {824, -1.253f}, {919, -1.261f},
+  traceCaptured(-1.261f, {{729, -1.217f}, {824, -1.253f}, {919, -1.261f},
                   {1031, 4.058f}, {1143, 16.239f}, {1239, 6.215f},
                   {1333, 13.857f}, {1429, 5.446f}, {1539, 16.662f},
                   {1595, 10.325f}, {1707, -0.770f, TapEvent::Triple},
@@ -295,9 +339,7 @@ void testCapturedTenSpsTriple() {
 }
 
 void testCapturedHeldPressure() {
-  TapDetector detector;
-  establishBaseline(detector, 0, -1.0f);
-  trace(detector, {{1121, 20.940f}, {1218, 46.181f}, {1330, 45.662f},
+  traceCaptured(-1.0f, {{1121, 20.940f}, {1218, 46.181f}, {1330, 45.662f},
                   {1426, 38.189f}, {1522, 35.090f}, {1633, 34.699f},
                   {1728, 32.814f}, {1824, 31.811f}, {1919, 20.030f},
                   {2031, 2.021f}, {2600, 0}});
@@ -339,25 +381,19 @@ void testSlowPartialReleaseWithCachedSamples() {
 }
 
 void testCapturedFastDoubleWithHighValley() {
-  TapDetector detector;
-  establishBaseline(detector, 0, -0.163f);
-  trace(detector, {{610, 10.108f}, {751, 36.089f}, {829, 18.525f},
+  traceCaptured(-0.163f, {{610, 10.108f}, {751, 36.089f}, {829, 18.525f},
                   {907, 25.967f}, {1068, 5.605f}, {1143, -0.002f},
                   {1470, 0.044f, TapEvent::Double}});
 }
 
 void testCapturedFastLightDouble() {
-  TapDetector detector;
-  establishBaseline(detector, 0, -0.017f);
-  trace(detector, {{522, 11.648f}, {594, 10.298f}, {673, 4.468f},
+  traceCaptured(-0.017f, {{522, 11.648f}, {594, 10.298f}, {673, 4.468f},
                   {831, 17.321f}, {911, 5.157f}, {990, -0.002f},
                   {1312, 0.046f, TapEvent::Double}});
 }
 
 void testCapturedUnresolvedDoubleRemainsRejected() {
-  TapDetector detector;
-  establishBaseline(detector, 0, 0.008f);
-  trace(detector, {{858, 9.583f}, {935, 30.545f}, {1012, 14.709f},
+  traceCaptured(0.008f, {{858, 9.583f}, {935, 30.545f}, {1012, 14.709f},
                   {1091, 15.346f}, {1263, 2.040f}, {1341, 0.063f}, {1900, 0}});
 }
 

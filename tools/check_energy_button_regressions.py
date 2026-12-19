@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 
 from test_energy_stage0_contract import body, FIRMWARE, STORAGE, ROOT
+from firmware_host import section
 
 
 def function(source, signature):
@@ -25,12 +26,16 @@ def main():
     assert loop.index("serviceScaleButtonInputs(true)") < loop.index("finishEnergyButtonWakeDebounce()") < loop.index("processWsPendingCmds()") < loop.index("processBleStatusResponse()")
     source = r'''
 #include <cassert>
+#include <cmath>
+#include <algorithm>
 #include <map>
 #include <string>
 #include "ace_button/AceButton.h"
 #include "energy_policy.h"
 #include "timing.h"
 using namespace ace_button;
+using String = std::string;
+using std::isfinite;
 constexpr int BUTTON_CIRCLE = 1, BUTTON_SQUARE = 2;
 constexpr unsigned long BUTTON_POLL_INTERVAL_MS = 2, DOUBLECLICK_DELAY = 600;
 constexpr unsigned long CLICK_DELAY = 180, LONGPRESS_DELAY = 900;
@@ -39,6 +44,29 @@ unsigned long now = 0, releaseAt = 0;
 int pins[] = {HIGH, HIGH, HIGH};
 int presses[3] = {}, releases[3] = {}, doubles[3] = {}, longs[3] = {};
 bool b_ota = false, b_buttonChordSuppressUntilRelease = false;
+constexpr unsigned long DEFAULT_SIGNAL_TIMEOUT_MS = 300;
+bool b_menu, b_calibration, b_softSleep, b_usbLinked, charging, remoteTare;
+bool b_bootTare, b_bootFreshTarePending, b_adc_recovery_active;
+bool b_weight_quick_zero, b_tareByButton, b_btnFuncWhileConnected;
+unsigned long t_quickZeroStart, t_tareByButton, t_menuExitTime, t_tareStatus;
+float f_current_raw_value;
+struct { bool invalid; unsigned long lastSampleAt; } scaleSignal;
+struct {
+  template<typename ...A> void print(A...) {}
+  template<typename ...A> void println(A...) {}
+} Serial;
+bool trackActions;
+int sends, timers;
+void sendUsbButton(int number, int type) {
+  assert(presses[number] == 1 && type == 1);
+  ++sends;
+}
+void sendBleButton(int, int) { assert(false); }
+void scaleTimer() { ++timers; }
+bool bleHasLiveClient() { return false; }
+bool chargingUiActive() { return charging; }
+bool hasRemoteTareRequest() { return remoteTare; }
+uint32_t wsPendingMask;
 struct {
   bool buttonGestureActive = false, lightSleepButtonTracePending = false;
   unsigned long lastButtonActivityAt = 0, lastButtonPoll = 0, lastLightSleepButtonPollAt = 0;
@@ -54,12 +82,18 @@ void delay(unsigned long ms) {
 int digitalRead(uint8_t pin) { return pins[pin]; }
 void pinMode(int, int) {}
 bool handleMenuChord() { return false; }
+'''
+    source += section("include/parameter.h", "const uint32_t WSP_DISPLAY_ON", "portMUX_TYPE wsPendingMux")
+    source += section("include/finger_detection.h", "#define TOTAL_SAMPLES", "\n}\n\n#endif") + "\n}\n"
+    source += r'''
 void aceButtonHandleEvent(AceButton *button, uint8_t event, uint8_t) {
   int pin = button->getPin();
   if (event == AceButton::kEventPressed) presses[pin]++;
   if (event == AceButton::kEventReleased) releases[pin]++;
   if (event == AceButton::kEventDoubleClicked) doubles[pin]++;
   if (event == AceButton::kEventLongPressed) longs[pin]++;
+  if (trackActions && event == AceButton::kEventPressed) startPressSampling(pin);
+  if (trackActions && event == AceButton::kEventReleased) onButtonReleased(pin);
 }
 '''
     for signature in (
@@ -68,6 +102,10 @@ void aceButtonHandleEvent(AceButton *button, uint8_t event, uint8_t) {
         "bool buttonChecksSuppressedUntilRelease()",
         "bool serviceEnergyButtonGesture(unsigned long now)",
         "bool energyResponsiveButtonBoostActive(unsigned long now)",
+        "bool energyButtonQualifying()",
+        "bool energyPressNeedsEarlyPoll()",
+        "bool energyWsWorkReady()",
+        "void trackEnergyButtonInputs(unsigned long now, uint8_t circle, uint8_t square)",
         "bool serviceScaleButtonInputs(bool forcePoll)",
         "void primeScaleButtonInputs()",
         "void finishEnergyButtonWakeDebounce()",
@@ -83,6 +121,14 @@ void boot(bool plus, int held = 0) {
   for (int pin : {1, 2}) presses[pin] = releases[pin] = doubles[pin] = longs[pin] = 0;
   b_ota = b_buttonChordSuppressUntilRelease = false;
   energyIdle = {};
+  circle_press_data = {};
+  square_press_data = {};
+  b_weight_quick_zero = b_tareByButton = false;
+  sends = timers = 0;
+  scaleSignal = {false, now};
+  t_tareStatus = 0;
+  f_current_raw_value = 125.0f;
+  wsPendingMask = 0;
   energyPolicy.settings.features = 0;
   energyPolicy.settings.select(EnergyFeature::LightSleep, true);
   energyPolicy.settings.select(EnergyFeature::LightSleepPlus, plus);
@@ -288,7 +334,10 @@ void testMigration() {
     assert(energyLoadSettings(settings) && !settings.lightSleepPlusActive());
   }
 }
-int main() { testButtons(); testIsolatedClicks(); testMigration(); }
+'''
+    source += (ROOT / "tools/energy_test/button_actions.h").read_text(encoding="utf-8")
+    source += r'''
+int main() { testButtons(); testIsolatedClicks(); testMigration(); testButtonActions(); }
 '''
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory)
@@ -306,7 +355,7 @@ int main() { testButtons(); testIsolatedClicks(); testMigration(); }
             str(library / "src/ace_button/ButtonConfig.cpp"), "-o", str(binary),
         ], check=True)
         subprocess.run([str(binary)], check=True)
-    print("Energy button and schema migration runtime regressions passed (AceButton 1.10.1)")
+    print("Energy button actions, event timing and schema migration passed (AceButton 1.10.1)")
 
 
 if __name__ == "__main__":
