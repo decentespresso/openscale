@@ -6,7 +6,7 @@ WiFi off.
 
 ## On-scale WiFi dashboard (main)
 
-The main custom build serves the 21-recipe dashboard at `/apps/hds-drs/`.
+The main custom build serves the 57-recipe dashboard at `/apps/hds-drs/`.
 It uses the scale's same-origin `/snapshot` WebSocket and
 `/api/drs/brew-config`, not Web Bluetooth. It reconnects without replaying
 brew commands. Recipe profiles and system fonts replace the external photos
@@ -33,7 +33,7 @@ beside the recipe values below the photo.
 Dashed espresso lines are estimates.
 
 On a 4 KiB block filesystem the main test image (DRS only, with the
-launcher and gzip siblings) used 87 non-erased blocks, 348 KiB in total.
+launcher and gzip siblings) used 99 non-erased blocks, 396 KiB in total.
 The 448 KiB plugin budget includes some headroom for filesystem metadata.
 
 After editing shared dashboard sources in `external/`, run
@@ -87,9 +87,13 @@ Espresso Ghost stays in the browser and leaves the scale's pour-over
 selection intact. Only a compatible, complete pour-over Ghost offers
 **Load on scale**.
 
-**Recipes** includes three scale presets, twelve more pour-overs, six
+**Recipes** includes three scale presets, 48 more pour-overs, six
 manual espresso profiles and up to 32 personal recipes. Use the funnel to
-filter by method, brewer, dose and hot water or espresso yield. **Prepare**
+filter by method, category, brewer, dose and hot water or espresso yield.
+Choosing a category selects pour-over. Select a style such as **Iced**,
+**One pour** or **With a valve**, or a filter type such as **Cone paper**
+or **Flat-bottom paper**, then narrow the list by brewer. A guide can fit
+several categories. Water targets exclude ice and bypass water. **Prepare**
 opens the selected recipe or espresso profile without sending anything.
 Choose **Pour-over > Manual** for a free brew without a recipe.
 
@@ -99,9 +103,17 @@ expands if the recorded weight crosses that ceiling. This does not change
 the target or the tolerance.
 
 Only **Load on scale** and **Start brew** transfer a pour-over recipe.
-For iced brews, add the ice before tare. The
-water target counts hot water only. For Switch Hybrid, the final step is
-the valve release, not a drain deadline.
+For Flash Brew, Orea V3 Ice, Kyoto Flash and Bloom over Ice, add ice
+before tare. For Switch on Ice, brew into an empty server and add the
+ice after drawdown. Only hot water counts towards the scale target.
+Orea V4 Bypass also keeps the optional dilution out of the pour plan.
+
+The timer covers the guided steps, not necessarily the full drawdown.
+Check the preparation notes for valve changes, when to wait for the
+water level to fall, and when to remove the brewer. For example, the
+last step in Switch Hybrid is the valve release, not a drain deadline.
+Licata V60 changes pace twice during a single continuous second pour.
+Ceado Hoop speeds up partway through its only pour.
 
 **Espresso** offers manual settings and six lever profiles. Browsing a
 profile does not write settings. **Review & save profile** asks before
@@ -118,10 +130,14 @@ Flair PRO 2 (35-45 s). The dashboard counts from first drop; the guides
 do not all define the same starting point. PRO 3 Short and Manual start
 blank because there is no matching published time. Pace stays in the browser.
 
-[Collection data](external/collection.js) includes the guide links,
-adaptation notes and image credits. The [Spiral 350 photo](https://pxhere.com/en/photo/1488461)
+The [original collection](external/collection.js) and
+[36 additional pour-over guides](external/pour-overs.js) include source
+links, adaptation notes and image credits. In each recipe, open the
+guide details to see which pouring speeds, timings or other settings
+are suggested starting points rather than the author's instructions.
+The [Spiral 350 photo](https://pxhere.com/en/photo/1488461)
 by rawpixel.com was marked [CC0](https://pxhere.com/en/license) on 2026-12-12.
-The other 17 covers in this collection are AI-generated illustrations,
+The other 53 covers in these two files are AI-generated illustrations,
 not official product photos or endorsements.
 
 Run `node plugins/hds-drs/test_external.cjs` with Chrome and Playwright

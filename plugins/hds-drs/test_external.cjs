@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright');
 const preview = require('./preview.cjs');
+const { pourCount, defaultCount } = require('./test_catalog.cjs');
 
 function mockBluetooth() {
   let seq = 0, id = 0, phase = 0, start = 0, dose = 18, shotMode = 0, ratio = 2;
@@ -440,7 +441,7 @@ async function historyTest({page, el, click, mode, wait, shot, check, brew, stop
 
 async function test(page, url, output) {
   const { el, click, mode, wait, shot, check, stop, brew, choose } = await openPage(page,url,output);
-  assert.equal(await el('.recipe').count(), 21);
+  assert.equal(await el('.recipe').count(), defaultCount);
   assert((await el('.recipe[aria-current=true]').boundingBox()).width > 500);
   await page.waitForFunction(() => document.querySelectorAll('#covers .hasPhoto').length === 3);
   assert.equal(await el('#covers img[src]').count(),3);
@@ -456,7 +457,7 @@ async function test(page, url, output) {
   await page.mouse.down();
   await page.mouse.move(90,360,{steps:6});
   await page.mouse.up();
-  assert.equal(await el('#position').textContent(), '02 / 21');
+  assert.equal(await el('#position').textContent(), '02 / ' + defaultCount);
   await click('#prev');
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= 320));
   await click('#settings');
@@ -654,7 +655,7 @@ async function test(page, url, output) {
   const recipe = fs.readFileSync(await (await file).path(), 'utf8');
   assert(!recipe.includes('photo'));
   await page.reload();
-  await choose(21);
+  await choose(defaultCount);
   await page.waitForFunction(() => document.querySelector('.picture img').naturalWidth === 1200);
   await click('#remove');
   assert.equal(await el('#deleteTitle').textContent(),'Delete recipe?');
@@ -715,7 +716,7 @@ async function test(page, url, output) {
   await mode('Recipes');
   await click('#theme');
   await shot('light');
-  for (let i=0; i<15; i++) {
+  for (let i=0; i<pourCount; i++) {
     await choose(i);
     await brew();
     await stop();
@@ -743,7 +744,7 @@ async function test(page, url, output) {
   let page;
   try {
     for (const suite of [heartbeatTest,connectionTest,require('./test_ble_diagnostics.cjs'),historyTest,
-        ...require('./test_brew_regressions.cjs'), ...require('./test_collection.cjs')]) {
+        ...require('./test_brew_regressions.cjs'), require('./test_categories.cjs'), ...require('./test_collection.cjs')]) {
       page = await browser.newPage({viewport:{width:1440,height:900}});
       await suite(await openPage(page,url,output));
       await page.close();

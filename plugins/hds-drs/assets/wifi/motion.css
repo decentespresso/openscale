@@ -6,6 +6,10 @@ dialog[open] { animation:arrive .24s ease-out }
 dialog::backdrop { backdrop-filter:blur(4px) }
 #workspace > :is(.setup,.preparation,#editForm,#shelf) { animation:arrive .45s cubic-bezier(.16,.76,.32,1) }
 #filter[aria-pressed=true] { color:var(--green); background:var(--soft); border-color:currentColor }
+@media(max-height:620px) {
+  #filters,#filters .fields { gap:8px }
+  #modal:has(#filters) { margin-top:10px }
+}
 #methods { display:flex; background:var(--bg); padding:4px; border-radius:8px }
 #methods label { position:relative; flex:1; min-height:44px; place-items:center; cursor:pointer; color:var(--muted) }
 #methods input { position:absolute; inset:0; margin:0; opacity:0; cursor:pointer; min-height:0; height:100% }
@@ -103,7 +107,8 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 .picture { display:none }
 .art.hasPhoto { border:0; overflow:hidden; background:var(--bg) }
 .recipe[data-slot=center] .hasPhoto { inset:3px; border-radius:6px }
-.detail.hasPhoto { height:auto; aspect-ratio:1.59 }
+.detail.hasPhoto { height:auto; aspect-ratio:3/2 }
+.preparation .picture img { object-fit:contain }
 #technique .detail.hasPhoto { aspect-ratio:2.1 }
 .hasPhoto .picture { display:block; position:absolute; inset:0 }
 .picture img { pointer-events:none }
@@ -299,7 +304,6 @@ dialog::backdrop { backdrop-filter:blur(4px) }
   .selection { display:grid; grid-template-columns:1fr; gap:14px; padding:16px 0; justify-items:stretch }
   #plan { width:100%; font-size:14px }
   .art.detail:not(.hasPhoto) { height:156px }
-  .preparation .detail.hasPhoto { aspect-ratio:2.6 }
   .axis { font-size:12px }
   .curve { stroke-width:2 }
   .untimed .axis { font-size:16px }

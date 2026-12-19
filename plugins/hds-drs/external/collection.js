@@ -2,6 +2,7 @@ const brewCollection = {
   "title": "SofronioDRS | Filter and lever collection",
   "pour_over": [
     {
+      "group": "Pour-over dripper", "categories": ["cone","flat"],
       "source": "https://bluebottlecoffee.com/us/eng/brew-guides/pour-over",
       "adaptation": "Blue Bottle Coffee, Pour Over. Selected 22 g and 94 C from 20-27 g and 195-205 F. Pour times are published.",
       "photo": {
@@ -37,6 +38,7 @@ const brewCollection = {
       }
     },
     {
+      "group": "Kalita Wave", "categories": ["flat"],
       "source": "https://onyxcoffeelab.com/pages/brew-guides",
       "adaptation": "Onyx Coffee Lab, Southern Weather. Published starts, cumulative totals, grind and 200 F. Pour lengths added for the graph.",
       "photo": {
@@ -71,6 +73,7 @@ const brewCollection = {
       }
     },
     {
+      "group": "Origami", "categories": ["cone"],
       "source": "https://onyxcoffeelab.com/pages/brew-guides",
       "adaptation": "Onyx Coffee Lab, Tropical Weather. Published starts, totals, grind and 200 F. Added a 5 g/s pace.",
       "photo": {
@@ -101,6 +104,7 @@ const brewCollection = {
       }
     },
     {
+      "group": "Chemex", "categories": ["cone"],
       "source": "https://cdn.shopify.com/s/files/1/0550/4119/6267/files/ChemexCombined_1125.pdf?v=1764614585",
       "adaptation": "George Howell Coffee, Chemex guide p. 1. Selected 26 g within 25-28 g, 95 C within 201-205 F. Used the three-cup equipment list and four timed pours.",
       "photo": {
@@ -133,6 +137,7 @@ const brewCollection = {
       }
     },
     {
+      "group": "Chemex", "categories": ["cone"],
       "source": "https://cdn.shopify.com/s/files/1/0550/4119/6267/files/ChemexCombined_1125.pdf?v=1764614585",
       "adaptation": "George Howell Coffee, Chemex guide p. 3. Selected 52 g within 50-57 g and 95 C within 201-205 F. Used the three explicit pours. The guide gives conflicting finish times; no drain deadline.",
       "photo": {
@@ -163,6 +168,7 @@ const brewCollection = {
       }
     },
     {
+      "group": "Hario V60", "categories": ["cone"],
       "source": "https://counterculturecoffee.com/pages/quick-easy-v60",
       "adaptation": "Counter Culture Coffee, Hario V60. Timed version of the 30 s cadence: 0:30 from first water, 100 g repeats after 200 g. Pour lengths added. 200 F converted to Celsius.",
       "photo": {
@@ -197,6 +203,7 @@ const brewCollection = {
       }
     },
     {
+      "group": "Hario Switch", "categories": ["cone","valve"],
       "source": "https://coffeechronicler.com/hario-switch/",
       "adaptation": "The Coffee Chronicler, standard 20 g / 320 ml version. Valve actions at 0:45 and 2:00. Added grind, temperature, two 25 s paces and a 5 s release cue, not a drain deadline.",
       "photo": {
@@ -227,6 +234,7 @@ const brewCollection = {
       }
     },
     {
+      "group": "Pour-over dripper", "categories": ["cone","flat"],
       "ice_g": 165,
       "source": "https://counterculturecoffee.com/pages/quick-easy-iced-coffee",
       "adaptation": "Counter Culture Coffee, Flash Brew. 200 F. Chose 0:30 from first water, 100 g repeats then a 35 g top-up, paced at 5 g/s. Ice plus hot water = 500 g.",
@@ -262,6 +270,7 @@ const brewCollection = {
       }
     },
     {
+      "group": "Orea V3", "categories": ["flat"],
       "source": "https://www.orea.uk/guides-v3",
       "adaptation": "Orea V3, The Wide. Used the guide's standard 5 g/s and fixed the suggested starts.",
       "photo": {
@@ -292,6 +301,7 @@ const brewCollection = {
       }
     },
     {
+      "group": "Orea V3", "categories": ["flat"],
       "ice_g": 140,
       "source": "https://www.orea.uk/guides-v3",
       "adaptation": "Orea V3, The Ice. Used the guide's standard 5 g/s and fixed the suggested starts. Ice plus hot water = 300 g.",
@@ -325,6 +335,7 @@ const brewCollection = {
       }
     },
     {
+      "group": "Orea V3", "categories": ["flat"],
       "source": "https://www.orea.uk/guides-v3",
       "adaptation": "Orea V3, The Fine. Used the standard 5 g/s for one uninterrupted pour, with the technique change in the cue.",
       "photo": {
@@ -351,6 +362,7 @@ const brewCollection = {
       }
     },
     {
+      "group": "Orea V4", "categories": ["flat"],
       "source": "https://www.orea.uk/guides-v4",
       "adaptation": "Orea V4, Easy Does It (one cup). Used the guide's standard 5 g/s and fixed the suggested starts for the Narrow / Fast combination.",
       "photo": {

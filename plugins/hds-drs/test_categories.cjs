@@ -1,0 +1,90 @@
+const assert = require('node:assert/strict');
+const { filters, defaultCount } = require('./test_catalog.cjs');
+
+const names = ['Hoffmann 1-Cup', 'Kasuya 4:6', 'Howell V60', ...filters.map(f => f.name)];
+const iced = filters.filter(f => f.ice).map(f => f.name);
+const groups = {
+  hot: names.filter(name => !iced.includes(name)),
+  iced,
+  single: ['Orea V3 Fine', 'V60 Dark Roast', 'Mugen One Pour', 'Ceado Hoop'],
+  valve: ['Switch Hybrid', 'Boen Switch', 'Switch on Ice', 'Z1 Micro', 'Pulsar Low Bed'],
+  diffuser: ['V60 Drip-Assist', 'Melodrip Clean', 'Z1 Micro', 'Pulsar Low Bed', 'Tricolate 1:20', 'Karlsbad Pot'],
+  cone: ['Hoffmann 1-Cup', 'Kasuya 4:6', 'Howell V60', 'Spiral 350', 'Origami Cone', 'Chemex 3-Cup',
+    'Chemex for Two', 'V60 for Two', 'Switch Hybrid', 'Flash Brew', 'Licata V60', 'V60 Osmotic', 'V60 Show Horse',
+    'V60 Dark Roast', 'V60 Drip-Assist', 'Melodrip Clean', 'Mugen One Pour', 'W60 Dual Filter', 'Boen Switch',
+    'Switch on Ice', 'Kyoto Flash', 'Lazy Kono', 'Deep 27 Taster'],
+  flat: ['Spiral 350', 'Wave 185', 'Flash Brew', 'Orea V3 Wide', 'Orea V3 Ice', 'Orea V3 Fine', 'Orea V4 Easy',
+    'Melodrip Clean', 'Kurasu Wave', 'Origami Wave', 'B75 Quick Flow', 'FLO Light', 'April 60-40', 'Torch Mountain',
+    'Orea V4 Bypass', 'Orea O2 for Two', 'Big Boy Litre', 'Stagg XF Batch', 'Stagg X Nest'],
+  wedge: ['Hasami 101', 'Torch Donut'],
+  disc: ['Z1 Micro', 'Pulsar Low Bed', 'Tricolate 1:20', 'Ceado Hoop'],
+  paperless: ['Chemex Kone', 'Bloom over Ice', 'Karlsbad Pot', 'Nel Light', 'Phin Classic'],
+  bag: ['Travel Drip Bag']
+};
+
+module.exports = async function categoryTest({page, el, click, shot, check}) {
+  const size = page.viewportSize();
+  const options = () => el('#picker option').allTextContents();
+  const brewer = el('#byBrewer');
+  const category = el('#byCategory');
+  const copies = await page.evaluate(keys => {
+    const saved = pourRecipes.map(r => readDrsRecipeFile(encodeDrsRecipeFile(r)));
+    return Object.fromEntries(keys.map(key =>
+      [key, matchingRecipes(saved, {category:key}).map(r => r.name)]));
+  }, Object.keys(groups));
+  assert.deepEqual(copies, groups);
+  await click('#filter');
+  assert.deepEqual(await category.locator('option').evaluateAll(nodes => nodes.map(node => node.value)),
+    ['', ...Object.keys(groups)]);
+  for (const [value, expected] of Object.entries(groups)) {
+    await category.selectOption(value);
+    assert(await el('#methods [value=pour]').isChecked());
+    assert.equal(await el('#applyFilters').textContent(), 'Show ' + expected.length + (expected.length === 1 ? ' recipe' : ' recipes'));
+    await click('#applyFilters');
+    assert.deepEqual(await options(), expected, value);
+    await click('#filter');
+    assert.equal(await category.inputValue(), value);
+  }
+  await category.selectOption('iced');
+  assert.deepEqual((await brewer.locator('option').allTextContents()).sort(),
+    ['All brewers', 'Espro Bloom', 'Hario Switch', 'Orea V3', 'Pour-over dripper']);
+  assert.equal(await el('#byWater b').textContent(), '140 \u2013 335 g');
+  await brewer.selectOption('Hario Switch');
+  assert.equal(await el('#byWater b').textContent(), '140 g');
+  assert.equal(await el('#byDose b').textContent(), '15 g');
+  await click('#applyFilters');
+  assert.deepEqual(await options(), ['Switch on Ice']);
+  await click('#filter');
+  assert.equal(await category.inputValue(), 'iced');
+  await category.selectOption('valve');
+  assert.equal(await brewer.inputValue(), 'Hario Switch');
+  assert.equal(await el('#applyFilters').textContent(), 'Show 3 recipes');
+  for (const width of [1440,320]) {
+    await page.setViewportSize({width,height:width === 320 ? 568 : 900});
+    await page.evaluate(() => document.fonts.ready);
+    await shot('categories-' + width);
+    assert(await el('#dialog').evaluate(n => n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight));
+  }
+  await category.selectOption('flat');
+  assert.equal(await brewer.inputValue(), '');
+  await brewer.selectOption('Origami');
+  await click('#applyFilters');
+  assert.deepEqual(await options(), ['Origami Wave']);
+  await click('#filter');
+  await category.selectOption('cone');
+  await click('#applyFilters');
+  assert.deepEqual(await options(), ['Origami Cone']);
+  await click('#filter');
+  await click('#methods input[value=espresso]');
+  assert(await category.isHidden());
+  assert.equal(await category.inputValue(), '');
+  assert.equal(await el('#applyFilters').textContent(), 'Show 6 recipes');
+  await click('#methods input[value=""]');
+  assert(await category.isVisible());
+  assert.equal(await el('#applyFilters').textContent(), 'Show ' + defaultCount + ' recipes');
+  await click('#resetFilters');
+  assert.equal((await options()).length, defaultCount);
+  await page.setViewportSize(size);
+  if (check) check();
+  console.log('Pour-over categories, imports, brewer combinations, hot water, layout and reset passed');
+};
