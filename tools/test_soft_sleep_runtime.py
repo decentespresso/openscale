@@ -622,12 +622,13 @@ int main() {
   assert(energyMainLoopWaitMs(clockMs + 95) == 5);
   tapDetectionGated = true;
   t_oled_refresh = clockMs;
-  energyRuntime.oledFrames.trackWeighingFrame(123, 0, false);
+  energyRuntime.oledFrames.trackWeighingFrame(12.3f, 0, false);
   assert(energyMainLoopWaitMs(clockMs + 95) == 5);
   b_u8g2Sleep = true;
   assert(energyMainLoopWaitMs(clockMs + 95) == 200);
   b_u8g2Sleep = false;
-  energyRuntime.oledFrames.trackWeighingFrame(123, 0, true);
+  energyRuntime.oledFrames.trackWeighingFrame(12.3f, 0, true);
+  energyRuntime.oledFrames.trackWeighingFrame(12.31f, 0, false);
   assert(energyMainLoopWaitMs(clockMs + 95) == 200);
   b_hasFuelGauge = true;
   t_batteryRefresh = 0;

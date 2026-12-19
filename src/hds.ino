@@ -2891,8 +2891,7 @@ void updateOled() {
 #if HDS_ENABLE_ENERGY_MENU
   if (showStock && energyRuntime.displayMode != DisplayIdleMode::Off &&
       energyPolicy.featureEnabled(EnergyFeature::LightSleep)) {
-    energyRuntime.oledFrames.trackWeighingFrame(
-      lroundf(stockWeight * 10.0f), showPrompt ? 0 : stopWatch.elapsed(), frameDue);
+    energyRuntime.oledFrames.trackWeighingFrame(stockWeight, showPrompt ? 0 : stopWatch.elapsed(), frameDue);
   }
 #endif
   if (frameDue) {
