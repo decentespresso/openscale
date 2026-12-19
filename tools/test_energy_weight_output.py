@@ -85,10 +85,20 @@ def checkOutput(energy):
       step();
       assert(ble == 11);
       b_adc_recovery_active = false;
+      scaleSignal.invalid = true;
+      resetScaleOutputAfterAdcDiscontinuity();
+      step();
+      assert(ble == 11 && receivedBle == 12.3f && ws == 2);
+      scaleSignal.invalid = false;
+      scale.ready = true;
+      step();
+      assert(ble == 12 && receivedBle == 12.3f);
+      clockValue += 100;
+      scale.ready = false;
       b_tareByButton = remoteTare = true;
       step();
       assert(tares == 1 && remoteTare && !b_tareByButton);
-      assert(ble == 12 && receivedBle == 0);
+      assert(ble == 13 && receivedBle == 0);
       clockValue += 100;
       step();
       assert(tares == 2 && !remoteTare);
@@ -97,7 +107,7 @@ def checkOutput(energy):
       step();
       clockValue += 100;
       step();
-      assert(ble == 15 && ws == 2);
+      assert(ble == 16 && ws == 2);
     }
     """
     runCpp(replaySource(test, header).replace(

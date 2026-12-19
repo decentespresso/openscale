@@ -104,7 +104,7 @@ void aceButtonHandleEvent(AceButton *button, uint8_t event, uint8_t) {
         "bool energyResponsiveButtonBoostActive(unsigned long now)",
         "bool energyButtonQualifying()",
         "bool energyPressNeedsEarlyPoll()",
-        "bool energyWsWorkReady()",
+        "uint32_t energyWsRunnableMask(uint32_t pending)",
         "void trackEnergyButtonInputs(unsigned long now, uint8_t circle, uint8_t square)",
         "bool serviceScaleButtonInputs(bool forcePoll)",
         "void primeScaleButtonInputs()",

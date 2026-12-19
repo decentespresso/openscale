@@ -16,6 +16,7 @@ void refreshEnergyIdleWakeForRuntimeState();
 bool setEnergyPerformanceCritical(bool required);
 void serviceEnergyPowerManagement();
 bool setEnergyIdleWakeEnabled(bool enabled);
+uint32_t energyWsRunnableMask(uint32_t pending);
 void waitForEnergyMainLoopWork();
 #endif
 
@@ -298,17 +299,21 @@ bool energyPressNeedsEarlyPoll() {
          (buttonSquare.getLastButtonState() == HIGH && buttonSquare.isPressedRaw());
 }
 
-bool energyWsWorkReady() {
-  const uint32_t mask = wsPendingMask;
-  if (mask == 0) return false;
+uint32_t energyWsRunnableMask(uint32_t pending) {
+  if (!pending || b_ota || (pending & (WSP_SLEEP_ON | WSP_SLEEP_OFF)) ||
+      !energyButtonQualifying()) return pending;
   const uint32_t deferrable = WSP_DISPLAY_ON | WSP_DISPLAY_OFF | WSP_DISPLAY_RESTORE |
     WSP_LOWPWR_ON | WSP_LOWPWR_OFF | WSP_SET_SAMPLES | WSP_BLE_GYRO;
-  return b_ota || (mask & ~deferrable) != 0 || !energyButtonQualifying();
+  return pending & ~deferrable;
 }
 
 bool energyMainLoopHasPendingWork() {
-  if (energyWsWorkReady() || otaDisplayState != OTA_DISPLAY_NONE || b_powerOff) {
-    return true;
+  if (otaDisplayState != OTA_DISPLAY_NONE || b_powerOff) return true;
+  if (wsPendingMask != 0) {
+    portENTER_CRITICAL(&wsPendingMux);
+    const uint32_t pending = wsPendingMask;
+    portEXIT_CRITICAL(&wsPendingMux);
+    if (energyWsRunnableMask(pending)) return true;
   }
   if (b_softSleep || b_usbLinked || chargingUiActive()) return false;
   return digitalRead(SCALE_DOUT) == LOW ||
@@ -380,7 +385,7 @@ unsigned long energyMainLoopWaitMs(unsigned long now) {
                                   || (b_wifiEnabled && websocketHasClients())
 #endif
                                   ;
-  if (weighing && !b_adc_recovery_active && weightOutputActive) {
+  if (weighing && !scaleSignal.invalid && !b_adc_recovery_active && weightOutputActive) {
     waitMs = EnergyRuntimePolicy::earlier(
       waitMs, EnergyRuntimePolicy::timeUntil(
         now, energyIdle.lastWeightTick, WEIGHT_BASE_INTERVAL_MS));
@@ -2550,11 +2555,7 @@ void loop() {
   static bool otaTransportsStopped = false;
   processMenuInfoPageExit();
   if (!b_menu && menuInfoPageActive()) clearMenuInfoPage();
-#if HDS_ENABLE_ENERGY_MENU
-  if (energyWsWorkReady()) processWsPendingCmds();
-#else
   processWsPendingCmds();
-#endif
   if (b_ota) {
 #if HDS_ENABLE_ENERGY_MENU
     cancelPressDebounce();
@@ -2796,7 +2797,7 @@ void loop() {
         pureScale();
         if (!scaleSignal.invalid) tapDetectTick();
 
-        if (!b_adc_recovery_active) {
+        if (!scaleSignal.invalid && !b_adc_recovery_active) {
 #if HDS_ENABLE_ENERGY_MENU
           unsigned long &t_weightTick = energyIdle.lastWeightTick;
 #else

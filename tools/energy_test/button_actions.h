@@ -14,7 +14,7 @@ void exerciseButton(int pin, unsigned long phase, unsigned long lag, Wave wave, 
   assert(!getButtonPressData(pin)->active);
   while (now < releaseAt + 850) {
     if (energyPressNeedsEarlyPoll()) wake();
-    if (energyWsWorkReady()) {
+    if (energyWsRunnableMask(wsPendingMask)) {
       assert(busy && presses[pin] == 1);
       wsPendingMask = 0;
       delay(45);

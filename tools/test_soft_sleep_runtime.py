@@ -124,7 +124,12 @@ unsigned long clockMs = 1;
 unsigned long millis() { return clockMs; }
 void delay(int) { assert(wsPendingMux == 0); }
 void reset() { assert(false); }
-bool setScaleSamplesInUseWhenReady(uint8_t, const char*) { return true; }
+int appliedSamples = 0;
+bool setScaleSamplesInUseWhenReady(uint8_t samples, const char*) {
+  assert(wsPendingMux == 0);
+  appliedSamples = samples;
+  return true;
+}
 void applyEnergyLowPowerCommand() {}
 void recordEnergyActivity() {}
 void clearPendingEnergyActivity() {}
@@ -185,6 +190,11 @@ void queueTimerCommand(int source, int action) {
   if (source == 0) bleTimerCommand(action);
   else assert(wsTimerCommand(action));
 }
+#if HDS_ENABLE_ENERGY_MENU
+bool qualifying = false;
+bool energyButtonQualifying() { return qualifying; }
+uint32_t energyWsRunnableMask(uint32_t pending) { @WS_READY@ }
+#endif
 void dispatch() { @DISPATCH@ }
 int deferredTimerSource = 0, deferredTimerAction = 0;
 void queueTimerBeforeOtaPause() {
@@ -248,7 +258,7 @@ unsigned long i_batteryRefreshTareInterval = 30000;
 unsigned long t_firstConnect = 0, t_heartBeat = 0, t_lastDisconnectAttempt = 0;
 bool b_weight_in_serial = false, b_usbweight_enabled = false, b_requireHeartBeat = true;
 bool b_usbLinked = false, b_bootTare = false, b_tareByButton = false;
-bool b_adc_recovery_active = false, qualifying = false;
+bool b_adc_recovery_active = false;
 unsigned long t_tareByButton = 0, i_tareDelay = 0;
 unsigned long gaugeWait = UINT32_MAX;
 struct { bool invalid = false; } scaleSignal;
@@ -279,8 +289,6 @@ struct {
 bool anyScaleButtonPressed() { return false; }
 bool bleHasLiveClient() { return false; }
 bool energyMainLoopCanBlock() { return true; }
-bool energyButtonQualifying() { return qualifying; }
-bool energyWsWorkReady() { @WS_READY@ }
 struct {
   bool waiting = false;
   bool setIdleWait(bool enabled) {
@@ -605,7 +613,10 @@ int main() {
   assert(energyMainLoopWaitMs(clockMs) == 0);
   b_adc_recovery_active = true;
   assert(energyMainLoopWaitMs(clockMs) == 200);
-  b_adc_recovery_active = b_usbweight_enabled = false;
+  b_adc_recovery_active = false;
+  scaleSignal.invalid = true;
+  assert(energyMainLoopWaitMs(clockMs) == 200);
+  scaleSignal.invalid = b_usbweight_enabled = false;
   tapDetectionGated = false;
   tapDetector.reset(clockMs, 0);
   assert(energyMainLoopWaitMs(clockMs + 95) == 5);
@@ -631,10 +642,21 @@ int main() {
   qualifying = true;
   wsPendingMask = WSP_SET_SAMPLES | WSP_DISPLAY_ON;
   assert(!energyMainLoopHasPendingWork());
+  pendingSamplesInUse = 4;
+  stopWatch.running = false;
+  remoteQueuePending(WSP_TIMER_START);
+  assert(energyMainLoopHasPendingWork());
+  dispatch();
+  assert(stopWatch.running && !appliedSamples);
+  assert(wsPendingMask == (WSP_SET_SAMPLES | WSP_DISPLAY_ON));
+  assert(!energyMainLoopHasPendingWork());
   wsPendingMask |= WSP_POWER_OFF;
   assert(energyMainLoopHasPendingWork());
-  wsPendingMask = 0;
+  wsPendingMask &= ~WSP_POWER_OFF;
+  pendingSamplesInUse = 8;
   qualifying = false;
+  dispatch();
+  assert(!wsPendingMask && appliedSamples == 8);
 #endif
   b_wifiEnabled = false;
   supervise();
@@ -692,7 +714,7 @@ int main() {
         "REQUEST_TARE": block_after(parameter, "void requestRemoteTare()"),
         "HAS_TARE": block_after(parameter, "bool hasRemoteTareRequest()"),
         "CONSUME_TARE": block_after(parameter, "uint8_t consumeRemoteTareRequests()"),
-        "WS_READY": block_after(hds, "bool energyWsWorkReady()"),
+        "WS_READY": block_after(hds, "uint32_t energyWsRunnableMask(uint32_t pending) {"),
         "PENDING_WORK": block_after(hds, "bool energyMainLoopHasPendingWork()"),
         "WAIT_MS": block_after(hds, "unsigned long energyMainLoopWaitMs("),
         "WAIT_WORK": block_after(hds, "void waitForEnergyMainLoopWork() {"),
