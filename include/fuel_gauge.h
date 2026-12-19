@@ -73,6 +73,7 @@ bool fuelGaugeBegin(uint16_t capacity, bool adoptCapacity);
 bool fuelGaugeLegacyHardware();
 FuelGaugeReading fuelGaugeReading();
 void fuelGaugeLoop();
+unsigned long fuelGaugeWaitMs(unsigned long now);
 void fuelGaugeSetResealPending(bool pending);
 void fuelGaugeAllowConfiguration();
 void fuelGaugeRequestQuiesce();

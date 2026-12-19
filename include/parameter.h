@@ -89,7 +89,7 @@ struct EnergyIdleState {
   bool squareButtonWakeFallback = false;
   bool usbWakeFallback = false;
   uint64_t rtcWakeMask = 0;
-  volatile bool wakePinsNeedRestore = false;
+  volatile std::atomic<uint32_t> wakePinsNeedRestore{0};
   bool buttonGestureActive = false;
   unsigned long lastButtonActivityAt = 0;
   unsigned long lastButtonPoll = 0;

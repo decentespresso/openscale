@@ -364,7 +364,13 @@ class Fff4Callbacks : public BLECharacteristicCallbacks {
     portENTER_CRITICAL(&bleFff4Mux);
     const bool changed = desc->conn_handle == connId && bleFff4SubscriptionHandle != nextHandle;
     if (changed) bleFff4SubscriptionHandle = nextHandle;
+#if HDS_ENABLE_ENERGY_MENU
+    const bool subscribed = subValue != 0 && desc->conn_handle == connId;
+#endif
     portEXIT_CRITICAL(&bleFff4Mux);
+#if HDS_ENABLE_ENERGY_MENU
+    if (subscribed) notifyEnergyMainLoop();
+#endif
     if (!changed) return;
     Serial.printf("FFF4 notifications %s for connId: %u\n", subValue == 0 ? "disabled" : "enabled",
                   static_cast<unsigned int>(desc->conn_handle));
@@ -520,15 +526,29 @@ void queueBleStatusResponse() {
 #endif
 }
 
+#if HDS_ENABLE_ENERGY_MENU
+unsigned long bleResponseWaitMs(unsigned long now) {
+  portENTER_CRITICAL(&bleFff4Mux);
+  const bool voltagePending = bleVoltageResponsesPending != 0;
+  const bool statusPending = bleStatusResponsesPending != 0;
+  const bool subscribed = connId != 0xFFFF && bleFff4SubscriptionHandle == connId;
+  const unsigned long requestedAt = bleStatusRequestAt;
+  portEXIT_CRITICAL(&bleFff4Mux);
+  if (voltagePending || (statusPending && subscribed)) return 0;
+  if (!statusPending) return UINT32_MAX;
+  return EnergyRuntimePolicy::timeUntil(now, requestedAt, BLE_STATUS_RESPONSE_TIMEOUT);
+}
+#endif
+
 void processBleStatusResponse() {
   if (bleStatusResponsesPending == 0) return;
-  const unsigned long now = millis();
   bool sendStatus = false;
   bool disconnectCurrent = false;
   uint16_t currentConnId = 0xFFFF;
   uint32_t connectionGeneration = 0;
   portENTER_CRITICAL(&bleFff4Mux);
   if (bleStatusResponsesPending > 0) {
+    const unsigned long now = millis();
     currentConnId = connId;
     connectionGeneration = bleFff4ConnectionGeneration;
     if (currentConnId != 0xFFFF && bleFff4SubscriptionHandle == currentConnId) {

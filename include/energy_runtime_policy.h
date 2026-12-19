@@ -1,6 +1,7 @@
 #ifndef ENERGY_RUNTIME_POLICY_H
 #define ENERGY_RUNTIME_POLICY_H
 
+#include <math.h>
 #include <stdint.h>
 
 enum class DisplayIdleMode : uint8_t {
@@ -28,7 +29,20 @@ public:
     initialized = false;
   }
 
+  void trackWeighingFrame(float weight, uint32_t seconds, bool due) {
+    const int32_t tenths = lroundf(weight * 10.0f);
+    if (due) {
+      shownTenths = tenths;
+      shownSeconds = seconds;
+    }
+    weighingFramePending = shownTenths != tenths || shownSeconds != seconds;
+  }
+
+  bool weighingFramePending = false;
+
 private:
+  int32_t shownTenths = 0;
+  uint32_t shownSeconds = 0;
   bool initialized = false;
   uint32_t lastSignature = 0;
   uint32_t lastRenderAt = 0;
