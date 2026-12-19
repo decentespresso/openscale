@@ -380,6 +380,17 @@ void testSlowPartialReleaseWithCachedSamples() {
   }
 }
 
+void testRejectedReboundSchedulesCachedRelease() {
+  TapDetector detector;
+  establishBaseline(detector);
+  trace(detector, {{600, 22}, {700, 0}, {800, 42}, {900, 13}, {1000, 17},
+                   {1100, 17}, {1200, 17}, {1300, 17}, {1350, 0}});
+  TEST_ASSERT_EQUAL(0, detector.nextWaitMs(1350));
+  TEST_ASSERT_EQUAL(TapEvent::None, detector.tick(1351, 0));
+  TEST_ASSERT_EQUAL(401, detector.nextWaitMs(1351));
+  trace(detector, {{1751, 0}, {1752, 0, TapEvent::Double}, {1852, 0}});
+}
+
 void testCapturedFastDoubleWithHighValley() {
   traceCaptured(-0.163f, {{610, 10.108f}, {751, 36.089f}, {829, 18.525f},
                   {907, 25.967f}, {1068, 5.605f}, {1143, -0.002f},
@@ -442,6 +453,7 @@ int main(int argc, char **argv) {
   RUN_TEST(testOriginalSlowSecondFinishesAfterDeadline);
   RUN_TEST(testIntermediateDropBoundary);
   RUN_TEST(testSlowPartialReleaseWithCachedSamples);
+  RUN_TEST(testRejectedReboundSchedulesCachedRelease);
   RUN_TEST(testCapturedFastDoubleWithHighValley);
   RUN_TEST(testCapturedFastLightDouble);
   RUN_TEST(testCapturedUnresolvedDoubleRemainsRejected);

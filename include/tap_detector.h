@@ -36,6 +36,7 @@ class TapDetector {
   }
 
   unsigned long nextWaitMs(unsigned long now) const {
+    if (state == State::Valley && !finalReleased && previousWeight <= releaseLevel) return 0;
     unsigned long elapsed = now - sampleMs;
     unsigned long interval = sampleIntervalMs;
     if (state == State::Rising || (state == State::Valley && !finalReleased)) {
