@@ -288,7 +288,7 @@
         },
         {
           "target": "Weigh_Save/modules/scale.js",
-          "sha256": "85ce8ccb12bc3af553a66c86f4f64d12fb84d2cd0ff0a9938b8a45c35bf19d10"
+          "sha256": "59a4950f4a1068288aade18260c1366cafd20cfb3d04d0b2d843244c9e066850"
         },
         {
           "target": "Weigh_Save/modules/timer.js",
@@ -296,11 +296,11 @@
         },
         {
           "target": "Weigh_Save/modules/ui-controller.js",
-          "sha256": "f0bbe3b5bcf1146cd1090132e0954a7a29995a6b40a531ff892bf03315284fba"
+          "sha256": "8171675d89a244f546a2daa465ece717a782ee8a28848c117ee9f9313e9b63ce"
         },
         {
           "target": "Weigh_Save/weigh_save.html",
-          "sha256": "dd95ab08d6adc03a19453710640e6fb7c4b14d63fc009a70ddbc876cf16ea0f2"
+          "sha256": "bb0166f249a91c4a4f26966288c869f834c725f86ab9b3a4a389e3584cbb7f46"
         },
         {
           "target": "dosing_assistant/README.md",
