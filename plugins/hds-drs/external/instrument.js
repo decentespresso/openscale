@@ -78,6 +78,7 @@ function receive(f) {
 }
 
 function showInstrument(show) {
+  brewAids.reset();
   live = show;
   $('instrument').classList.remove('stale');
   $('notice').textContent = '';
@@ -98,6 +99,11 @@ function leave() {
 
 function renderFrame(f) {
   const done = f.phase === 3;
+  if (connected && live) {
+    if (done || f.guide === 6) brewAids.cue('end');
+    else if (f.phase === 2 && f.step) brewAids.cue(f.step, f.guide === 5);
+    brewAids.run(!done);
+  }
   const recipe = current.recipe;
   const samples = f.id && shot?.id === f.id ? shot.samples : [];
   const time = done ? f.seconds : (drsTimerElapsed(f.now, f) ?? 0) / 1000;
@@ -406,4 +412,156 @@ function plot(canvas, samples, ghost, graph, fraction = 1) {
     }
   }
   ctx.restore();
+}
+
+function makeBrewAids() {
+  const key = 'sofronio.brew-cues/v1';
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  const available = {sound:!!Audio, vibration:!!navigator.vibrate, awake:!!navigator.wakeLock?.request};
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
+  const enabled = {sound:saved?.sound === true, vibration:saved?.vibration === true, awake:saved?.awake !== false};
+  const on = name => enabled[name] && available[name];
+  let dialog, audio, previous, lock, pending = false, running = false, visible = !document.hidden;
+  let wakeStatus = '';
+
+  function refresh() {
+    $('liveCues')?.classList.toggle('enabled',on('sound') || on('vibration'));
+    if (!dialog?.open) return;
+    $('tryCue').disabled = !on('sound') && !on('vibration');
+    $('awakeState').textContent = !available.awake ? window.isSecureContext ? 'Unavailable' : 'Requires HTTPS' :
+      !enabled.awake ? '' : lock ? 'Active' : wakeStatus;
+  }
+
+  const needsLock = () => running && visible && on('awake');
+  async function syncLock() {
+    if (!needsLock()) {
+      const held = lock;
+      lock = null;
+      wakeStatus = '';
+      refresh();
+      if (held) await held.release().catch(() => {});
+      return;
+    }
+    if (lock || pending) return;
+    pending = true;
+    try {
+      const held = await navigator.wakeLock.request('screen');
+      if (!needsLock()) {
+        await held.release();
+        return;
+      }
+      lock = held;
+      held.addEventListener('release', () => {
+        if (held !== lock) return;
+        lock = null;
+        wakeStatus = 'Released by device';
+        refresh();
+      }, {once:true});
+    } catch { wakeStatus = 'Blocked by device'; }
+    finally {
+      pending = false;
+      refresh();
+    }
+  }
+
+  function visibility(show) {
+    visible = show;
+    syncLock();
+  }
+  document.addEventListener('visibilitychange', () => visibility(!document.hidden));
+  window.addEventListener('pagehide', () => visibility(false));
+  window.addEventListener('pageshow', () => visibility(!document.hidden));
+
+  function report(message) {
+    if (dialog?.open) $('cueMessage').textContent = message;
+  }
+  function unlock() {
+    if (!on('sound')) return;
+    try {
+      if (!audio || audio.state === 'closed') audio = new Audio();
+      if (audio.state !== 'running') audio.resume().catch(() => report('Sound blocked by browser.'));
+    } catch { report('Sound unavailable.'); }
+  }
+  function play(end, wait) {
+    if (!visible) return;
+    if (on('vibration')) {
+      try {
+        if (!navigator.vibrate(end ? [100,80,160] : wait ? 150 : 80)) report('Vibration blocked by device.');
+      } catch { report('Vibration unavailable.'); }
+    }
+    if (!on('sound') || !audio) return;
+    try {
+      const notes = end ? [660,880] : [wait ? 440 : 740];
+      notes.forEach((hz,i) => {
+        const tone = audio.createOscillator(), gain = audio.createGain();
+        const start = audio.currentTime + i*.22;
+        tone.frequency.value = hz;
+        gain.gain.setValueAtTime(0,start);
+        gain.gain.linearRampToValueAtTime(.1,start+.012);
+        gain.gain.exponentialRampToValueAtTime(.0001,start+.32);
+        tone.connect(gain);
+        gain.connect(audio.destination);
+        tone.start(start);
+        tone.stop(start+.33);
+      });
+    } catch { report('Sound unavailable.'); }
+  }
+
+  function open() {
+    if (!dialog) {
+      dialog = document.createElement('dialog');
+      dialog.id = 'brewAids';
+      dialog.setAttribute('aria-labelledby','aidsTitle');
+      const row = (name,label,symbol) => `<label><svg aria-hidden="true"><use href="icons.svg#${symbol}"/></svg>
+        <span>${label}<span id="${name}State">${available[name] ? '' : 'Unavailable'}</span></span>
+        <input type="checkbox" role="switch" id="cue-${name}" ${on(name) ? 'checked' : ''} ${available[name] ? '' : 'disabled'}></label>`;
+      dialog.innerHTML = `<div class="spread"><h2 id="aidsTitle">Brew cues</h2>
+        <button id="closeAids" title="Close" aria-label="Close"><svg aria-hidden="true"><use href="icons.svg#x"/></svg></button></div>
+        ${row('sound','Sound','bell')}${row('vibration','Vibration','vibrate')}${row('awake','Keep screen awake','sun')}
+        <button id="tryCue"><svg aria-hidden="true"><use href="icons.svg#play"/></svg>Test cue</button>
+        <div id="cueMessage" role="status"></div>`;
+      document.body.append(dialog);
+      $('closeAids').onclick = () => dialog.close();
+      $('tryCue').onclick = () => {
+        report('');
+        unlock();
+        play(false,false);
+      };
+      for (const name of Object.keys(enabled)) {
+        $('cue-'+name).onchange = event => {
+          report('');
+          enabled[name] = event.target.checked;
+          if (name === 'sound') unlock();
+          if (name === 'awake') syncLock();
+          try { localStorage.setItem(key,JSON.stringify(enabled)); }
+          catch { report('Preferences saved in this tab only.'); }
+          refresh();
+        };
+      }
+    }
+    dialog.showModal();
+    report('');
+    unlock();
+    refresh();
+  }
+  function run(active) {
+    if (active === running) return;
+    running = active;
+    syncLock();
+  }
+  refresh();
+  return {
+    open, run, unlock,
+    cue(step,wait=false,quiet=false) {
+      if (step === previous) return;
+      previous = step;
+      if (!quiet) play(step === 'end',wait);
+    },
+    reset() {
+      run(false);
+      previous = null;
+      dialog?.close();
+    }
+  };
 }

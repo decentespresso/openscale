@@ -88,6 +88,7 @@ async function test(data) {
       assert.deepEqual(scale.commands,[]);
       console.log(defaultCount+' profiles, responsive layout, filters and gzip requests passed');
       await page.setViewportSize({width:1440,height:900});
+      await require('./test_brew_aids.cjs').configure({page,el,click,shot});
       await click('#quickTare');
       await pick(9);
       await click('#prepare');
@@ -95,6 +96,7 @@ async function test(data) {
       await wait('#stop');
       await page.waitForFunction(()=>recorder.visible()?.samples.length>4);
       assert.equal(await el('#runTitle').textContent(),'Switch Hybrid');
+      assert.deepEqual(await page.evaluate(()=>aidLog),{requests:1,releases:0,tones:[740],vibrations:[80]});
       assert.equal(scale.commands[0],'drs tare');
       assert.equal(scale.commands[1].recipe.name,'Switch Hybrid');
       assert.equal(scale.commands[2],'drs brew start');
@@ -105,11 +107,13 @@ async function test(data) {
       await el('#connect:not(.online)').waitFor({state:'attached'});
       await el('#connect.online').waitFor({state:'attached'});
       await page.waitForFunction(()=>recorder.visible()?.samples.at(-1)?.segment===1);
+      assert.deepEqual(await page.evaluate(()=>aidLog),{requests:2,releases:1,tones:[740],vibrations:[80]});
       assert.equal(scale.commands.length,3);
       await click('#stop');
       await wait('#done');
       assert.match(await el('#liveState').textContent(),/Data gap/);
       await page.waitForFunction(async()=> (await historyDb.list()).length===1);
+      assert.deepEqual(await page.evaluate(()=>[aidLog.releases,aidLog.tones]),[2,[740,660,880]]);
       await click('#done');
       await click('#back');
       console.log('Recipe upload, start, live data, reconnect without replay and history passed');

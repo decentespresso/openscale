@@ -1,6 +1,7 @@
 const onScale = document.documentElement.hasAttribute('data-wifi');
 const $ = id => document.getElementById(id);
 const workspace = $('workspace');
+const brewAids = makeBrewAids();
 const icon = name => `<svg aria-hidden="true"><use href="icons.svg#${name}"/></svg>`;
 const esc = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const action = (id, symbol, label, show = false) => `<button type="button" id="${id}" title="${label}" aria-label="${label}"
@@ -59,6 +60,7 @@ function linkState(name, online) {
   connected = online;
   deviceName = name;
   if (!online) {
+    brewAids.run(false);
     frame = null;
     $('instrument').classList.remove('pouring');
     selected = null;
@@ -105,7 +107,12 @@ function setTheme(dark) {
 click('theme', () => setTheme(document.documentElement.dataset.dark !== 'true'));
 try { setTheme(localStorage.getItem('drs-dark') !== 'false'); } catch { setTheme(true); }
 
-click('settings', settings);
+click('settings', () => {
+  settings();
+  $('modal').querySelector('.stack').insertAdjacentHTML('afterbegin', action('cueSettings','bell','Brew cues',true));
+  click('cueSettings', brewAids.open);
+});
+click('liveCues', brewAids.open);
 
 function startButtons(loadable = false) {
   const load = loadable ? action('send','upload','Load on scale') : '';
@@ -119,6 +126,7 @@ function bindStart(recipe) {
     if (busy) return;
     if ($('targets') && !$('targets').reportValidity()) return;
     if ($('paceSeconds') && !$('paceSeconds').reportValidity()) return;
+    if (start) brewAids.unlock();
     const token = connection;
     const picker = $('pourRecipe');
     const oled = $('oled');

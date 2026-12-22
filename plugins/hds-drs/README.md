@@ -24,6 +24,21 @@ or a saved recipe. Toggle **Practice** next to the picker for flow training.
 Turning it off restores the previous selection and manual targets.
 In **History**, choose **Use Ghost** on a row or in the brew details.
 
+On either dashboard, open **Settings > Brew cues** or tap the bell during
+a brew. Sound and vibration start off. Enable either and use **Test cue**
+to check your device. A short high note marks a pour, a lower note marks
+a wait, and two notes mark drawdown or the end of recording. Vibration
+uses short, long and double pulses. The browser remembers these settings.
+For sound, start the brew from the dashboard or open Brew cues in this tab
+first. Not all devices support vibration.
+
+**Keep screen awake** is on by default where supported. The dashboard
+requests a screen wake lock only during a visible, connected brew.
+Switching tabs, disconnecting or finishing releases it. The browser can
+deny a request, for example in battery saver mode. Wake locks require
+HTTPS or localhost and are unavailable over plain HTTP at the scale's LAN
+address. The bell shows the current status.
+
 In the recipe editor, choose a device icon and color. They travel with
 recipe JSON files and stay out of commands to the scale. The icon does
 not change the brew method. WiFi uses the illustrated cover. BLE uses
@@ -33,12 +48,12 @@ beside the recipe values below the photo.
 Dashed espresso lines are estimates.
 
 On a 4 KiB block filesystem the main test image (DRS only, with the
-launcher and gzip siblings) used 109 non-erased blocks, 436 KiB in total.
+launcher and gzip siblings) used 111 non-erased blocks, 444 KiB in total.
 The 448 KiB plugin budget includes some headroom for filesystem metadata.
 
 After editing shared dashboard sources in `external/`, run
 `node plugins/hds-drs/build_wifi.cjs` and check with `--check`.
-The main build bundles the ten WiFi scripts and seven shared scripts into
+The main build bundles the eleven WiFi scripts and seven shared scripts into
 `dashboard.js` in dependency order. Only the bundle and its gzip copy are
 staged, not the individual scripts. For local checks with
 Node, ws, Chrome and Playwright, run `node plugins/hds-drs/test_wifi.cjs <custom-data>`

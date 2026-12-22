@@ -36,7 +36,10 @@
     <section id="instrument" hidden>
       <div class="spread">
         <div><small id="liveState" role="status"></small><h1 id="runTitle"></h1></div>
-        <button id="signal"></button>
+        <div class="tools liveTools">
+          <button id="signal"></button>
+          <button id="liveCues" aria-label="Brew cues" title="Brew cues"><svg aria-hidden="true"><use href="icons.svg#bell"/></svg></button>
+        </div>
       </div>
       <div class="instrumentGrid">
         <div class="meters">

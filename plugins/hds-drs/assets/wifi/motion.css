@@ -356,6 +356,34 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 #instrument:has(#stop:disabled:not([aria-busy])):not([data-phase=result]) #liveState { color:var(--red) }
 #instrument:has(#stop:disabled) #liveState::before { animation:none }
 #signal { min-height:44px }
+.liveTools { max-width:44%; gap:4px }
+.liveTools #signal { max-width:none; min-width:0 }
+#liveCues { color:var(--muted); background:none; border-color:transparent }
+#liveCues.enabled { color:var(--green); background:var(--soft) }
+#brewAids { width:min(94%,420px) }
+#brewAids .spread { margin-bottom:12px }
+#brewAids label {
+  display:flex; align-items:center; gap:12px; min-height:64px; padding:8px 0;
+  cursor:pointer; font-size:16px; border-bottom:1px solid var(--line);
+}
+#brewAids label svg { color:var(--muted) }
+#brewAids label span span { display:block; font-size:13px; font-weight:600; color:var(--muted) }
+#brewAids label:has(:disabled) { color:var(--muted); cursor:default }
+#brewAids input {
+  appearance:none; padding:3px; margin:0 0 0 auto; width:48px; height:28px; flex:none;
+  border:0; border-radius:16px; background:var(--line); cursor:pointer;
+}
+#brewAids input::before { content:""; display:block; width:22px; height:22px; border-radius:50%; background:var(--muted) }
+#brewAids input:checked { background:var(--green) }
+#brewAids input:checked::before { background:var(--bg); transform:translateX(20px) }
+#brewAids input:disabled { opacity:.5; cursor:default }
+#tryCue { width:100%; margin-top:20px; color:var(--green); background:var(--soft) }
+#cueMessage:not(:empty) { font-size:14px; margin-top:12px; color:var(--muted) }
+@media(max-width:480px) {
+  #liveCues[aria-label] { width:40px; min-height:42px }
+  .liveTools { max-width:47% }
+  #brewAids label { font-size:15px; gap:8px }
+}
 #guidance { display:flex; gap:20px; align-items:center; border-radius:8px; border:0 }
 #vessel { flex:0 0 95px; color:var(--green) }
 .stage { flex:1; display:grid; gap:3px; min-width:0 }
