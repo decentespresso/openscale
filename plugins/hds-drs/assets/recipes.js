@@ -64,6 +64,7 @@ function drsRecipeCover(cover) {
 function drsRecipeBrowserDetails(raw) {
   const cover = drsRecipeCover(raw.cover);
   const notes = drsRecipeNotes(raw.notes);
+  const guide = typeof raw.guide === 'string' && /^[\x20-\x7e]{1,16}$/.test(raw.guide) ? raw.guide : '';
   const text = value => typeof value === 'string' ? value.trim().slice(0, drsRecipePrepLimit) : '';
   const brewer = text(raw.prep?.brewer);
   const grind = text(raw.prep?.grind);
@@ -76,7 +77,8 @@ function drsRecipeBrowserDetails(raw) {
     ...(grind ? { grind } : {}),
     ...(temperature_c !== undefined ? { temperature_c } : {}),
   };
-  return { ...(notes ? { notes } : {}), ...(Object.keys(prep).length ? { prep } : {}), ...(cover ? { cover } : {}) };
+  return { ...(notes ? { notes } : {}), ...(Object.keys(prep).length ? { prep } : {}),
+    ...(cover ? { cover } : {}), ...(guide ? { guide } : {}) };
 }
 
 function validateDrsRecipe(raw) {

@@ -24,10 +24,18 @@
   </header>
   <main class="wrap">
     <nav id="modes" aria-label="Workspace"></nav>
+    <section id="recovery" hidden aria-label="Unsaved brew">
+      <div role="alert"><strong>Brew not saved</strong><span id="unsavedBrew"></span></div>
+      <div class="tools">
+        <button id="retrySave"><svg aria-hidden="true"><use href="icons.svg#rotate-ccw"/></svg>Retry</button>
+        <button id="rescueExport"><svg aria-hidden="true"><use href="icons.svg#download"/></svg>Export JSON</button>
+        <button id="discardBrew" aria-label="Discard unsaved brew" title="Discard unsaved brew"><svg aria-hidden="true"><use href="icons.svg#trash-2"/></svg></button>
+      </div>
+    </section>
     <section id="workspace"></section>
     <section id="instrument" hidden>
       <div class="spread">
-        <div><small id="liveState"></small><h1 id="runTitle"></h1></div>
+        <div><small id="liveState" role="status"></small><h1 id="runTitle"></h1></div>
         <button id="signal"></button>
       </div>
       <div class="instrumentGrid">

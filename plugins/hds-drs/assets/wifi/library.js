@@ -122,15 +122,24 @@ function importFile(accept, limit, consume) {
 
 const water = r => Math.max(...r.steps.map(s => s.target_dg)) / 10;
 
-function guideFor(r) {
-  if (pourGuides.has(r) || !r.notes) return pourGuides.get(r);
-  for (const [original, entry] of pourGuides) {
-    if (r.prep?.brewer === original.prep.brewer && r.notes === original.notes &&
-        JSON.stringify(r.steps) === JSON.stringify(original.steps)) return entry;
-  }
+function originalGuide(r) {
+  if (pourGuides.has(r)) return r;
+  return pourRecipes.find(original => r.prep?.brewer === original.prep.brewer &&
+    (r.guide ? r.guide === original.name : r.notes && r.notes === original.notes &&
+      JSON.stringify(r.steps) === JSON.stringify(original.steps)));
 }
 
-const pourCount = r => guideFor(r)?.pour_count ?? r.steps.filter(s => s.target_dg).length;
+function guideFor(r) {
+  return pourGuides.get(originalGuide(r));
+}
+
+function pourCount(r) {
+  const original = originalGuide(r);
+  const count = pourGuides.get(original)?.pour_count;
+  if (count && r.steps.length === original.steps.length &&
+      r.steps.every((s,i) => !!s.target_dg === !!original.steps[i].target_dg)) return count;
+  return r.steps.filter(s => s.target_dg).length;
+}
 function pours(r) {
   const count = pourCount(r);
   return count + (count === 1 ? ' pour' : ' pours');
@@ -354,9 +363,10 @@ async function library() {
   workspace.innerHTML = titleBar('Recipes', action('filter','funnel','Filter recipes') +
     action('load', 'upload', 'Import recipe') +
     `<button id="new" class="primary" aria-label="New recipe" title="New recipe">${icon('plus')}<span>New recipe</span></button>`) +
-    `<div id="shelf"></div>
+    `<div id="draftBar" class="spread" hidden></div><div id="shelf"></div>
     <div class="weigh"><span>${icon('scale')}Scale</span><strong id="scaleNow"></strong>${action('quickTare','rotate-ccw','Tare')}</div>`;
   click('filter', () => filterRecipes(recipes));
+  if (recipeDraft) showDraft();
   const matches = matchingRecipes(recipes, recipeFilters);
   if (!matches.length) recipeFilters = {};
   showRecipes(matches.length ? matches : recipes);
@@ -375,7 +385,7 @@ function prepare(r) {
     action('export', 'download', 'Export recipe') + (preset ? '' : action('remove', 'trash-2', 'Delete recipe')));
   showPreparation(r);
   click('back', library);
-  click('edit', () => editor(preset ? { ...r, name: '', cover:coverFor(r) } : r, preset ? null : r));
+  click('edit', () => editor(preset ? { ...r, guide:r.name, name:'', cover:coverFor(r) } : r, preset ? null : r));
   click('export', () => download(r.name + '.json', encodeDrsRecipeFile(r)));
   if (!preset) click('remove', async () => {
     if (!await askDelete('Delete recipe?', r.name + ' will be permanently removed from this browser.', 'Delete recipe')) return;
@@ -391,7 +401,7 @@ function showPreparation(r) {
   const iceTime = entry?.ice_after_g ? 'after brewing' : 'before tare';
   workspace.insertAdjacentHTML('beforeend',
     `<div class="preparation"><div>${recipeArt(r, true)}${facts(r)}
-      <p>${esc(Object.values(r.prep || {}).join(' / '))}${r.prep?.temperature_c ? ' °C' : ''}</p>
+      <p>${esc(Object.values(r.prep || {}).join(' / '))}${r.prep?.temperature_c ? '&nbsp;°C' : ''}</p>
       <p>${esc(r.notes || '')}</p>${collection.has(r) ? sources(entry) : ''}</div><div>
       ${ice ? `<strong class="ice">${ice} g ice ${iceTime} · ${water(r)} g hot water</strong>` : ''}
       ${presets.includes(r) ? '' : '<div class="customNotice">Load or Start replaces the scale’s only Custom recipe.</div>'}
@@ -400,8 +410,51 @@ function showPreparation(r) {
   bindStart(r);
 }
 
-function editor(r, original) {
-  workspace.innerHTML = titleBar(original ? 'Edit recipe' : 'New recipe', action('back', 'arrow-left', 'Cancel')) +
+const draftKey = 'sofronio.recipe-draft/v1';
+const draftFields = ['name','dose','brewer','grind','temp','notes'];
+let draftPhoto, recipeDraft = readDraft();
+
+function readDraft() {
+  try {
+    const data = JSON.parse(sessionStorage.getItem(draftKey));
+    const strings = (list, size) => Array.isArray(list) && list.length === size &&
+      list.every(value => typeof value === 'string' && value.length <= drsRecipeNotesLimit);
+    if (!strings(data?.values, draftFields.length) || !Array.isArray(data.rows) ||
+        data.rows.length > drsRecipeStepLimit || !data.rows.every(row => strings(row, 5)) ||
+        !drsRecipeCover(data.cover)) return;
+    if (data.original) data.original = validateDrsRecipe(data.original);
+    return data;
+  } catch {}
+}
+
+function clearDraft() {
+  recipeDraft = draftPhoto = null;
+  try { sessionStorage.removeItem(draftKey); } catch {}
+}
+
+function showDraft() {
+  const bar = $('draftBar');
+  const name = recipeDraft.values[0].trim() || 'Untitled recipe';
+  bar.hidden = false;
+  bar.innerHTML = `<div><small>Draft</small><b>${esc(name)}</b></div><div class="tools">
+    ${action('resumeDraft','pencil','Resume',true)}${action('discardDraft','trash-2','Discard draft')}</div>`;
+  click('resumeDraft', () => editor({name:'', dose_dg:160, steps:[], cover:recipeDraft.cover},
+    recipeDraft.original, recipeDraft));
+  click('discardDraft', async () => {
+    if (!await askDelete('Discard draft?', name + ' has unsaved edits.', 'Discard')) return;
+    clearDraft();
+    bar.hidden = true;
+  });
+}
+
+async function editor(r, original, draft) {
+  if (recipeDraft && !draft) {
+    if (!await askDelete('Replace draft?', 'Discard the unfinished recipe in this tab and start another?', 'Replace')) return;
+    clearDraft();
+  }
+  const source = draft ? pourRecipes.find(item => item.name === draft.guide) : originalGuide(r);
+  workspace.innerHTML = titleBar(original ? 'Edit recipe' : 'New recipe', action('back', 'arrow-left', 'Back to recipes')) +
+    '<div id="draftStatus" role="status"></div>' +
     `<form id="editForm"><div class="fields">
     <label>Name<input id="name" required maxlength="16" value="${esc(r.name)}"></label>
     ${number('dose', 'Coffee (g)', r.dose_dg / 10, 0.1, 300)}
@@ -431,35 +484,70 @@ function editor(r, original) {
     };
     select.selectedIndex = s.target_dg ? 0 : 1;
     select.onchange();
-    row.querySelector('button').onclick = () => row.remove();
+    row.querySelector('button').onclick = () => { row.remove(); remember(); };
     $('rows').append(row);
+    return row;
   }
   const cover = bindCoverPicker(r);
-  r.steps.forEach(add);
+  const fields = row => [...row.querySelectorAll('select,input')];
+  function remember() {
+    draftPhoto = $('photo')?.files[0] || draftPhoto;
+    recipeDraft = { original, guide:source?.name, cover:cover(), hadPhoto:!!draftPhoto || !!draft?.hadPhoto,
+      values:draftFields.map(id => $(id).value),
+      rows:[...$('rows').children].map(row => fields(row).map(input => input.value)) };
+    try {
+      sessionStorage.setItem(draftKey, JSON.stringify(recipeDraft));
+      if ($('draftStatus').textContent !== 'Draft saved in this tab') $('draftStatus').textContent = 'Draft saved in this tab';
+    } catch { $('draftStatus').textContent = 'Draft in memory only. Save before reloading.'; }
+  }
+  if (draft) {
+    draftFields.forEach((id,i) => $(id).value = draft.values[i]);
+    for (const values of draft.rows) {
+      const inputs = fields(add());
+      inputs.forEach((input,i) => input.value = values[i]);
+      inputs[0].onchange();
+    }
+    $('draftStatus').textContent = 'Draft restored';
+    if (draft.hadPhoto && $('photo')) {
+      const label = document.createElement('span');
+      label.textContent = draftPhoto ? draftPhoto.name : 'Reselect the photo after reloading.';
+      $('photo').after(label);
+      $('photo').onchange = () => label.remove();
+    }
+  } else r.steps.forEach(add);
+  $('editForm').oninput = remember;
   click('back', library);
-  click('add', () => add());
+  click('add', () => { add(); remember(); });
   $('editForm').onsubmit = safe(async event => {
     event.preventDefault();
     const steps = [...$('rows').children].map(row => {
       const [target, duration, pace, cue] = row.querySelectorAll('input');
       return { target_dg: Math.round(+target.value * 10), seconds: +duration.value, pace_s: +pace.value, cue: cue.value };
     });
-    const recipe = validateDrsRecipe({ name: $('name').value, dose_dg: Math.round(+$('dose').value * 10),
+    const guide = $('brewer').value.trim() === source?.prep.brewer ? source.name : undefined;
+    const recipe = validateDrsRecipe({ name: $('name').value, guide, dose_dg: Math.round(+$('dose').value * 10),
       cover:cover(), notes: $('notes').value, prep: { brewer: $('brewer').value, grind: $('grind').value,
         temperature_c: $('temp').value ? +$('temp').value : undefined }, timing: drsRecipeTiming(steps), steps });
-    const file = $('photo')?.files[0];
+    const file = $('photo')?.files[0] || draftPhoto;
+    const saving = recipeDraft;
     const renamed = original && original.name !== recipe.name;
     const blob = file ? await shrink(file) : renamed && await photo(original.name);
+    let replaced = false;
     await drsBrowserRecipes.update(items => {
-      const list = items.filter(item => item.name !== original?.name);
-      if (list.some(item => item.name === recipe.name)) throw new Error('Choose a different name.');
-      if (original && list.length < items.length) return items.map(item => item.name === original.name ? recipe : item);
-      if (list.length >= drsRecipeLibraryLimit) throw new Error('Library full.');
-      return [...list, recipe];
+      const current = original && items.find(item => item.name === original.name);
+      replaced = current && JSON.stringify(current) === JSON.stringify(original);
+      if (current && !replaced && !renamed) throw new Error('This recipe changed. Choose a new name to save a copy.');
+      if (items.some(item => item !== current && item.name === recipe.name)) throw new Error('Choose a different name.');
+      if (replaced) return items.map(item => item === current ? recipe : item);
+      if (items.length >= drsRecipeLibraryLimit) throw new Error('Library full.');
+      return [...items, recipe];
     });
-    if (blob) await photo(recipe.name, blob);
-    if (renamed) await photo(original.name, null);
+    if (blob && (file || replaced)) await photo(recipe.name, blob);
+    if (renamed && replaced) await photo(original.name, null);
+    if (saving !== recipeDraft) return;
+    clearDraft();
     recipeFilters = {};
-    prepare(recipe);
+    if (!live && mode === 'Recipes' && event.target.isConnected) prepare(recipe);
+    else if (!live && mode === 'Recipes' && $('draftBar')) await library();
   });
 }

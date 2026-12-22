@@ -12,7 +12,11 @@ const clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStar
 let transport, connected = false, deviceName = '', connection = 0, lastDevice, simulation = false, busy = false;
 let mode = 'Recipes', live = false, frame, selected, reference, targets = drsDefaultTargets, noticeTimer;
 let waterTarget = null;
-try { targets = drsSavedTargets(JSON.parse(localStorage.getItem(drsTargetsKey))); } catch {}
+try {
+  const saved = JSON.parse(localStorage.getItem(drsTargetsKey));
+  targets = drsSavedTargets(saved);
+  if (drsRecipeInteger(saved.water_dg, 1, drsMaxTargetDg)) waterTarget = saved.water_dg / 10;
+} catch {}
 
 function notify(message) {
   if ($('dialog').open) {
@@ -55,10 +59,12 @@ function linkState(name, online) {
   connected = online;
   deviceName = name;
   if (!online) {
+    frame = null;
     $('instrument').classList.remove('pouring');
     selected = null;
     if (live && $('done').hidden) {
       interruptedKey = previousKey;
+      $('instrument').classList.add('stale');
       $('liveState').textContent = 'Disconnected';
     }
   }
@@ -67,8 +73,8 @@ function linkState(name, online) {
   $('connect').title = online ? name : 'Connect';
   $('connect').querySelector('span').textContent = online ? simulation ? 'Simulator' : 'Connected' : 'Connect';
   $('signal').textContent = name || 'Reconnect';
-  $('stop').disabled = !online;
-  if ($('lever')) updateSetup();
+  $('stop').disabled = !online || $('stop').hasAttribute('aria-busy');
+  if (!live) updateSetup();
   if (online) {
     $('notice').textContent = '';
     if ($('saved') && $('dialog').open) $('dialog').close();
@@ -149,7 +155,6 @@ function bindStart(recipe) {
 }
 
 function setup(profile) {
-  waterTarget = null;
   if (mode === 'Espresso') return espressoSetup(profile);
   const ghost = mode === 'Ghost';
   workspace.innerHTML = titleBar(mode, ghost ? action('back','arrow-left','Back to history') :
@@ -169,7 +174,7 @@ function showSetup() {
     <small>Scale weight</small><h1 id="gross"></h1><h2 id="goal"></h2></div><div>
     ${free || practice ? `<form id="targets" class="fields">${practice ?
       number('goalValue','Flow (g/s)',t.target,2,20,1) + number('margin','Tolerance (g/s)',t.tolerance,1,10,1) :
-      number('goalValue','Water ratio',t.ratio,0.1,50) + number('water','Water (g)',1,0.1,1500) +
+      number('goalValue','Water ratio',t.ratio,0.1,50) + number('water','Water (g)',waterTarget ?? 1,0.1,1500) +
       number('margin','Tolerance (g)',t.below,0,100)}</form>` :
       `<h2>${esc(reference.entry.name || 'Reference')}</h2><p>${summary(reference.entry)}</p>
       ${oledAvailable ? '<label class="spread">OLED Ghost<input type="checkbox" id="oled" checked></label>' : ''}`}
@@ -177,19 +182,22 @@ function showSetup() {
   if ($('targets')) {
     $('targets').onsubmit = e => e.preventDefault();
     $('targets').oninput = safe(event => {
+      let exact = waterTarget;
       if (free && event?.target === $('water')) {
-        waterTarget = +$('water').value;
-        if (frame) $('goalValue').value = (waterTarget / frame.pour).toFixed(1);
+        exact = +$('water').value;
+        if (frame?.pour) $('goalValue').value = (exact / frame.pour).toFixed(1);
       } else if (free && event?.target === $('goalValue')) {
-        waterTarget = null;
-        if (frame) $('water').value = (frame.pour * +$('goalValue').value).toFixed(1);
+        exact = null;
+        if (frame?.pour) $('water').value = (frame.pour * +$('goalValue').value).toFixed(1);
       }
       if (!$('targets').checkValidity()) return;
       const goal = +$('goalValue').value, margin = +$('margin').value;
       targets = drsCheckedTargets({ ...targets, ...(practice ? { flow: { enabled: true, target: goal, tolerance: margin } } :
         { pour: { enabled: true, ratio: goal, below: margin, above: margin } }) });
-      localStorage.setItem(drsTargetsKey, JSON.stringify(targets));
+      waterTarget = exact;
       updateSetup();
+      if (event) localStorage.setItem(drsTargetsKey, JSON.stringify({ ...targets,
+        water_dg: exact === null ? undefined : Math.round(exact * 10) }));
     });
     $('targets').oninput();
   }
@@ -209,6 +217,8 @@ function updateSetup() {
   if ($('water')) {
     $('water').disabled = !dose;
     if (dose && waterTarget === null && document.activeElement !== $('water')) $('water').value = (dose * targets.pour.ratio).toFixed(1);
+    if (dose && waterTarget !== null && document.activeElement !== $('goalValue') && document.activeElement !== $('water'))
+      $('goalValue').value = (waterTarget / dose).toFixed(1);
   }
   $('goal').textContent = mode === 'Practice' ? targets.flow.target + ' g/s' :
     !dose ? '' : dose + ' g coffee' + (goal && mode !== 'Ghost' ? ' / ' + goal.toFixed(1) + ' g target' : '');
@@ -217,6 +227,57 @@ function updateSetup() {
 const summary = e => `${e.mode ? 'Espresso' : 'Pour-over'} · ${e.weight.toFixed(1)} g · ${clock(e.duration)}${e.partial ? ' · Data gap' : ''}`;
 const brewName = e => e.name || new Date(e.savedAt).toLocaleString('en-GB');
 const formats = '<button id="csv">CSV</button><button id="json">JSON</button>';
+
+const unsavedBrews = new Map();
+function guardUnsaved(event) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
+function showRecovery() {
+  const bar = $('recovery');
+  const item = unsavedBrews.values().next().value;
+  bar.hidden = !item || (live && $('done').hidden);
+  if (live && !$('done').hidden) requestAnimationFrame(() => drawGraph());
+  if (!item) window.removeEventListener('beforeunload', guardUnsaved);
+  if (bar.hidden) return;
+  const { name, traceId, shot } = item;
+  if (live) $('foot').prepend(bar);
+  else workspace.before(bar);
+  $('unsavedBrew').textContent = name + ' · ' + shot.result.weight_g.toFixed(1) + ' g · In this tab only';
+  $('retrySave').disabled = !!item.saving;
+  $('discardBrew').hidden = live;
+  $('discardBrew').disabled = !!item.saving;
+  click('retrySave', () => saveBrew(item));
+  click('rescueExport', () => download('brew.json', JSON.stringify(drsTraceJson(shot, item))));
+  click('discardBrew', async () => {
+    if (!await askDelete('Discard unsaved brew?', name + ' will be lost. This cannot be undone.', 'Discard')) return;
+    unsavedBrews.delete(traceId);
+    showRecovery();
+  });
+}
+
+async function saveBrew(item) {
+  const { shot, traceId, name } = item;
+  const retry = unsavedBrews.has(traceId);
+  item.saving = true;
+  if (retry) showRecovery();
+  try {
+    await historyDb.save(shot, traceId, name);
+  } catch {
+    item.saving = false;
+    unsavedBrews.set(traceId, item);
+    window.addEventListener('beforeunload', guardUnsaved);
+    showRecovery();
+    if (retry) notify('Still not saved. Export a copy before closing this tab.');
+    return;
+  }
+  if (unsavedBrews.delete(traceId)) {
+    showRecovery();
+    notify('Brew saved.');
+    if (!live && mode === 'History') await historyView();
+  }
+}
 
 function bindExport(shot, entry, closeAfter = false) {
   const json = drsTraceJson(shot, entry);

@@ -511,7 +511,7 @@
         },
         {
           "target": "apps/hds-drs/recipes.js",
-          "sha256": "8c6016fae52c4b5b172d2c4e4fe6dd0ee85071ac3702e35e6d023119ca9d88d9"
+          "sha256": "cdd168b695a590afd5a7c536468f80b2d3efdd9949e911920a9be66b44b171da"
         },
         {
           "target": "apps/hds-drs/recording.js",
@@ -527,7 +527,7 @@
         },
         {
           "target": "apps/hds-drs/trace-file.js",
-          "sha256": "917281afff10e17f23bb18f22825f50f1c3874d1e7816786c5f393781cb2b4ae"
+          "sha256": "a39c7875504d25ffebf065db49484a0817538df38f87133f2829d20a43b7ef2a"
         },
         {
           "target": "apps/hds-drs/wifi/LICENSE-lucide-static",
@@ -535,11 +535,11 @@
         },
         {
           "target": "apps/hds-drs/wifi/brew.css",
-          "sha256": "69bac3412866d4362c7721e9116ba3c4d00f36d33d627dc801d27775501df052"
+          "sha256": "a65db2407788b1732d3bbbf4cd035e34047aecb35a8924aaa3045cf32ee61776"
         },
         {
           "target": "apps/hds-drs/wifi/brew.js",
-          "sha256": "00ef9c4a7286d7439140c1611408ff5f88e79fe762c3a3986c562c27d96b1d7a"
+          "sha256": "d899e4db082240381ad019a624ae8b0c5d570c65897574c958b990d8e157aa8d"
         },
         {
           "target": "apps/hds-drs/wifi/collection.js",
@@ -567,15 +567,15 @@
         },
         {
           "target": "apps/hds-drs/wifi/index.html",
-          "sha256": "be06ee8a0f70302ea0b9f46c0e04558f44001f65c7dd27b8942e6b1f4821761e"
+          "sha256": "442196f0d76437c35e44f44f77bef582034b2cd80342289887689f6bb9fab50a"
         },
         {
           "target": "apps/hds-drs/wifi/instrument.js",
-          "sha256": "07d84108c5e488fd4f6bee64486ba7d33201d9972d4f4ce3ed46b46657132367"
+          "sha256": "897df25dec2ebdc12e282e6b38f03fd8702bd632bdf77d6d2ea0d02263f0390a"
         },
         {
           "target": "apps/hds-drs/wifi/library.js",
-          "sha256": "9a391ac00d114a665d2d8bbba4ceaeb0216f5dbcf6326145ad1e72c76d9006a7"
+          "sha256": "ed32a6ffffcbd050a4f3bc6186469667870f17729d39e9481619acd2a7e0c647"
         },
         {
           "target": "apps/hds-drs/wifi/motion.css",

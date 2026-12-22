@@ -33,7 +33,7 @@ beside the recipe values below the photo.
 Dashed espresso lines are estimates.
 
 On a 4 KiB block filesystem the main test image (DRS only, with the
-launcher and gzip siblings) used 99 non-erased blocks, 396 KiB in total.
+launcher and gzip siblings) used 102 non-erased blocks, 408 KiB in total.
 The 448 KiB plugin budget includes some headroom for filesystem metadata.
 
 After editing shared dashboard sources in `external/`, run
@@ -107,6 +107,21 @@ For Flash Brew, Orea V3 Ice, Kyoto Flash and Bloom over Ice, add ice
 before tare. For Switch on Ice, brew into an empty server and add the
 ice after drawdown. Only hot water counts towards the scale target.
 Orea V4 Bypass also keeps the optional dilution out of the pour plan.
+
+On both main dashboards, edited copies keep the original guide's categories
+and ice reminder while the brewer stays the same. Recipe JSON keeps that
+link, but the scale receives only the brew plan. Manual water entered in
+grams stays fixed across tabs and reloads until you edit the ratio instead.
+
+**Recipes** keeps one unfinished draft per browser tab. Choose **Resume**
+to continue after changing views or reloading. After a reload, reselect
+any new local photo. Save the recipe before closing the tab.
+
+During a disconnect, live readings dim until fresh data arrives.
+If history cannot save a brew, use **Retry** or **Export JSON** before
+closing or reloading the tab. The unsaved trace is held in memory only.
+Guided pour-over JSON traces include the recorded plan when available,
+without the recipe's notes or photo. CSV remains a measurement export.
 
 The timer covers the guided steps, not necessarily the full drawdown.
 Check the preparation notes for valve changes, when to wait for the

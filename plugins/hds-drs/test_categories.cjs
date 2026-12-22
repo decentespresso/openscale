@@ -33,6 +33,14 @@ module.exports = async function categoryTest({page, el, click, shot, check}) {
       [key, matchingRecipes(saved, {category:key}).map(r => r.name)]));
   }, Object.keys(groups));
   assert.deepEqual(copies, groups);
+  const edited = await page.evaluate(keys => {
+    const saved = pourRecipes.map(r => readDrsRecipeFile(encodeDrsRecipeFile({
+      ...r, guide:r.name, name:'My copy', notes:'Personal notes'
+    })));
+    return Object.fromEntries(keys.map(key =>
+      [key, matchingRecipes(saved, {category:key}).map(r => r.guide)]));
+  }, Object.keys(groups));
+  assert.deepEqual(edited, groups);
   await click('#filter');
   assert.deepEqual(await category.locator('option').evaluateAll(nodes => nodes.map(node => node.value)),
     ['', ...Object.keys(groups)]);

@@ -207,6 +207,10 @@ async function test(data) {
       assert.equal(scale.commands.length,count);
       assert.deepEqual(errors,[]);
       console.log('Espresso dose review, target, brew, history controls, free pour, Ghost and busy rejection passed');
+      scale.state.ready = true;
+      await page.reload();
+      await require('./test_reliability.cjs')({page,shot,scale});
+      assert.deepEqual(errors,[]);
       await require('./test_wifi_recovery.cjs')(browser,data);
     } catch (error) {
       console.error(errors,scale.commands,(await el('body').innerText()).slice(0,1000));

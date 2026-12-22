@@ -20,6 +20,7 @@ function receive(f) {
     lastDevice = identity;
   }
   frame = f;
+  if (connected) $('instrument').classList.remove('stale');
   if (!live) updateSetup();
   const key = identity + ':' + f.id;
   const running = f.phase === 1 || f.phase === 2 || (f.start > 0 && f.start < 4);
@@ -63,7 +64,7 @@ function receive(f) {
       if (key === interruptedKey || missingTail(f, shot.samples.at(-1).timer_elapsed_ms, f.interval)) shot = { ...shot, partial: true };
       if (current.recipe) shot = { ...shot, recipe: current.recipe };
       const name = (simulation ? 'Sim · ' : '') + $('runTitle').textContent;
-      if (!onScale || !practice) historyDb.save(shot, makeDrsTraceId(shot), name).catch(error => notify(error.message));
+      if (!onScale || !practice) saveBrew({ shot, traceId:makeDrsTraceId(shot), name });
     }
   } else if (!running) {
     leave();
@@ -75,11 +76,13 @@ function receive(f) {
 
 function showInstrument(show) {
   live = show;
+  $('instrument').classList.remove('stale');
   $('notice').textContent = '';
   document.body.classList.toggle('focused', show);
   $('instrument').hidden = !show;
   $('stop').hidden = !show;
   $('done').hidden = show;
+  showRecovery();
   window.scrollTo(0, 0);
 }
 function leave() {
@@ -142,6 +145,7 @@ function renderFrame(f) {
   advanceGauge(done ? f : { ...f, weight, flow }, target, done, step);
   $('stop').hidden = done;
   $('done').hidden = !done;
+  if (done) showRecovery();
   const targetG = ghost || practice || f.guide ? null : target;
   const plan = recipe ? current.plan : f.mode ? espressoPace(f, targetG, current.paceSeconds) : null;
   current.graph = { recipe, plan, targetG };
