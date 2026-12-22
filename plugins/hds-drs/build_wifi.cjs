@@ -36,7 +36,7 @@ function readWifiLoader() {
   return fs.readFileSync(path.join(__dirname,'wifi-loader.html'),'utf8').replaceAll('\r\n','\n');
 }
 
-for (const name of ['profiles.js','motion.js','library.js','espresso.js','instrument.js','brew.js','icons.svg','favicon.svg','LICENSE-lucide-static']) {
+for (const name of ['profiles.js','motion.js','library.js','discovery.js','espresso.js','instrument.js','brew.js','icons.svg','favicon.svg','LICENSE-lucide-static']) {
   emit(name,read(name));
 }
 for (const file of ['brew.css','motion.css']) {

@@ -137,6 +137,7 @@ function bindStart(recipe) {
       if (token !== connection || !button.isConnected || live) return;
       if (!start) return notify(simulation ? 'Loaded in simulator.' : 'Loaded on scale.');
       selected = { mode: recipe ? 'Recipes' : mode, recipe, reference: mode === 'Ghost' ? reference : null,
+        profile: mode === 'Espresso' ? leverProfiles[$('lever').value] : null,
         browserTarget: onScale && mode === 'Espresso' ? leverProfiles[$('lever').value]?.target_g : null,
         paceSeconds: mode === 'Espresso' ? Number($('paceSeconds').value) : null };
       await transport.send(3, [Number(espresso)]);
@@ -263,7 +264,7 @@ async function saveBrew(item) {
   item.saving = true;
   if (retry) showRecovery();
   try {
-    await historyDb.save(shot, traceId, name);
+    await historyDb.save(shot, traceId, name, item.recipeId);
   } catch {
     item.saving = false;
     unsavedBrews.set(traceId, item);

@@ -694,7 +694,7 @@ def stageDrsScripts(assets, stageDir):
     if "wifi.js" not in scripts:
         return False
     order = ("recording", "history", "trace-file", "recipes", "ghost", "drs-targets", "flow-practice",
-             "device-transfer", "wifi", "controls", "profiles", "motion", "collection", "library", "espresso",
+             "device-transfer", "wifi", "controls", "profiles", "motion", "collection", "library", "discovery", "espresso",
              "instrument", "brew")
     if set(scripts) != {name + ".js" for name in order}:
         raise ValueError("unexpected SofronioDRS WiFi dashboard scripts")

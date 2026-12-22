@@ -52,6 +52,7 @@ async function test(data) {
         }
       }
       await require('./test_categories.cjs')({page, el, click, shot});
+      await require('./test_discovery.cjs')({page, el, click, shot});
       assert.deepEqual(scale.commands,[]);
       await click('#filter');
       await click('#methods input[value=espresso]');
@@ -199,6 +200,9 @@ async function test(data) {
       if(await el('#done').isVisible()) await click('#done');
       await page.getByRole('button',{name:'Recipes',exact:true}).click();
       const count = scale.commands.length;
+      await click('[data-scope=recent]');
+      assert.deepEqual(await el('#picker option').allTextContents(),['Flash Brew','Robot Classic','Switch Hybrid']);
+      await click('[data-scope=all]');
       scale.state.ready = false;
       await pick(0);
       await click('#prepare');

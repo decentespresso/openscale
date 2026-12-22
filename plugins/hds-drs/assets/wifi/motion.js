@@ -14,7 +14,7 @@ function placeCover(card, offset) {
   card.style.setProperty('--depth', depth);
 }
 
-function bindCovers(recipes) {
+function bindCovers(recipes, openRecipe) {
   const covers = $('covers');
   const buttons = [...covers.children];
   const count = buttons.length;
@@ -58,6 +58,7 @@ function bindCovers(recipes) {
     settle();
     const r = recipes[index];
     selectedKey = recipeKey(r);
+    setHeart($('favorite'), r);
     $('picker').value = String(index);
     buttons.forEach((card, i) => {
       const gap = Math.abs(i - index);
@@ -78,9 +79,9 @@ function bindCovers(recipes) {
   buttons.forEach((card, i) => card.onclick = event => {
     if (event.detail && skipClick) return;
     if (index !== i) select(i, !event.detail);
-    else if (!event.detail || card.dataset.slot === 'center') prepare(recipes[i]);
+    else if (!event.detail || card.dataset.slot === 'center') openRecipe(recipes[i]);
   });
-  click('prepare', () => prepare(recipes[index]));
+  click('prepare', () => openRecipe(recipes[index]));
   $('picker').onchange = event => select(Number(event.target.value));
   click('prev', () => select(index - 1));
   click('nextRecipe', () => select(index + 1));

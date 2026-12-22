@@ -4,11 +4,82 @@
 button:active:not(:disabled,.recipe) { transform:scale(.97) }
 dialog[open] { animation:arrive .24s ease-out }
 dialog::backdrop { backdrop-filter:blur(4px) }
-#workspace > :is(.setup,.preparation,#editForm,#shelf) { animation:arrive .45s cubic-bezier(.16,.76,.32,1) }
+#workspace > :is(.setup,.preparation,#editForm,#discovery) { animation:arrive .35s cubic-bezier(.16,.76,.32,1) }
 #filter[aria-pressed=true] { color:var(--green); background:var(--soft); border-color:currentColor }
+.browseBar,#scopes,#views,#applied,.amounts,.amounts span { display:flex; align-items:center }
+.browseBar { gap:18px; margin-bottom:14px }
+.find { position:relative; flex:1; max-width:410px }
+.find svg { position:absolute; top:13px; left:13px; color:var(--muted); pointer-events:none }
+#searchRecipes { padding-left:42px }
+#searchRecipes::placeholder { color:var(--muted); opacity:1 }
+#views { border:1px solid var(--line); border-radius:8px; background:var(--surface) }
+#views button,#scopes button,#applied button,#closeFilters {
+  min-height:44px; background:none; color:var(--muted); border-color:transparent;
+}
+#views button[aria-pressed=true],#scopes [aria-pressed=true] { color:var(--green); background:var(--soft) }
+#views button:hover,#scopes button:hover,#applied button:hover,#closeFilters:hover { color:var(--green) }
+#scopes { gap:2px }
+#scopes button { padding:0 12px }
+#hits { margin-left:auto; font-size:14px; color:var(--muted); white-space:nowrap }
+#applied { margin:-8px 0 8px; font-size:14px; color:var(--green); overflow-wrap:anywhere }
+#applied button,#scopes #editGear { padding:0; width:40px }
+#applied svg,#editGear svg { width:17px }
+#gearList { max-height:44dvh; overflow:auto; overscroll-behavior:contain }
+#gearList label { display:flex; align-items:center; gap:12px; min-height:48px; border-bottom:1px solid var(--line); cursor:pointer; overflow-wrap:anywhere }
+#gearList input { width:22px; min-height:22px; flex:none }
+#browserBody { display:grid; grid-template-columns:minmax(0,1fr); align-items:start }
+#refine { padding:12px 18px 16px; max-height:calc(100dvh - 24px); overflow:hidden; gap:12px }
+#refine[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto }
+#refine h2 { font-size:22px }
+#filters { overflow:auto; overscroll-behavior:contain; padding:6px; margin:-6px; gap:11px }
+#pourFilters { grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:10px }
+#pourFilters label:last-child { grid-column:1/-1 }
+#filters select { padding-inline:6px 0 }
+#filters label { font-size:13px }
+@media(min-width:941px) {
+  #browserBody:has(#refine[open]) { grid-template-columns:324px minmax(0,1fr); gap:24px }
+  #refine { position:sticky; inset:12px auto auto; margin:0; width:100%; max-width:none }
+  #refine[open] + .carousel #totals { gap:12px }
+  #refine[open] + .carousel #totals b { font-size:20px }
+  #refine[open] + .carousel .selection { padding-inline:0; gap:2% }
+  #refine[open] + .carousel #prepare { padding:0 12px; gap:8px }
+  #refine[open] + .carousel #covers { height:clamp(245px,31dvh,310px) }
+  #refine[open] + .carousel .caption strong { font-size:24px }
+  #refine[open] + .carousel .caption small { font-size:12px }
+}
+@media(max-width:940px) {
+  #refine {
+    margin:auto auto 0; width:min(100%,520px); max-width:none; border-radius:8px 8px 0 0;
+    padding:8px 16px max(16px,env(safe-area-inset-bottom));
+  }
+  body:has(#refine:modal) { overflow:hidden }
+  .browseBar { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px 12px; margin-bottom:8px }
+  #scopes { grid-row:2; grid-column:1/-1; justify-self:start }
+  .find { max-width:none }
+  #hits { grid-row:2; grid-column:2; margin-right:4px }
+}
+@media(max-width:680px) {
+  #workspace .title:has(#filter) { margin:12px 0 }
+  .browseBar { gap:6px }
+  #scopes { justify-self:stretch; justify-content:space-between }
+  #scopes button { padding:0 8px; font-size:14px; flex:auto }
+  #scopes #editGear { flex:none }
+  #views button[aria-label] { width:42px }
+  #hits { position:absolute; clip-path:inset(50%); height:1px }
+}
+@media(max-width:400px) {
+  #views button[aria-label] { width:38px }
+  #scopes button { font-size:13px; padding:0 4px }
+  #searchRecipes { padding-left:34px }
+  #searchRecipes::placeholder { font-size:14px }
+  .find svg { left:9px; width:17px }
+  #filters { gap:8px }
+  #filters select { padding-inline:3px 0 }
+}
 @media(max-height:620px) {
-  #filters,#filters .fields { gap:8px }
-  #modal:has(#filters) { margin-top:10px }
+  #refine { gap:5px; padding-block:6px; max-height:calc(100dvh - 8px) }
+  #filters,#pourFilters { gap:6px }
+  #filters label { gap:2px }
 }
 #methods { display:flex; background:var(--bg); padding:4px; border-radius:8px }
 #methods label { position:relative; flex:1; min-height:44px; place-items:center; cursor:pointer; color:var(--muted) }
@@ -45,12 +116,79 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 .rangeTrack input:disabled { cursor:default }
 #applyFilters { flex:1; background:var(--accent); color:#102820 }
 #covers { --stride:.89; height:clamp(280px,41dvh,424px); position:relative; isolation:isolate; touch-action:pan-y pinch-zoom; user-select:none }
-.deck { overflow:clip; padding:8px 0 0 }
+.deck { --card:47%; position:relative; overflow:clip; padding:8px 0 0 }
+#shelf { min-width:0; container-type:inline-size }
+#shelf.grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:20px }
+.result { position:relative; min-width:0 }
+.openRecipe { width:100%; text-align:left; height:100%; padding:0; overflow:hidden; color:var(--ink) }
+.grid .openRecipe { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr auto; align-items:start; gap:10px }
+.result .art { position:relative; aspect-ratio:3/2; border-radius:6px 6px 0 0; align-items:center }
+.result .plot { height:72%; margin-top:10% }
+.result .plot .axis,.result .untimed .trace { display:none }
+.result .untimed .brewer { width:100% }
+.resultName { display:grid; gap:3px; overflow-wrap:anywhere; min-width:0 }
+.resultName strong { font:730 20px/1.15 system-ui,sans-serif }
+.resultName > span,.amounts { font-size:14px; font-weight:650; color:var(--muted) }
+.amounts { gap:6px 18px; color:var(--green); flex-wrap:wrap }
+.amounts span { gap:5px; white-space:nowrap }
+.amounts svg { width:16px; height:16px }
+.grid .resultName,.grid .amounts { padding-inline:14px }
+.grid .amounts { padding-bottom:14px }
+.list .result { display:flex; align-items:center; border-bottom:1px solid var(--line); gap:20px }
+.list .openRecipe { flex:1; justify-content:start; background:none; border:0; padding-block:10px; gap:16px }
+.list .art { width:90px; flex:none; border-radius:6px }
+.list .plot { margin-top:0; height:100% }
+.list .trace { display:none }
+.list .plot .brewer { width:100% }
+.list .amounts { margin-left:auto }
+.list .amounts span { min-width:82px }
+#shelf button.heart {
+  width:44px; height:44px; min-height:44px; padding:0; color:var(--muted);
+  border:0; background:none; border-radius:50%;
+}
+#shelf:not(.list) button.heart {
+  position:absolute; top:8px; right:8px; color:white; background:#0d191dc9; box-shadow:0 1px 5px #0002;
+}
+#shelf #favorite.heart { top:22px; right:calc((100% - var(--card)) / 2 + 14px) }
+#shelf button.heart[aria-pressed=true],#shelf button.heart:hover { color:var(--green); background:var(--soft) }
+.heart[aria-pressed=true] svg { fill:currentColor }
+.noResults { display:grid; gap:16px; justify-items:center; padding:54px 0; text-align:center }
+@container (max-width:900px) {
+  .grid .resultName strong { font-size:17px }
+  .grid .resultName > span,.grid .amounts { font-size:13px }
+  .grid .resultName,.grid .amounts { padding-inline:9px }
+  .grid .amounts { gap:10px; padding-bottom:10px }
+  .grid .amounts span { gap:3px }
+}
+@media(max-width:1130px) {
+  #browserBody:has(#refine[open]) .grid { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  #shelf.grid { gap:12px }
+  .browseBar { column-gap:10px }
+}
+@media(max-width:860px) {
+  #shelf.grid { grid-template-columns:repeat(3,minmax(0,1fr)) }
+}
+@media(max-width:680px) {
+  #shelf.grid,#browserBody:has(#refine[open]) .grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+  #shelf.grid .heart { top:3px; right:3px; scale:.86 }
+  .list .openRecipe { display:grid; grid-template-columns:78px minmax(0,1fr); gap:4px 10px }
+  .list .art { width:100%; grid-row:1/3; aspect-ratio:1.15 }
+  .list .amounts { margin:0; gap:12px }
+  .list .amounts span { min-width:0 }
+  .list .result { gap:2px }
+  .list .resultName strong { font-size:17px }
+  .list .resultName > span,.list .amounts { font-size:13px }
+  .grid .plot { height:60%; margin-top:17% }
+}
+@media(max-width:370px) {
+  .grid .amounts { font-size:12px; flex-wrap:wrap; gap:4px 6px }
+  .amounts svg { width:14px }
+}
 .recipe {
   --overlap:23%;
   --scale:calc(1 - var(--depth) * .24 + max(0,var(--depth) - .5) * .06);
   --fade:clamp(0,3 - 2 * var(--depth),1);
-  width:47%; height:100%; padding:0; border:0; display:block; position:absolute; top:0; left:50%;
+  width:var(--card); height:100%; padding:0; border:0; display:block; position:absolute; top:0; left:50%;
   isolation:isolate; overflow:hidden; background:var(--line); text-align:left; color:white;
   transform:translateX(calc(-50% + var(--offset) * var(--stride) * 100% - var(--wing) * var(--overlap))) scale(var(--scale));
   opacity:var(--fade); transition:box-shadow .2s;
@@ -110,7 +248,8 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 .detail.hasPhoto { height:auto; aspect-ratio:3/2 }
 .preparation .picture img { object-fit:contain }
 #technique .detail.hasPhoto { aspect-ratio:2.1 }
-.hasPhoto .picture { display:block; position:absolute; inset:0 }
+.hasPhoto .picture,.result .picture { display:block; position:absolute; inset:0; overflow:hidden; border-radius:inherit }
+.result .art:not(.hasPhoto) img { opacity:0 }
 .picture img { pointer-events:none }
 .recipe .hasPhoto .picture::after {
   content:""; position:absolute; inset:0;
@@ -247,7 +386,8 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 @keyframes zoom { from { opacity:0; transform:scale(.95) } }
 @media(max-width:940px) {
   #covers { height:clamp(260px,36dvh,350px) }
-  .recipe { width:56%; --overlap:36% }
+  .deck { --card:56% }
+  .recipe { --overlap:36% }
   .axis { font-size:13px }
   .plot { height:58% }
   .caption > * { max-width:calc(100% - min(1,var(--depth)) * 34%) }
@@ -291,9 +431,9 @@ dialog::backdrop { backdrop-filter:blur(4px) }
   .preparation .actions button,.espressoControls .actions button { padding-inline:9px; font-size:15px }
   .preparation .actions { gap:6px }
   .brand svg { width:28px; height:32px; margin-right:5px }
-  .deck { margin-inline:-16px }
+  .deck { --card:77%; margin-inline:-16px }
   #covers { height:clamp(215px,33dvh,320px) }
-  .recipe { width:77%; --overlap:39.5% }
+  .recipe { --overlap:39.5% }
   .caption { --align:0%; opacity:clamp(0,2 - var(--depth) * 2,1) }
   .caption > * { max-width:100% }
   .caption strong { font-size:25px }

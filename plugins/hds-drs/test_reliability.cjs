@@ -68,6 +68,7 @@ module.exports = async function reliability({page, shot, scale, check}) {
       await click('#connect');
       await click('#pair');
     }
+    await el('#connect.online').waitFor();
     await page.waitForFunction(()=>connected && frame?.pour === 16);
   };
   await connect();
@@ -143,6 +144,11 @@ module.exports = async function reliability({page, shot, scale, check}) {
     const entry = await historyDb.find(id);
     return (await historyDb.read(entry.key)).recipe.name;
   },data.trace_id),'Iced Switch');
+  await page.evaluate(async id=>historyDb.rename((await historyDb.find(id)).key,'My morning brew'),data.trace_id);
+  await mode('Recipes');
+  await click('[data-scope=recent]');
+  assert.deepEqual(await el('#picker option').allTextContents(),['Iced Switch · Mine']);
+  await click('[data-scope=all]');
   check?.();
   console.log('Recipe drafts, iced copies, exact targets, disconnects, recovery and trace plans passed');
 };

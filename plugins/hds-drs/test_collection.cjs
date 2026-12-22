@@ -102,7 +102,7 @@ async function collectionTest({page,el,click,check,wait,shot,choose,brew,stop}) 
   await click('#filter');
   await el('#byBrewer').selectOption('Hario V60');
   assert.equal(await el('#applyFilters').textContent(),'Show 9 recipes');
-  assert.equal(await el('.recipe').count(),defaultCount);
+  assert.equal(await el('.recipe').count(),9);
   await el('#byWater input').first().press('End');
   assert.equal(await el('#byWater b').textContent(),'500 g');
   await click('#applyFilters');
@@ -123,7 +123,7 @@ async function collectionTest({page,el,click,check,wait,shot,choose,brew,stop}) 
   assert.equal(await el('#applyFilters').textContent(),'Show 1 recipe');
   await layout(page,320,568,['#byBrewer','#byWater','#resetFilters','#applyFilters']);
   await shot('filters');
-  await click('#close');
+  await click('#closeFilters');
   assert.equal(await el('#picker option').textContent(),'V60 for Two');
   await click('#filter');
   assert.equal(await el('#byWater b').textContent(),'500 g');

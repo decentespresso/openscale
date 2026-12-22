@@ -33,7 +33,7 @@ beside the recipe values below the photo.
 Dashed espresso lines are estimates.
 
 On a 4 KiB block filesystem the main test image (DRS only, with the
-launcher and gzip siblings) used 102 non-erased blocks, 408 KiB in total.
+launcher and gzip siblings) used 109 non-erased blocks, 436 KiB in total.
 The 448 KiB plugin budget includes some headroom for filesystem metadata.
 
 After editing shared dashboard sources in `external/`, run
@@ -88,13 +88,19 @@ selection intact. Only a compatible, complete pour-over Ghost offers
 **Load on scale**.
 
 **Recipes** includes three scale presets, 48 more pour-overs, six
-manual espresso profiles and up to 32 personal recipes. Use the funnel to
-filter by method, category, brewer, dose and hot water or espresso yield.
-Choosing a category selects pour-over. Select a style such as **Iced**,
-**One pour** or **With a valve**, or a filter type such as **Cone paper**
-or **Flat-bottom paper**, then narrow the list by brewer. A guide can fit
-several categories. Water targets exclude ice and bypass water. **Prepare**
-opens the selected recipe or espresso profile without sending anything.
+manual espresso profiles and up to 32 personal recipes. Search by recipe,
+brewer or author. Switch from the carousel to a grid or a compact list.
+The heart marks a favorite. **Recent** lists recipes from saved brews,
+newest first. Choose your brewers under **My gear** and use the pencil
+to edit them. Favorites, gear, view and filters stay in this browser on
+this dashboard. Search text clears on reload.
+
+The funnel opens a side panel on desktop or a bottom sheet on mobile.
+Combine drink, brew style and filter type, then narrow by brewer, dose
+and hot water or espresso yield. For example, **Iced**, **With a valve**
+and **Cone paper** together find Switch on Ice. Water targets exclude
+ice and bypass water. **Prepare** or opening a grid or list item shows
+the recipe or espresso profile without sending anything to the scale.
 Choose **Pour-over > Manual** for a free brew without a recipe.
 
 For brews without a timed pour plan, the weight axis starts about 25%

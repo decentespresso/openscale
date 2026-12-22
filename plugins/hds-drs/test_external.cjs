@@ -743,7 +743,7 @@ async function test(page, url, output) {
   const output = process.env.DRS_SCREENSHOTS;
   let page;
   try {
-    for (const suite of [require('./test_reliability.cjs'),heartbeatTest,connectionTest,require('./test_ble_diagnostics.cjs'),historyTest,
+    for (const suite of [require('./test_discovery.cjs'),require('./test_reliability.cjs'),heartbeatTest,connectionTest,require('./test_ble_diagnostics.cjs'),historyTest,
         ...require('./test_brew_regressions.cjs'), require('./test_categories.cjs'), ...require('./test_collection.cjs')]) {
       page = await browser.newPage({viewport:{width:1440,height:900}});
       await suite(await openPage(page,url,output));

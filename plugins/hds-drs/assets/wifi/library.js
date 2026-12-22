@@ -65,6 +65,7 @@ function showPhoto(art, recipe) {
   const axis = plot.querySelector('.axis');
   art.classList.add('hasPhoto');
   plot.remove();
+  if (art.closest('.result')) return;
   if (art.classList.contains('detail')) {
     const trace = plot.querySelector('.trace');
     if (isEspresso(recipe)) axis.lastElementChild.remove();
@@ -90,6 +91,7 @@ async function bindPhoto(image, recipes) {
   const recipe = recipes[+image.dataset.photo];
   const entry = isEspresso(recipe) ? recipe : collection.get(recipe);
   const asset = entry?.photo?.file || photos[presets.indexOf(recipe)];
+  if (asset && image.closest('.result')) image.loading = 'lazy';
   const file = defaults.includes(recipe) ? null : await photo(recipe.name).catch(() => null);
   if (!image.isConnected || (!asset && !file)) return;
   const url = asset || URL.createObjectURL(file);
@@ -158,7 +160,6 @@ function stepsList(r) {
     <span>${s.target_dg ? s.target_dg / 10 + ' g' : ''}</span><span>${s.seconds ? clock(s.seconds) : 'Auto'}</span></li>`).join('');
 }
 
-let recipeFilters = {};
 const recipeDose = r => isEspresso(r) ? r.settings.espresso : r.dose_dg / 10;
 
 function brewerName(r) {
@@ -209,24 +210,24 @@ async function bindPourPicker() {
   picker.insertAdjacentHTML('beforeend', recipeGroup(recipes, 'My recipes', r => !defaults.includes(r)));
 }
 
-function showRecipes(recipes) {
-  $('filter').setAttribute('aria-pressed', Object.values(recipeFilters).some(Boolean));
+function showCarousel(recipes, openRecipe) {
   const group = (name, matches) => recipeGroup(recipes, name, matches);
+  const options = discovery.scope === 'recent' ? group('Recently brewed', () => true) :
+    group('Scale presets',r => presets.includes(r)) + group('Web recipes',r => collection.has(r)) +
+    group('Manual espresso',isEspresso) + group('My recipes',r => !defaults.includes(r));
   $('shelf').innerHTML = `<div class="deck" role="region" aria-roledescription="carousel" aria-label="Recipes">
       <div id="covers">${recipes.map((r, i) =>
         `<button class="recipe" data-i="${i}">
           ${recipeArt(r, false, i)}
           <span class="caption"><small>${recipeCaption(r)}</small>
           <strong>${esc(r.name)}</strong></span></button>`).join('')}</div>
+      <button id="favorite" class="heart">${icon('heart')}</button>
       <div class="paging">${action('prev','arrow-left','Previous recipe')}
-        <select id="picker" aria-label="Choose recipe">
-          ${group('Scale presets',r => presets.includes(r))}${group('Web recipes',r => collection.has(r))}
-          ${group('Manual espresso',isEspresso)}${group('My recipes',r => !defaults.includes(r))}
-        </select>
+        <select id="picker" aria-label="Choose recipe">${options}</select>
         <span id="position" aria-live="polite"></span>${action('nextRecipe','arrow-right','Next recipe')}</div>
     </div><div class="selection"><div id="plan"></div><div id="totals"></div>
       ${action('prepare','arrow-right','Prepare',true)}</div>`;
-  bindCovers(recipes);
+  bindCovers(recipes, openRecipe);
   $('prev').disabled = $('nextRecipe').disabled = recipes.length === 1;
 }
 
@@ -244,11 +245,13 @@ function inCategory(r, category) {
   return setup ? setup.categories.includes(category) : category === 'cone' && brewerName(r) === 'Hario V60';
 }
 
-function matchingRecipes(recipes, {method, category, brewer, dose, amount}) {
+function matchingRecipes(recipes, {method, category, style, paper, brewer, dose, amount}) {
   const within = (value, range) => !range || (value >= range[0] && value <= range[1]);
   return recipes.filter(r =>
     (!method || method === (isEspresso(r) ? 'espresso' : 'pour')) &&
     (!category || inCategory(r, category)) &&
+    (!style || inCategory(r, style)) &&
+    (!paper || inCategory(r, paper)) &&
     (!brewer || brewer === brewerName(r)) &&
     within(recipeDose(r), dose) && within(recipeAmount(r), amount));
 }
@@ -257,6 +260,8 @@ function weightRange(id, label, values, previous, preview) {
   const weights = [...new Set(values)].sort((a,b) => a-b);
   const last = weights.length - 1;
   const field = $(id);
+  field.hidden = !weights.length;
+  if (field.hidden) return () => null;
   field.innerHTML = `<div class="spread"><span id="${id}Label">${label}</span><b></b></div>
     <div class="rangeTrack">
       <input type="range" min="0" max="${last}" aria-label="Minimum ${label.toLowerCase()}">
@@ -284,44 +289,49 @@ function weightRange(id, label, values, previous, preview) {
   return () => low.valueAsNumber === 0 && high.valueAsNumber === last ? null : [weights[low.value],weights[high.value]];
 }
 
-function filterRecipes(recipes) {
-  modal('Filter recipes', `<div id="filters" class="stack">
+const facets = {
+  category: {hot:'Hot', iced:'Iced'},
+  style: {single:'One pour', valve:'With a valve', diffuser:'With a diffuser'},
+  paper: {cone:'Cone paper', flat:'Flat-bottom paper', wedge:'Wedge paper', disc:'Paper disc',
+    paperless:'No paper', bag:'Drip bag'}
+};
+
+function filterRecipes(recipes, preview, apply) {
+  const panel = $('refine');
+  const before = selectedKey;
+  const select = (key, label, empty) => `<label>${label}<select id="by${key[0].toUpperCase()+key.slice(1)}">
+    <option value="">${empty}</option>${Object.entries(facets[key]).map(([value, name]) =>
+      `<option value="${value}">${name}</option>`).join('')}</select></label>`;
+  panel.innerHTML = `<div class="spread"><h2 id="filterTitle">Filters</h2>${action('closeFilters','x','Close filters')}</div>
+    <div id="filters" class="stack">
     <div id="methods" role="group" aria-label="Brew method">
       <label><input type="radio" name="method" value="">All</label>
       <label><input type="radio" name="method" value="pour">Pour-over</label>
       <label><input type="radio" name="method" value="espresso">Espresso</label>
     </div>
-    <div class="fields">
-      <label>Category<select id="byCategory">
-        <option value="">All categories</option>
-        <optgroup label="Brew style">
-          <option value="hot">Hot</option><option value="iced">Iced</option>
-          <option value="single">One pour</option><option value="valve">With a valve</option>
-          <option value="diffuser">With a diffuser</option>
-        </optgroup>
-        <optgroup label="Filter type">
-          <option value="cone">Cone paper</option><option value="flat">Flat-bottom paper</option>
-          <option value="wedge">Wedge paper</option><option value="disc">Paper disc</option>
-          <option value="paperless">No paper</option><option value="bag">Drip bag</option>
-        </optgroup>
-      </select></label>
-      <label>Brewer<select id="byBrewer"></select></label>
+    <div id="pourFilters" class="fields">
+      ${select('category','Drink','Hot or iced')}
+      ${select('style','Brew style','All styles')}
+      ${select('paper','Filter type','All filters')}
     </div>
+    <label>Brewer<select id="byBrewer"></select></label>
     <div id="byDose" class="weightRange" role="group" aria-labelledby="byDoseLabel"></div>
-    <div id="byWater" class="weightRange" role="group" aria-labelledby="byWaterLabel"></div>
+    <div id="byWater" class="weightRange" role="group" aria-labelledby="byWaterLabel"></div></div>
     <div class="spread">${action('resetFilters','rotate-ccw','Clear filters')}
-      <button class="primary" id="applyFilters" aria-live="polite"></button></div></div>`);
+      <button class="primary" id="applyFilters" aria-live="polite"></button></div>`;
   const methods = $('methods').querySelectorAll('input');
-  for (const input of methods) input.checked = input.value === (recipeFilters.method || '');
+  for (const input of methods) input.checked = input.value === (discovery.filters.method || '');
   const method = () => $('methods').querySelector(':checked').value;
-  const category = $('byCategory');
-  category.value = recipeFilters.category || '';
+  const fields = {category:$('byCategory'), style:$('byStyle'), paper:$('byPaper')};
+  for (const [key, field] of Object.entries(fields)) field.value = discovery.filters[key] || '';
   const brewer = $('byBrewer');
   let dose, amount;
-  const selection = () => ({method:method(), category:category.value, brewer:brewer.value, dose:dose(), amount:amount()});
+  const criteria = () => ({method:method(), category:fields.category.value, style:fields.style.value, paper:fields.paper.value});
+  const selection = () => ({...criteria(), brewer:brewer.value, dose:dose(), amount:amount()});
+  const update = () => preview(selection());
   function refresh(previous) {
-    category.parentElement.hidden = method() === 'espresso';
-    const candidates = matchingRecipes(recipes, {method:method(), category:category.value});
+    $('pourFilters').hidden = method() === 'espresso';
+    const candidates = matchingRecipes(recipes, criteria());
     const brewers = [...new Set(candidates.map(brewerName))].sort((a,b) => a.localeCompare(b));
     brewer.innerHTML = '<option value="">All brewers</option>' +
       brewers.map(name => '<option>' + esc(name) + '</option>').join('');
@@ -329,47 +339,60 @@ function filterRecipes(recipes) {
     const available = matchingRecipes(candidates, {brewer:brewer.value});
     const shots = available.filter(isEspresso).length;
     const label = !shots ? 'Hot water' : shots === available.length ? 'Espresso yield' : 'Hot water or yield';
-    dose = weightRange('byDose', 'Coffee dose', available.map(recipeDose), previous.dose, preview);
-    amount = weightRange('byWater', label, available.map(recipeAmount), previous.amount, preview);
-    preview();
-  }
-  function preview() {
-    const count = matchingRecipes(recipes, selection()).length;
-    $('applyFilters').disabled = !count;
-    $('applyFilters').textContent = count ? 'Show ' + count + (count === 1 ? ' recipe' : ' recipes') : 'No matches';
-  }
-  function apply(filters) {
-    recipeFilters = filters;
-    $('dialog').close();
-    showRecipes(matchingRecipes(recipes, filters));
+    dose = weightRange('byDose', 'Coffee dose', available.map(recipeDose), previous.dose, update);
+    amount = weightRange('byWater', label, available.map(recipeAmount), previous.amount, update);
+    update();
   }
   $('methods').onchange = () => {
-    if (method() !== 'pour') category.value = '';
+    if (method() !== 'pour') for (const field of Object.values(fields)) field.value = '';
     refresh(selection());
   };
-  category.onchange = () => {
-    if (category.value) $('methods').querySelector('[value="pour"]').checked = true;
+  $('pourFilters').onchange = event => {
+    if (event.target.value) $('methods').querySelector('[value="pour"]').checked = true;
     refresh(selection());
   };
   brewer.onchange = () => refresh(selection());
   click('applyFilters', () => apply(selection()));
   click('resetFilters', () => apply({}));
-  refresh(recipeFilters);
+  click('closeFilters', () => {
+    selectedKey = before;
+    apply(discovery.filters);
+  });
+  panel.oncancel = event => {
+    event.preventDefault();
+    $('closeFilters').click();
+  };
+  sizeFilters();
+  refresh(discovery.filters);
 }
 
+function sizeFilters() {
+  const panel = $('refine');
+  const phone = matchMedia('(max-width:940px)').matches;
+  if (panel.open && phone === panel.matches(':modal')) return;
+  panel.close();
+  if (phone) panel.showModal();
+  else {
+    panel.show();
+    panel.scrollIntoView({block:'nearest'});
+  }
+}
+
+window.addEventListener('resize', () => {
+  if ($('refine')?.open) sizeFilters();
+});
+
 async function library() {
-  const recipes = [...defaults, ...await drsBrowserRecipes.read()];
+  const [saved, history] = await Promise.all([drsBrowserRecipes.read(), historyDb.list().catch(() => [])]);
+  const recipes = [...defaults, ...saved];
   if (mode !== 'Recipes' || live) return;
   workspace.innerHTML = titleBar('Recipes', action('filter','funnel','Filter recipes') +
     action('load', 'upload', 'Import recipe') +
     `<button id="new" class="primary" aria-label="New recipe" title="New recipe">${icon('plus')}<span>New recipe</span></button>`) +
-    `<div id="draftBar" class="spread" hidden></div><div id="shelf"></div>
+    `<div id="draftBar" class="spread" hidden></div><div id="discovery"></div>
     <div class="weigh"><span>${icon('scale')}Scale</span><strong id="scaleNow"></strong>${action('quickTare','rotate-ccw','Tare')}</div>`;
-  click('filter', () => filterRecipes(recipes));
   if (recipeDraft) showDraft();
-  const matches = matchingRecipes(recipes, recipeFilters);
-  if (!matches.length) recipeFilters = {};
-  showRecipes(matches.length ? matches : recipes);
+  browseRecipes(recipes, history);
   updateSetup();
   click('quickTare', () => connected ? transport.send(5) : connections());
   click('load', () => importFile('.json', drsRecipeFileLimit, text => editor(readDrsRecipeFile(text))));
@@ -390,6 +413,7 @@ function prepare(r) {
   if (!preset) click('remove', async () => {
     if (!await askDelete('Delete recipe?', r.name + ' will be permanently removed from this browser.', 'Delete recipe')) return;
     await drsBrowserRecipes.update(items => items.filter(item => item.name !== r.name));
+    moveFavorite(r);
     await photo(r.name, null);
     await library();
   });
@@ -542,11 +566,11 @@ async function editor(r, original, draft) {
       if (items.length >= drsRecipeLibraryLimit) throw new Error('Library full.');
       return [...items, recipe];
     });
+    if (renamed && replaced) moveFavorite(original, recipe);
     if (blob && (file || replaced)) await photo(recipe.name, blob);
     if (renamed && replaced) await photo(original.name, null);
     if (saving !== recipeDraft) return;
     clearDraft();
-    recipeFilters = {};
     if (!live && mode === 'Recipes' && event.target.isConnected) prepare(recipe);
     else if (!live && mode === 'Recipes' && $('draftBar')) await library();
   });

@@ -46,6 +46,7 @@ function receive(f) {
     $('sequence').innerHTML = current.recipe ? '<ol>' + stepsList(current.recipe) + '</ol>' : '';
     mountGauge(f);
     $('deleteDialog').close('cancel');
+    $('refine')?.close();
     $('dialog').close();
     showInstrument(true);
   }
@@ -64,7 +65,9 @@ function receive(f) {
       if (key === interruptedKey || missingTail(f, shot.samples.at(-1).timer_elapsed_ms, f.interval)) shot = { ...shot, partial: true };
       if (current.recipe) shot = { ...shot, recipe: current.recipe };
       const name = (simulation ? 'Sim · ' : '') + $('runTitle').textContent;
-      if (!onScale || !practice) saveBrew({ shot, traceId:makeDrsTraceId(shot), name });
+      const recipe = current.recipe || current.profile;
+      if (!onScale || !practice) saveBrew({ shot, traceId:makeDrsTraceId(shot), name,
+        recipeId: recipe ? libraryId(recipe) : null });
     }
   } else if (!running) {
     leave();
