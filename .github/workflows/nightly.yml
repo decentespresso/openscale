@@ -122,6 +122,7 @@ jobs:
           set -euo pipefail
           pio run -e esp32s3
           python tools/check_device_name_request.py
+          python tools/check_websocket_commands.py
           mkdir -p .pio.nosync/artifacts/esp32s3
           cp .pio.nosync/build/esp32s3/{firmware.bin,bootloader.bin,partitions.bin} .pio.nosync/artifacts/esp32s3/
           pio run -e esp32s3-no-grinder

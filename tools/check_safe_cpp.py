@@ -12,7 +12,8 @@ from urllib.request import urlopen
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REQUIRED = ("wifi_switch.h", "timing.h", "pull_ota_catalog.h")
+REQUIRED = ("wifi_switch.h", "timing.h", "pull_ota_catalog.h", "app_prompt_scroll.h",
+            "integration_state.h", "energy_policy.h", "energy_runtime_policy.h")
 ADVISORY = ("decent_protocol_frame.h", "wifi_credentials.h",
             "pull_ota_version.h", "mdns_name.h", "grinder_protocol.h")
 HEADERS = REQUIRED + ADVISORY

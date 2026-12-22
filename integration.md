@@ -60,7 +60,7 @@ the step. The temporary download is removed on exit.
 
 | Policy | Targets |
 | --- | --- |
-| Required | WiFi switching, timing, [instantiated OTA catalog](tools/safe_cpp/catalog.cpp) |
+| Required | WiFi switching, timing, [instantiated OTA catalog](tools/safe_cpp/catalog.cpp), App Text scrolling, integration state, energy policy, runtime energy policy |
 | Advisory | Decent framing including OTA target helpers, WiFi credentials, OTA versions, mDNS names, grinder responses |
 
 Read the job summary for counts and the log for actual locations, including
@@ -79,10 +79,13 @@ and 2 indicates invalid arguments or an incomplete check.
 ```sh
 pio run -e esp32s3
 python3 tools/check_device_name_request.py
+python3 tools/check_websocket_commands.py
 ```
 
-The [name request test](tools/check_device_name_request.py) uses the build's
-ArduinoJson headers. Escaped NULs must not silently truncate names. For device
+The [name request test](tools/check_device_name_request.py) and
+[WebSocket test](tools/check_websocket_commands.py) use the build's ArduinoJson
+headers. Embedded NULs must not truncate names or commands, and a negative
+tare request must not queue a tare or record energy activity. For device
 testing compare BLE and USB frames and timing on the same firmware, following
 the [protocol notes](docs/AI_PROTOCOL_NOTES.md). Parser tests cannot verify a
 physical relay or radio delivery.

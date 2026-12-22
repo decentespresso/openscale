@@ -620,6 +620,10 @@ bool handleWebsocketControlCommand(
     std::string_view action = "") {
   command = websocketTrimView(command);
   action = websocketTrimView(action);
+  if (websocketEqualsIgnoreCase(command, "tare") && !action.empty() &&
+      !websocketEqualsIgnoreCase(action, "on")) {
+    return false;
+  }
 
 #if HDS_ENABLE_ENERGY_MENU
   const bool onOff = websocketEqualsIgnoreCase(action, "on") ||
@@ -879,8 +883,15 @@ bool handleWebsocketNamedJsonCommand(AsyncWebSocketClient *client, JsonDocument 
   return handleWebsocketControlCommand(client, command, action);
 }
 
+static bool websocketHasEmbeddedNul(JsonString text) {
+  return text.size() != 0 && memchr(text.c_str(), '\0', text.size()) != nullptr;
+}
+
 bool handleWebsocketRateCommand(AsyncWebSocketClient *client, uint8_t *data, size_t len) {
   std::string_view msg(reinterpret_cast<const char *>(data), len);
+  if (msg.find('\0') != std::string_view::npos) {
+    return false;
+  }
   msg = websocketTrimView(msg);
   if (msg.empty()) {
     return false;
@@ -893,6 +904,12 @@ bool handleWebsocketRateCommand(AsyncWebSocketClient *client, uint8_t *data, siz
   const DeserializationError error = deserializeJson(doc, data, len);
   if (error) {
     return false;
+  }
+  for (JsonPairConst field : doc.as<JsonObjectConst>()) {
+    if (websocketHasEmbeddedNul(field.key()) ||
+        websocketHasEmbeddedNul(field.value().as<JsonString>())) {
+      return false;
+    }
   }
 
   if (doc["rate_hz"].is<float>()) {
@@ -918,7 +935,11 @@ bool handleWebsocketRateCommand(AsyncWebSocketClient *client, uint8_t *data, siz
       "events", "tare", "timer", "display", "low_power", "sleep", "soft_sleep", "power"};
   for (const char *key : kControlKeys) {
     if (doc[key].is<const char *>()) {
-      return handleWebsocketControlCommand(client, key, doc[key].as<const char *>());
+      const auto action = websocketTrimView(doc[key].as<const char *>());
+      if (strcmp(key, "tare") == 0 && action.empty()) {
+        return false;
+      }
+      return handleWebsocketControlCommand(client, key, action);
     }
     if (doc[key].is<bool>() && strcmp(key, "power") != 0) {
       return handleWebsocketControlCommand(client, key, doc[key].as<bool>() ? "on" : "off");
