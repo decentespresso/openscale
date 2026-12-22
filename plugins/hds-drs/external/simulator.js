@@ -7,9 +7,12 @@ function simulatedPour(recipe, t) {
     const elapsed = t - at;
     const duration = step.seconds || pace;
     if (elapsed < duration) {
-      const weight = previous + (target - previous) * Math.min(1, elapsed / pace);
+      const valve = valveTime(step);
+      const rate = (target - previous) / (pace - valve);
+      const fraction = Math.min(1, Math.max(0,elapsed - valve) / (pace - valve));
+      const weight = previous + (target - previous) * fraction;
       return { step:i+1, guide:step.target_dg ? 4 : 5, target, weight,
-        flow:elapsed < pace ? (target - previous) / pace : 0,
+        flow:elapsed >= valve && elapsed < pace ? rate : 0,
         next:(steps.slice(i+1).find(s => s.target_dg)?.target_dg || 0) / 10,
         pace:drsRecipeStepPace(step) ? weight : -1, remaining:(duration - elapsed) * 1000 };
     }

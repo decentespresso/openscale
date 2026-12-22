@@ -167,4 +167,7 @@
 <symbol id="search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></symbol>
 <symbol id="bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0" /><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" /></symbol>
 <symbol id="vibrate" viewBox="0 0 24 24"><path d="m2 8 2 2-2 2 2 2-2 2" /><path d="m22 8-2 2 2 2-2 2 2 2" /><rect width="8" height="14" x="8" y="5" rx="1" /></symbol>
+<symbol id="chevrons-down" viewBox="0 0 24 24"><path d="m7 6 5 5 5-5" /><path d="m7 13 5 5 5-5" /></symbol>
+<symbol id="chevrons-up" viewBox="0 0 24 24"><path d="m17 11-5-5-5 5" /><path d="m17 18-5-5-5 5" /></symbol>
+<symbol id="circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></symbol>
 </svg>

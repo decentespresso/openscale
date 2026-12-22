@@ -171,10 +171,81 @@ function glass(espresso, key) {
 
 function mountGauge(f) {
   $('instrument').dataset.phase = 'preparing';
+  delete $('livePace').dataset.step;
   $('instrument').toggleAttribute('data-espresso', !!f.mode);
   $('vessel').innerHTML = glass(f.mode, 'live');
   const count = current.recipe?.steps.length || (!f.mode && f.guide && f.count) || 1;
   $('progress').innerHTML = '<i></i>'.repeat(count);
+}
+
+function valveTime(step) {
+  return step.cue === 'Close, then pour' && step.seconds && drsRecipeStepPace(step) > 2 ? 2 : 0;
+}
+
+function stepPreview(step) {
+  if (!step) return 'Drawdown';
+  if (!step.target_dg) {
+    if (step.cue === 'Leave open') return 'Wait with valve open';
+    if (step.cue === 'Keep closed') return 'Wait with valve closed';
+    return step.cue || 'Wait';
+  }
+  const target = step.target_dg / 10 + ' g';
+  if (valveTime(step)) return 'Close valve, pour to ' + target;
+  return step.cue && step.cue !== 'Pour' ? step.cue + ' · ' + target : 'Pour to ' + target;
+}
+
+function showGuide(f, recipe, step, weight, flow, closing) {
+  const next = recipe.steps[f.step];
+  const pace = drsRecipeStepPace(step);
+  const rest = pace ? step.seconds - pace : 0;
+  const remaining = f.remaining / 1000;
+  const reached = step.target_dg && (f.reached || f.over || weight >= step.target_dg / 10);
+  const waiting = !step.target_dg || reached || (rest > 0 && remaining <= rest);
+  const pauseNext = !waiting && !closing && rest > 0;
+  const valve = valveTime(step);
+  const duration = closing ? pace - valve : pauseNext ? rest : next?.seconds && (drsRecipeStepPace(next) || next.seconds);
+  const left = closing ? remaining - step.seconds + valve : pauseNext ? remaining - rest : remaining;
+  const pour = 'Pour to ' + step.target_dg / 10 + ' g';
+  const action = closing ? 'Close the valve' : waiting ? step.target_dg ? 'Wait' : stepPreview(step) : pour;
+  const goal = f.target || recipe.steps.slice(0,f.step).findLast(s=>s.target_dg).target_dg / 10;
+  const target = 'Target ' + goal.toFixed(1) + ' g';
+  const hint = step.cue === 'Open: pour half' ? 'Keep the valve open' :
+    valve ? 'Keep the valve closed' : step.cue;
+  $('stepLabel').textContent = 'Step ' + f.step + ' of ' + recipe.steps.length;
+  if ($('cue').textContent !== action) $('cue').textContent = action;
+  $('detail').textContent = closing ? 'Hold for ' + valve + ' seconds' : !waiting && hint && hint !== 'Pour' ? hint : target;
+  $('countdown').textContent = left > 0 ? clock(Math.ceil(left)) : '';
+  $('next').textContent = closing ? pour : pauseNext ? 'Wait' : stepPreview(next);
+  $('nextTime').textContent = duration ? clock(duration) : '';
+  $('deltaLabel').textContent = weight > goal ? 'Over · g' : 'To target · g';
+  $('delta').textContent = Math.abs(goal - weight).toFixed(1);
+  if (f.status && !waiting && !closing && $('livePace').dataset.step === String(f.step)) return;
+  $('livePace').dataset.step = f.step;
+  const rate = closing || waiting ? 0 : pourRate(f,step,weight);
+  const status = reached ? 'Reached' : step.cue === 'Steep closed' ? 'Steeping' :
+    closing || waiting ? 'Waiting' : !step.seconds ? 'By weight' : 'Pour';
+  showPaceBar(rate,flow,status,waiting || closing ? 'No pouring' : pace && step.seconds ? 'Awaiting flow' : 'No pace target');
+}
+
+function showPaceBar(rate, flow, status, goal='No pouring') {
+  const state = brewAids.pace(rate,flow);
+  const bar = $('livePace');
+  if (bar.dataset.pace !== state) {
+    bar.dataset.pace = state;
+    $('paceTrack').hidden = !rate;
+    if (rate) {
+      $('paceStatus').innerHTML = state === 'slow' ? icon('chevrons-up') + 'Too slow' :
+        state === 'fast' ? icon('chevrons-down') + 'Too fast' : icon('circle-check') + 'On pace';
+    }
+  }
+  if (rate) {
+    const position = 50 + (flow-rate)/(rate*brewAids.tolerance)*14;
+    $('paceTrack').style.setProperty('--pos',Math.min(98,Math.max(2,position)) + '%');
+    $('paceGoal').textContent = 'Target ' + rate.toFixed(1) + ' g/s';
+  } else {
+    if ($('paceStatus').textContent !== status) $('paceStatus').textContent = status;
+    $('paceGoal').textContent = goal;
+  }
 }
 
 function advanceGauge(f, target, done, step) {

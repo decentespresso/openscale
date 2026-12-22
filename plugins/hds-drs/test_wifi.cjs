@@ -104,6 +104,10 @@ async function test(data) {
       assert.equal(await el('#reference').textContent(),'Plan');
       await page.waitForFunction(()=>paceLog.length);
       assert.deepEqual(await page.evaluate(()=>paceLog[0]),{notes:[50,79],volume:.99});
+      assert.equal(await el('#cue').textContent(),'Pour to 160 g');
+      assert.equal(await el('#next').textContent(),'Wait with valve open');
+      assert.equal(await el('#paceStatus').textContent(),'Too slow');
+      assert(await el('#paceTrack').isVisible());
       await shot('live');
       scale.drop();
       await el('#connect:not(.online)').waitFor({state:'attached'});

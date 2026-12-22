@@ -51,10 +51,19 @@
           <div id="guidance">
             <div id="vessel"></div>
             <div class="stage">
-              <div class="spread"><b id="cue"></b><b id="countdown"></b></div>
-              <div class="spread"><span id="detail"></span><span id="next"></span></div>
+              <small id="stepLabel"></small>
+              <div class="spread"><b id="cue" role="status"></b><b id="countdown"></b></div>
+              <div class="spread"><span id="detail"></span>
+                <span id="upcoming"><small>Up next</small><svg aria-hidden="true"><use href="icons.svg#arrow-right"/></svg>
+                  <span id="next"></span><span id="nextTime"></span></span>
+              </div>
               <div id="progress" aria-hidden="true"></div>
             </div>
+          </div>
+          <div id="livePace" hidden>
+            <strong id="paceStatus" role="status"></strong>
+            <div id="paceTrack" aria-hidden="true"><i></i></div>
+            <span id="paceGoal"></span>
           </div>
           <div class="chart"><canvas id="graph" aria-label="Recorded weight and flow against device time"></canvas></div>
           <div class="legend"><span>Weight</span><span>Flow</span><span id="reference">Reference</span></div>

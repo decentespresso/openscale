@@ -166,14 +166,15 @@ async function aidTest({page,el,click,shot,choose,brew,stop,check}) {
   assert.equal((await log()).requests,3);
   await page.clock.fastForward(26000);
   await page.clock.fastForward(20000);
-  await page.clock.fastForward(25000);
+  await page.clock.fastForward(2000);
+  await page.clock.fastForward(23000);
   await page.clock.fastForward(50000);
   await page.clock.fastForward(5000);
   await page.clock.fastForward(6000);
   await el('#done').waitFor();
   assert.deepEqual(await page.evaluate(()=>paceLog),[]);
-  assert.deepEqual((await log()).tones,[740,440,740,440,440,660,880]);
-  assert.deepEqual((await log()).vibrations,[80,150,80,150,150,[100,80,160]]);
+  assert.deepEqual((await log()).tones,[740,440,440,740,440,440,660,880]);
+  assert.deepEqual((await log()).vibrations,[80,150,150,80,150,150,[100,80,160]]);
   assert.equal((await log()).releases,3);
   await click('#done');
   await page.evaluate(()=>aidLog.delay=true);

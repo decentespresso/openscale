@@ -643,10 +643,22 @@ async function simulatorTest({page,el,click,mode,wait,check,choose,brew,stop,sho
   await click('#sim');
   await choose(9);
   await brew();
-  await page.clock.fastForward(46000);
-  assert.match(await el('#cue').textContent(),/Close, then pour/);
-  await page.clock.fastForward(75000);
+  const guidance = () => page.evaluate(()=>['cue','next','nextTime','paceStatus'].map(id=>$(id).textContent));
+  assert.deepEqual(await guidance(),['Pour to 160 g','Wait with valve open','0:20','On pace']);
+  await page.clock.fastForward(26000);
+  assert.deepEqual(await guidance(),['Wait with valve open','Close valve, pour to 320 g','0:25','Waiting']);
+  await page.clock.fastForward(20000);
+  assert.deepEqual(await guidance(),['Close the valve','Pour to 320 g','0:23','Waiting']);
+  assert.equal(await el('#weight').textContent(),'160.0');
+  assert(await el('#paceTrack').isHidden());
+  await page.clock.fastForward(5000);
+  assert.deepEqual(await guidance(),['Pour to 320 g','Steep closed','0:50','On pace']);
+  assert.equal(await el('#paceGoal').textContent(),'Target 7.0 g/s');
+  await page.clock.fastForward(20000);
+  assert.deepEqual(await guidance(),['Steep closed','Open valve now','0:05','Steeping']);
+  await page.clock.fastForward(50000);
   assert.match(await el('#cue').textContent(),/Open valve now/);
+  assert.equal(await el('#next').textContent(),'Drawdown');
   assert.equal(await el('#weight').textContent(),'320.0');
   const continuity = await page.evaluate(() => {
     const {samples,partial} = recorder.visible();
@@ -654,6 +666,9 @@ async function simulatorTest({page,el,click,mode,wait,check,choose,brew,stop,sho
       s.timer_elapsed_ms >= 70000 && s.timer_elapsed_ms <= 80000).length];
   });
   assert.deepEqual(continuity,[false,0,101]);
+  await page.clock.fastForward(5000);
+  assert.equal(await el('#cue').textContent(),'Drawdown');
+  assert(await el('#paceTrack').isHidden());
   await stop();
   await click('#done');
   await mode('Espresso');

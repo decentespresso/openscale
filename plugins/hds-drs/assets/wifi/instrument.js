@@ -99,12 +99,17 @@ function leave() {
 
 function renderFrame(f) {
   const done = f.phase === 3;
+  const recipe = current.recipe;
+  const step = recipe?.steps[f.step - 1];
+  const draining = recipe && f.guide === 6;
+  const guided = !!(f.phase === 2 && !f.mode && (draining || step && (f.guide === 4 || f.guide === 5)));
+  const valve = guided && step ? valveTime(step) : 0;
+  const closing = valve && f.remaining > (step.seconds - valve) * 1000;
   if (connected && live) {
     if (done || f.guide === 6) brewAids.cue('end');
-    else if (f.phase === 2 && f.step) brewAids.cue(f.step, f.guide === 5);
+    else if (f.phase === 2 && f.step) brewAids.cue(closing ? 'valve' : f.step, closing || f.guide === 5);
     brewAids.run(!done);
   }
-  const recipe = current.recipe;
   const samples = f.id && shot?.id === f.id ? shot.samples : [];
   const time = done ? f.seconds : (drsTimerElapsed(f.now, f) ?? 0) / 1000;
   const elapsed = samples.at(-1)?.timer_elapsed_ms;
@@ -131,24 +136,34 @@ function renderFrame(f) {
   $('deltaLabel').textContent = practice ? 'Delta · g/s' : ghost ? 'vs Ghost · g' : 'Delta · g';
   $('delta').classList.toggle('inRange', difference != null && Math.abs(difference) <=
     (practice ? targets.flow.tolerance : recipe || f.mode ? 2 : targets.pour.below));
-  const step = recipe?.steps[f.step - 1];
-  if (!f.status) brewAids.pace(pourRate(f,step,weight),flow);
-  const cue = f.cue || step?.cue || (f.guide === 5 ? 'Wait' : 'Pour');
-  $('cue').textContent = done ? (recipe ? recipeResult(difference) : 'Brew complete') : f.guide === 6 ? 'Drawdown' :
-    f.step ? f.step + '/' + (recipe?.steps.length || f.count) + ' · ' + cue :
-    practice ? 'Hold ' + targets.flow.target + ' g/s' : f.first_drop_ms != null ?
-      'First drop · ' + (f.first_drop_ms / 1000).toFixed(1) + ' s' : state;
-  const showRatio = f.dose_g && (!f.mode || f.first_drop_ms != null || done);
-  $('countdown').textContent = !done && f.guide && f.remaining ? clock(Math.ceil(f.remaining / 1000)) :
-    showRatio ? '1:' + (weight / f.dose_g).toFixed(2) : '';
-  const next = f.guide && (f.next || recipe?.steps.slice(f.step).find(s => s.target_dg)?.target_dg / 10);
-  $('next').textContent = done ? 'Peak ' + f.result.peak_flow_g_s.toFixed(1) + ' g/s' :
-    next ? 'Next ' + next + ' g' : f.over ? 'Over target' : f.reached ? 'Reached' : '';
-  $('detail').textContent = practice ? '±' + targets.flow.tolerance + ' g/s' : target == null ?
-    'Dose ' + (f.dose_g || 0) + ' g' : (ghost ? 'Ghost ' : 'Target ') + target.toFixed(1) + ' g';
+  $('instrument').classList.toggle('guided',guided);
+  $('livePace').hidden = !guided;
+  if (guided && draining) {
+    $('stepLabel').textContent = 'All steps complete';
+    if ($('cue').textContent !== 'Drawdown') $('cue').textContent = 'Drawdown';
+    $('detail').textContent = 'Let the coffee drain';
+    $('countdown').textContent = $('nextTime').textContent = '';
+    $('next').textContent = 'Stop recording when drained';
+    showPaceBar(0,flow,'Draining');
+  } else if (guided) {
+    showGuide(f,recipe,step,weight,flow,closing);
+  } else {
+    const cue = f.cue || (f.guide === 5 ? 'Wait' : 'Pour');
+    $('cue').textContent = done ? (recipe ? recipeResult(difference) : 'Brew complete') : f.guide === 6 ? 'Drawdown' :
+      f.step ? f.step + '/' + (recipe?.steps.length || f.count) + ' · ' + cue :
+      practice ? 'Hold ' + targets.flow.target + ' g/s' : f.first_drop_ms != null ?
+        'First drop · ' + (f.first_drop_ms / 1000).toFixed(1) + ' s' : state;
+    const showRatio = f.dose_g && (!f.mode || f.first_drop_ms != null || done);
+    $('countdown').textContent = !done && f.guide && f.remaining ? clock(Math.ceil(f.remaining / 1000)) :
+      showRatio ? '1:' + (weight / f.dose_g).toFixed(2) : '';
+    $('next').textContent = done ? 'Peak ' + f.result.peak_flow_g_s.toFixed(1) + ' g/s' :
+      f.guide && f.next ? 'Next target ' + f.next + ' g' : f.over ? 'Over target' : f.reached ? 'Reached' : '';
+    $('detail').textContent = practice ? '±' + targets.flow.tolerance + ' g/s' : target == null ?
+      'Dose ' + (f.dose_g || 0) + ' g' : (ghost ? 'Ghost ' : 'Target ') + target.toFixed(1) + ' g';
+  }
   $('comparison').textContent = done && f.missed && f.guide ? 'Below target at a pour deadline' :
     score ? Math.round(score.inBand) + '% in range · σ ' + score.deviation.toFixed(2) + ' g/s' :
-    f.guide === 4 && f.pace >= 0 ? 'Pace ' + sign(weight - f.pace) + ' g' :
+    guided ? 'Goal ' + water(recipe) + ' g' : f.guide === 4 && f.pace >= 0 ? 'Pace ' + sign(weight - f.pace) + ' g' :
     done && f.mode && f.first_drop_ms != null ? 'First drop ' + (f.first_drop_ms / 1000).toFixed(1) + ' s' :
     current.mode === 'Pour-over' && target ? 'Tolerance ±' + targets.pour.below + ' g' :
     f.dose_g ? 'Dose ' + f.dose_g + ' g' : '';

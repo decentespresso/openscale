@@ -24,6 +24,14 @@ or a saved recipe. Toggle **Practice** next to the picker for flow training.
 Turning it off restores the previous selection and manual targets.
 In **History**, choose **Use Ghost** on a row or in the brew details.
 
+When the dashboard has the active recipe, the live view shows the current
+instruction, the time left for timed steps, and the next action. This
+includes waits, valve changes and drawdown. Switch Hybrid reserves the
+first two seconds of its second pour for closing the valve, without
+changing the recipe's deadline. The pace bar compares live flow with the
+rate needed to finish the pour on time. It shares the tolerance set in
+**Brew cues** and works even when sounds are off.
+
 On either dashboard, open **Settings > Brew cues** or tap the bell during
 a brew. Step sounds and vibration start off. Enable either and use **Test step cue**
 to check your device. A short high note marks a pour, a lower note marks
@@ -57,8 +65,8 @@ beside the recipe values below the photo.
 Dashed espresso lines are estimates.
 
 On a 4 KiB block filesystem the main test image (DRS only, with the
-launcher and gzip siblings) used 109 non-erased blocks, 436 KiB in total.
-The 448 KiB plugin budget includes some headroom for filesystem metadata.
+launcher and gzip siblings) used 112 non-erased blocks, 448 KiB in total.
+This fills the 448 KiB plugin budget. Recheck the image size after changes.
 
 After editing shared dashboard sources in `external/`, run
 `node plugins/hds-drs/build_wifi.cjs` and check with `--check`.
