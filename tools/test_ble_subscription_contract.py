@@ -134,7 +134,7 @@ def main():
     assert_contains(
         parameter,
         "volatile uint16_t bleFff4SubscriptionHandle = 0xFFFF;",
-        "volatile uint16_t bleStatusResponsesPending = 0;",
+        "volatile std::atomic<uint16_t> bleStatusResponsesPending{0};",
         "volatile unsigned long bleStatusRequestAt = 0;",
         "volatile bool bleNotifyFailureLogged = false;",
         "volatile bool bleDirectNotifyRequired = false;",

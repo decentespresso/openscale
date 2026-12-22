@@ -1086,8 +1086,8 @@ index 9b82ae506ac0ab551bb387fbb75360c0d3993cfd..3338a3080103a9f68dc45f8a05e44010
 --- a/include/parameter.h
 +++ b/include/parameter.h
 @@ -185,6 +185,110 @@ inline bool websocketHasClients() {
- volatile bool g_timerRunning = false;
- volatile unsigned long g_timerElapsed = 0;
+ volatile WebsocketReadings websocketReadings{};
+ #endif
  
 +#if HDS_ENABLE_HDS_DRS
 +enum class DrsShotPhase : uint8_t { Idle, Waiting, Brewing, Finished };
@@ -1215,7 +1215,7 @@ index 9b82ae506ac0ab551bb387fbb75360c0d3993cfd..3338a3080103a9f68dc45f8a05e44010
 +constexpr uint32_t WSP_DRS_TIMER = WSP_DRS_TIMER_START | WSP_DRS_TIMER_STOP | WSP_DRS_TIMER_ZERO;
 +#endif
  portMUX_TYPE wsPendingMux = portMUX_INITIALIZER_UNLOCKED;
- volatile uint32_t wsPendingMask = 0;
+ volatile std::atomic<uint32_t> wsPendingMask{0};
  volatile uint8_t pendingSamplesInUse = 0;
 diff --git a/include/tap_detection.h b/include/tap_detection.h
 index 05ec99b52d6cdae919a6e0d94693a319413a5965..018d3cad76d9b4e33529f9daca0ddf3557b7ad13 100644
@@ -1365,7 +1365,7 @@ index 78e3c234a16cb8792929842efb256016f3f92929..e43a86559bf9a4d338ba30a663f08ec7
    }
    if (mask & WSP_SET_SAMPLES) {
      if (setScaleSamplesInUseWhenReady(samplesInUse, "remote samples")) {
-@@ -527,9 +562,52 @@ const char *websocketWifiModeName() {
+@@ -527,11 +562,54 @@ const char *websocketWifiModeName() {
    return "off";
  }
  
@@ -1410,6 +1410,8 @@ index 78e3c234a16cb8792929842efb256016f3f92929..e43a86559bf9a4d338ba30a663f08ec7
 +
  void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
    if (!wsClientHeapOk()) return;
+   const WebsocketReadings readings = readWebsocketReadings();
+   const unsigned long intervalMs = weightWebsocketNotifyInterval;
 -  client->printf("{\"type\":\"status\",\"status\":\"%s\",\"protocol_version\":1,\"firmware_version\":\"%s\",\"grams\":%.2f,\"ms\":%lu,\"battery_percent\":%d,\"battery_voltage\":%.2f,\"charging\":%s,\"timer_running\":%s,\"timer_seconds\":%lu,\"display_on\":%s,\"low_power\":%s,\"soft_sleep\":%s,\"events_enabled\":%s,\"rate_hz\":%lu,\"interval_ms\":%lu,\"wifi_on_boot\":%s,\"wifi_active\":%s,\"wifi_connected\":%s,\"wifi_mode\":\"%s\",\"wifi_credentials_saved\":%s,\"mdns_name\":\"%s\",\"ble_enabled\":%s,\"ble_connected\":%s,\"ble_buttons_enabled\":%s,\"ble_heartbeat_required\":%s,\"auto_sleep_enabled\":%s,\"auto_sleep_minutes\":15,\"quick_boot_enabled\":%s,\"time_on_top\":%s,\"drift_compensation_max_grams\":%.3f}",
 +#if HDS_ENABLE_HDS_DRS
 +  const DrsStatusSnapshot drs = hdsDrsReadSnapshot();
@@ -1418,17 +1420,17 @@ index 78e3c234a16cb8792929842efb256016f3f92929..e43a86559bf9a4d338ba30a663f08ec7
 +  client->printf("{\"type\":\"status\",\"status\":\"%s\",\"protocol_version\":1,\"firmware_version\":\"%s\",\"grams\":%.2f,\"ms\":%lu,\"battery_percent\":%d,\"battery_voltage\":%.2f,\"charging\":%s,\"timer_running\":%s,\"timer_seconds\":%lu,\"display_on\":%s,\"low_power\":%s,\"soft_sleep\":%s,\"events_enabled\":%s,\"rate_hz\":%lu,\"interval_ms\":%lu,\"wifi_on_boot\":%s,\"wifi_active\":%s,\"wifi_connected\":%s,\"wifi_mode\":\"%s\",\"wifi_credentials_saved\":%s,\"mdns_name\":\"%s\",\"ble_enabled\":%s,\"ble_connected\":%s,\"ble_buttons_enabled\":%s,\"ble_heartbeat_required\":%s,\"auto_sleep_enabled\":%s,\"auto_sleep_minutes\":15,\"quick_boot_enabled\":%s,\"time_on_top\":%s,\"drift_compensation_max_grams\":%.3f" HDS_DRS_WS_STATUS_JSON "}",
                   status,
                   FIRMWARE_VER,
-                  f_displayedValue,
+                  readings.grams,
 @@ -537,8 +615,13 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
-                  websocketBatteryPercent(),
-                  f_batteryVoltage,
+                  readings.percent,
+                  readings.voltage,
                   websocketIsCharging() ? "true" : "false",
 +#if HDS_ENABLE_HDS_DRS
-+                 (drs.enabled ? drs.timerRunning : g_timerRunning) ? "true" : "false",
-+                 drs.enabled ? drs.timer : g_timerElapsed,
++                 (drs.enabled ? drs.timerRunning : readings.timerRunning) ? "true" : "false",
++                 drs.enabled ? drs.timer : readings.timerSeconds,
 +#else
-                  g_timerRunning ? "true" : "false",
-                  g_timerElapsed,
+                  readings.timerRunning ? "true" : "false",
+                  readings.timerSeconds,
 +#endif
                   b_u8g2Sleep ? "false" : "true",
                   b_websocketLowPowerEnabled ? "true" : "false",
@@ -1437,8 +1439,8 @@ index 78e3c234a16cb8792929842efb256016f3f92929..e43a86559bf9a4d338ba30a663f08ec7
                   b_autoSleep ? "true" : "false",
                   b_quickBoot ? "true" : "false",
                   b_timeOnTop ? "true" : "false",
--                 f_maxDriftCompensation);
-+                 f_maxDriftCompensation HDS_DRS_WS_STATUS_ARGS);
+-                 readings.maxDrift);
++                 readings.maxDrift HDS_DRS_WS_STATUS_ARGS);
  }
  
  void sendWebsocketWeightAll(float grams, unsigned long ms) {

@@ -134,6 +134,17 @@ Allowed from AsyncTCP callbacks:
 
 The WebSocket callback updates visible state and queues hardware work. `loop()` drains pending work at the top via `processWsPendingCmds()`, before the soft-sleep guard, so queued wake and shutdown work can still run.
 
+The pending mask and BLE response counters support atomic idle checks. Their
+payloads and compound updates still require the owning critical section.
+Sample the clock after acquiring the mailbox lock: a timestamp published
+between a clock read and the lock can otherwise look overdue after unsigned
+subtraction. The main loop publishes weight, battery, drift and timer readings
+together; the WebSocket callback copies them before formatting the response.
+
+The main loop starts pull updates. The worker clears `b_ota` before clearing
+`b_pullOtaRunning` on exit. The browser upload watchdog checks the pull flag
+first so it cannot mistake a finishing pull update for an idle browser upload.
+
 Use `wsQueuePending(bits)` for single actions. Use `wsReplacePending(set, clear)` for mutually exclusive pairs such as display, low power, and sleep. Timer START/ZERO reset effects survive a newer STOP until the main loop drains the batch; a newer START or ZERO supersedes earlier timer intent. The shared helper applies this composition to BLE and WebSocket commands.
 
 ## Auto-Off And Light Sleep

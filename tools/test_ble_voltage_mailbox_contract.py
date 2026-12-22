@@ -35,7 +35,7 @@ def main():
     parameter = PARAMETER_HEADER.read_text(encoding="utf-8")
     hds = HDS_SOURCE.read_text(encoding="utf-8")
 
-    assert_contains(parameter, "volatile uint16_t bleVoltageResponsesPending = 0;")
+    assert_contains(parameter, "volatile std::atomic<uint16_t> bleVoltageResponsesPending{0};")
     assert_contains(function_body(ble, "resetBleFff4StateLocked"), "bleVoltageResponsesPending = 0;")
 
     sink = function_body(ble, "sendVoltage")

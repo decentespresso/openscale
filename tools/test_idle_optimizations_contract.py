@@ -143,7 +143,9 @@ class IdleOptimizationContractTests(unittest.TestCase):
         ble = function_body(BLE, "processBleStatusResponse")
         self.assertLess(ws.index("if (wsPendingMask == 0) return;"), ws.index("portENTER_CRITICAL(&wsPendingMux)"))
         self.assertLess(ble.index("if (bleStatusResponsesPending == 0) return;"), ble.index("portENTER_CRITICAL(&bleFff4Mux)"))
-        self.assertLess(ws.index("uint32_t mask = b_ota ? (wsPendingMask & WSP_OTA_RESET) : wsPendingMask;"), ws.index("portEXIT_CRITICAL(&wsPendingMux)"))
+        self.assertIn("volatile std::atomic<uint32_t> wsPendingMask{0};", PARAMETER)
+        self.assertLess(ws.index("portENTER_CRITICAL(&wsPendingMux)"), ws.index("const uint32_t pending = wsPendingMask;"))
+        self.assertLess(ws.index("uint32_t mask = b_ota ? (pending & WSP_OTA_RESET) : pending;"), ws.index("portEXIT_CRITICAL(&wsPendingMux)"))
         self.assertLess(ble.index("bleStatusResponsesPending = bleStatusResponsesPending - 1;"), ble.index("portEXIT_CRITICAL(&bleFff4Mux)"))
 
     def test_button_poll_cadence_contract(self):

@@ -8,7 +8,7 @@
 
 void wifiProcessScan();
 void wifiBeginScan();
-extern volatile bool b_ota;
+extern volatile std::atomic<bool> b_ota;
 
 void wifiInitLocks() {
   portENTER_CRITICAL(&wifiSetupMux);
@@ -255,9 +255,9 @@ static void wifiFinishSetup() {
 }
 
 void wifiProcessSetup() {
-  const unsigned long now = millis();
   WifiSetupRequest request;
   portENTER_CRITICAL(&wifiSetupMux);
+  const unsigned long now = millis();
   memcpy(&request, (const void *)&wifiPendingRequest, sizeof(request));
   if (request.command != WifiSetupCommand::None &&
       (request.command != WifiSetupCommand::Reset || now - request.queuedAt >= 500)) {

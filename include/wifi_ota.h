@@ -48,7 +48,7 @@ void recordElegantOtaActivity(unsigned long activityAt) {
 }
 
 void processElegantOtaTimeout() {
-  if (!b_ota || b_pullOtaRunning) {
+  if (b_pullOtaRunning || !b_ota) {
     return;
   }
 

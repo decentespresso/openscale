@@ -23,6 +23,7 @@ def main():
     assert loop.index(wifiGuard) < sleepGate
     assert loop.index("if (b_ota)") < loop.index(wifiGuard)
     harness = r'''
+#include <atomic>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -51,7 +52,7 @@ void fuelGaugeResume() {}
 bool rail = true, accessory = true, oled = true;
 int wakes = 0, sleeps = 0, supervises = 0, adcRefreshes = 0, outputResets = 0;
 constexpr int PWR_CTRL = 3, ACC_PWR_CTRL = 14, LOW = 0, HIGH = 1;
-uint32_t wsPendingMask = 0;
+volatile std::atomic<uint32_t> wsPendingMask{0};
 uint8_t pendingSamplesInUse = 0;
 uint8_t pendingOtaTargetMajor = 0, pendingOtaTargetMinor = 0, pendingOtaTargetPatch = 0;
 bool pendingOtaTargetPresent = false;
@@ -185,6 +186,16 @@ void queueTimerCommand(int source, int action) {
   if (source == 0) bleTimerCommand(action);
   else assert(wsTimerCommand(action));
 }
+#define BUZZER 38
+constexpr int BUZZER_DURATION = 50;
+struct {
+  int calls = 0;
+  void beep(int count, int duration) {
+    assert(!wsPendingMux && !b_ota && count == 1 && duration == BUZZER_DURATION);
+    ++calls;
+  }
+} buzzer;
+void bleBeep() { @BLE_BEEP@ }
 void dispatch() { @DISPATCH@ }
 int deferredTimerSource = 0, deferredTimerAction = 0;
 void queueTimerBeforeOtaPause() {
@@ -214,7 +225,7 @@ void testTimerCommands() {
               afterSnapshot = queueTimerBeforeOtaPause;
               dispatch();
               assert(!afterSnapshot && b_ota && stopWatch.calls == 0);
-              const auto pending = wsPendingMask;
+              const uint32_t pending = wsPendingMask;
               dispatch();
               assert(wsPendingMask == pending && stopWatch.calls == 0);
               b_ota = false;
@@ -238,8 +249,6 @@ AppPromptScrollState appPromptScrollState;
 constexpr int LCDWidth = 128;
 int remoteTareMux = 0;
 uint8_t i_remoteTareRequests = 0;
-bool b_tareByBle = false;
-unsigned long t_tareByBle = 0;
 unsigned long t_batteryRefresh = 0, t_oled_refresh = 0;
 unsigned long i_batteryRefreshTareInterval = 30000;
 unsigned long t_firstConnect = 0, t_heartBeat = 0, t_lastDisconnectAttempt = 0;
@@ -306,6 +315,11 @@ void assertDisplay(bool enabled) {
 #endif
 }
 int main() {
+  bleBeep();
+  assert(buzzer.calls == 0);
+  dispatch();
+  dispatch();
+  assert(buzzer.calls == 1);
   testTimerCommands();
   for (transport = 0; transport < 3; ++transport) {
     sleepCommand();
@@ -616,6 +630,7 @@ int main() {
         "WS_TIMER_STOP": block_after(timerCommand, 'if (websocketEqualsIgnoreCase(action, "stop"))'),
         "WS_TIMER_ZERO": block_after(timerCommand, 'if (websocketEqualsIgnoreCase(action, "zero") ||'),
         "DISPATCH": block_after(ws, "void processWsPendingCmds()"),
+        "BLE_BEEP": block_after(ble, "void buzzerBeep()"),
         "WIFI": block_after(loop, wifiGuard),
         "REQUEST_TARE": block_after(parameter, "void requestRemoteTare()"),
         "HAS_TARE": block_after(parameter, "bool hasRemoteTareRequest()"),

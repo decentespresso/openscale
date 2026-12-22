@@ -21,7 +21,7 @@ enum DebugMode {
   DEBUG_SINGLE = 1,
   DEBUG_CONTINUOUS = 2
 };
-volatile DebugMode bleDebugMode = DEBUG_OFF;
+volatile std::atomic<DebugMode> bleDebugMode{DEBUG_OFF};
 unsigned long t_lastBleDebugNotify = 0;
 const unsigned long BLE_DEBUG_MIN_INTERVAL = 100;
 
@@ -36,7 +36,7 @@ void buildAdsDebugPacket(byte data[41]);
 #if defined(ACC_MPU6050) || defined(ACC_BMA400)
 void sendBleGyro();
 #endif
-volatile uint16_t connId = 0xFFFF;
+volatile std::atomic<uint16_t> connId{0xFFFF};
 #include "app_prompt_ble.h"
 
 void resetBleFff4StateLocked(uint16_t subscriptionHandle) {
@@ -51,6 +51,11 @@ void resetBleFff4StateLocked(uint16_t subscriptionHandle) {
 void setBleFff4Connection(uint16_t connectionHandle, uint16_t subscriptionHandle) {
   portENTER_CRITICAL(&bleFff4Mux);
   bleFff4ConnectionGeneration = bleFff4ConnectionGeneration + 1;
+  if (connectionHandle != 0xFFFF) {
+    const unsigned long now = millis();
+    t_firstConnect = now;
+    t_heartBeat = now;
+  }
   connId = connectionHandle;
   resetBleFff4StateLocked(subscriptionHandle);
   portEXIT_CRITICAL(&bleFff4Mux);
@@ -60,6 +65,9 @@ void setBleFff4Connection(uint16_t connectionHandle, uint16_t subscriptionHandle
 void adoptBleFff4ConnectionFromSubscription(uint16_t connectionHandle) {
   portENTER_CRITICAL(&bleFff4Mux);
   bleFff4ConnectionGeneration = bleFff4ConnectionGeneration + 1;
+  const unsigned long now = millis();
+  t_firstConnect = now;
+  t_heartBeat = now;
   connId = connectionHandle;
   bleFff4SubscriptionHandle = connectionHandle;
   bleNotifyFailureLogged = false;
@@ -108,8 +116,6 @@ class MyServerCallbacks : public BLEServerCallbacks {
 #if defined(CONFIG_NIMBLE_ENABLED)
   void onConnect(BLEServer *pServer, ble_gap_conn_desc *desc) {
     setBleFff4Connection(desc->conn_handle, 0xFFFF);
-    t_firstConnect = millis();
-    t_heartBeat = millis();
     bleState = CONNECTED;
     deviceConnected = true;
 #if HDS_ENABLE_ENERGY_MENU
@@ -135,8 +141,6 @@ class MyServerCallbacks : public BLEServerCallbacks {
   void onConnect(BLEServer *pServer) {
     const uint16_t connectionHandle = pServer->getConnId();
     setBleFff4Connection(connectionHandle, connectionHandle);
-    t_firstConnect = millis();
-    t_heartBeat = millis();
     bleState = CONNECTED;
     deviceConnected = true;
 #if HDS_ENABLE_ENERGY_MENU
@@ -258,7 +262,7 @@ struct BleDecentCommandSink {
   }
 
   void buzzerBeep() {
-    buzzer.beep(1, BUZZER_DURATION);
+    remoteQueuePending(WSP_BLE_BEEP);
   }
 #endif
 
@@ -354,8 +358,6 @@ class Fff4Callbacks : public BLECharacteristicCallbacks {
     if (subValue != 0 && connId == 0xFFFF) {
       pServer->removePeerDevice(desc->conn_handle, false);
       adoptBleFff4ConnectionFromSubscription(desc->conn_handle);
-      t_firstConnect = millis();
-      t_heartBeat = millis();
       bleState = CONNECTED;
       deviceConnected = true;
     }
@@ -410,7 +412,14 @@ void ble_init() {
 
 void disconnectBLE() {
   if (!bleHasLiveClient() || pServer == nullptr || connId == 0xFFFF) return;
+  portENTER_CRITICAL(&bleFff4Mux);
+  const uint16_t currentConnId = connId;
+  const unsigned long connectedAt = t_firstConnect;
+  const unsigned long heartbeatAt = t_heartBeat;
   const unsigned long now = millis();
+  portEXIT_CRITICAL(&bleFff4Mux);
+  if (currentConnId == 0xFFFF || !b_requireHeartBeat ||
+      now - connectedAt <= HEARTBEAT_TIMEOUT || now - heartbeatAt <= HEARTBEAT_TIMEOUT) return;
   if (now - t_lastDisconnectAttempt < HEARTBEAT_TIMEOUT) {
     if (now - t_lastDisconnectAttemptNotice > 1000){
       Serial.println("Disconnect attempt too frequent, skipping...");
@@ -418,9 +427,9 @@ void disconnectBLE() {
     }
     return;
   }
-  Serial.println("***No heartbeat for 5 seconds. Disconnecting BLE...***");
   t_lastDisconnectAttempt = now;
-  pServer->disconnect(connId, 0x13);
+  pServer->disconnect(currentConnId, 0x13);
+  Serial.println("***No heartbeat for 5 seconds. Disconnecting BLE...***");
 }
 
 void bleShutdown() {
@@ -510,9 +519,8 @@ void processBleVoltageResponse() {
 }
 
 void queueBleStatusResponse() {
-  const unsigned long now = millis();
   portENTER_CRITICAL(&bleFff4Mux);
-  bleStatusRequestAt = now;
+  bleStatusRequestAt = millis();
   if (bleStatusResponsesPending != UINT16_MAX) bleStatusResponsesPending = bleStatusResponsesPending + 1;
   portEXIT_CRITICAL(&bleFff4Mux);
 #if HDS_ENABLE_ENERGY_MENU
@@ -522,12 +530,12 @@ void queueBleStatusResponse() {
 
 void processBleStatusResponse() {
   if (bleStatusResponsesPending == 0) return;
-  const unsigned long now = millis();
   bool sendStatus = false;
   bool disconnectCurrent = false;
   uint16_t currentConnId = 0xFFFF;
   uint32_t connectionGeneration = 0;
   portENTER_CRITICAL(&bleFff4Mux);
+  const unsigned long now = millis();
   if (bleStatusResponsesPending > 0) {
     currentConnId = connId;
     connectionGeneration = bleFff4ConnectionGeneration;
@@ -639,15 +647,12 @@ void sendBleLedResponse() {
 
 void sendAdsDebugInfoBLE() {
   if (!bleCanNotifyCurrent()) return;
-  if (bleDebugMode == DEBUG_OFF) return;
+  DebugMode mode = DEBUG_SINGLE;
+  if (!bleDebugMode.compare_exchange_strong(mode, DEBUG_OFF) && mode == DEBUG_OFF) return;
 
   byte data[41];
   buildAdsDebugPacket(data);
   bleNotifyReadPacket(data, 41);
-
-  if (bleDebugMode == DEBUG_SINGLE) {
-    bleDebugMode = DEBUG_OFF;
-  }
 }
 
 #endif

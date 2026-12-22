@@ -21,14 +21,14 @@
 extern EnergyPolicy energyPolicy;
 #endif
 
-volatile bool b_wifiEnabled = false;
+volatile std::atomic<bool> b_wifiEnabled{false};
 #if HDS_FEATURE_MDNS
 static volatile bool g_mdnsAdvertisePending = false;
 static bool g_mdnsReady = false;
 static const unsigned long MDNS_GOODBYE_DRAIN_MS = 60;
 #endif
-extern volatile bool deviceConnected;
-extern volatile bool b_ota;
+extern volatile std::atomic<bool> deviceConnected;
+extern volatile std::atomic<bool> b_ota;
 
 const char *wifiPrefsKey = "wifi";
 const char *wifiSSIDKey = "ssid";

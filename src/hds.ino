@@ -238,8 +238,7 @@ void refreshEnergyIdleWakeForRuntimeState() {
 }
 
 uint64_t serviceEnergyLightSleepWakeRestore() {
-  if (!energyIdle.wakePinsNeedRestore) return 0;
-  energyIdle.wakePinsNeedRestore = false;
+  if (!energyIdle.wakePinsNeedRestore.exchange(false)) return 0;
   const uint64_t wakeMask = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1
                               ? esp_sleep_get_ext1_wakeup_status()
                               : 0;
@@ -2103,7 +2102,6 @@ void clearPendingAutomaticTareState() {
   b_bootTare = false;
   b_weight_quick_zero = false;
   b_tareByButton = false;
-  b_tareByBle = false;
   t_bootFreshTare = 0;
   t_quickZeroStart = 0;
   consumeRemoteTareRequests();
@@ -2474,6 +2472,9 @@ void loop() {
   }
 #endif
   processWsPendingCmds();
+#if HDS_FEATURE_WEBSOCKET
+  if (b_wifiEnabled && !b_ota) publishWebsocketReadings();
+#endif
   if (b_ota) {
     if (b_softSleep) wakeScaleFromSoftSleep("OTA wake");
     fuelGaugeRequestQuiesce();
@@ -2678,9 +2679,6 @@ void loop() {
 #endif
         }
 #endif
-
-        g_timerRunning = stopWatch.isRunning();
-        g_timerElapsed = (unsigned long)stopWatch.elapsed();
 
         if (!b_adc_recovery_active) {
 #if HDS_ENABLE_ENERGY_MENU

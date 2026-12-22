@@ -52,7 +52,7 @@ unsigned long millis() { return clockMs; }
 void delay(unsigned long interval) { clockMs += interval; }
 uint32_t esp_random() { return 13; }
 TaskHandle_t xTaskGetCurrentTaskHandle() { return reinterpret_cast<void *>(1); }
-void portENTER_CRITICAL(int *mux) { assert(*mux == 0); *mux = 1; }
+void portENTER_CRITICAL(int *mux);
 void portEXIT_CRITICAL(int *mux) { assert(*mux == 1); *mux = 0; }
 SemaphoreHandle_t xSemaphoreCreateMutexStatic(int *storage) { return storage; }
 void xSemaphoreTake(int *, int) {}
@@ -179,10 +179,11 @@ struct {
 portMUX_TYPE wifiSetupMux = 0;
 StaticSemaphore_t wifiRadioMutexStorage = 0, wifiSettingsMutexStorage = 0;
 SemaphoreHandle_t wifiRadioMutex = nullptr, wifiSettingsMutex = nullptr;
-volatile TaskHandle_t wifiWorkerTask = reinterpret_cast<void *>(1);
+volatile std::atomic<TaskHandle_t> wifiWorkerTask{reinterpret_cast<void *>(1)};
 volatile bool wifiWorkerStarting = false, wifiWorkerStartRequested = false;
-volatile bool wifiWorkerStopRequested = false, wifiOperationReserved = false;
-volatile bool b_wifiEnabled = true, b_ota = false;
+volatile std::atomic<bool> wifiWorkerStopRequested{false};
+volatile bool wifiOperationReserved = false;
+volatile std::atomic<bool> b_wifiEnabled{true}, b_ota{false};
 volatile WifiSetupRequest wifiPendingRequest;
 volatile WifiSetupStatus wifiSetupStatus;
 volatile WifiScanResult wifiScanResult;

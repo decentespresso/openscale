@@ -26,10 +26,10 @@ StaticSemaphore_t wifiRadioMutexStorage;
 StaticSemaphore_t wifiSettingsMutexStorage;
 SemaphoreHandle_t wifiRadioMutex = nullptr;
 SemaphoreHandle_t wifiSettingsMutex = nullptr;
-volatile TaskHandle_t wifiWorkerTask = nullptr;
+volatile std::atomic<TaskHandle_t> wifiWorkerTask{nullptr};
 volatile bool wifiWorkerStarting = false;
 volatile bool wifiWorkerStartRequested = false;
-volatile bool wifiWorkerStopRequested = false;
+volatile std::atomic<bool> wifiWorkerStopRequested{false};
 volatile bool wifiOperationReserved = false;
 volatile WifiSetupRequest wifiPendingRequest;
 volatile WifiSetupStatus wifiSetupStatus;
@@ -74,8 +74,8 @@ struct EnergyRuntimeState {
   OledFrameGate oledFrames;
   CadenceGate oledIdle;
   DisplayIdleMode displayMode = DisplayIdleMode::Active;
-  volatile bool explicitDisplayOff = false;
-  volatile uint8_t requestedDisplayContrast = 255;
+  volatile std::atomic<bool> explicitDisplayOff{false};
+  volatile std::atomic<uint8_t> requestedDisplayContrast{255};
 };
 EnergyRuntimeState energyRuntime;
 struct EnergyIdleState {
@@ -89,7 +89,7 @@ struct EnergyIdleState {
   bool squareButtonWakeFallback = false;
   bool usbWakeFallback = false;
   uint64_t rtcWakeMask = 0;
-  volatile bool wakePinsNeedRestore = false;
+  volatile std::atomic<bool> wakePinsNeedRestore{false};
   bool buttonGestureActive = false;
   unsigned long lastButtonActivityAt = 0;
   unsigned long lastButtonPoll = 0;
@@ -121,7 +121,6 @@ inline void clearPendingEnergyActivity() {
 }
 
 inline void recordEnergyActivity() {
-  if (!energyPolicy.settings.enabled(EnergyFeature::OledIdle)) return;
   portENTER_CRITICAL(&energyActivityMux);
   energyActivityPending = true;
   portEXIT_CRITICAL(&energyActivityMux);
@@ -132,7 +131,7 @@ inline void processEnergyActivities(unsigned long now) {
   const bool pending = energyActivityPending;
   energyActivityPending = false;
   portEXIT_CRITICAL(&energyActivityMux);
-  if (pending) energyPolicy.recordActivity(now);
+  if (pending && energyPolicy.settings.enabled(EnergyFeature::OledIdle)) energyPolicy.recordActivity(now);
 }
 
 inline void invalidateEnergyOledFrame() {
@@ -145,17 +144,15 @@ inline void invalidateEnergyOledFrame() {}
 #endif
 
 //ble
-// volatile: read by the AsyncTCP task in the WS status frame, written by the
-// main loop during boot/charging-mode transitions.
-volatile bool b_ble_enabled = false;
+volatile std::atomic<bool> b_ble_enabled{false};
 volatile uint16_t bleFff4SubscriptionHandle = 0xFFFF;
-volatile uint16_t bleStatusResponsesPending = 0;
-volatile uint16_t bleVoltageResponsesPending = 0;
+volatile std::atomic<uint16_t> bleStatusResponsesPending{0};
+volatile std::atomic<uint16_t> bleVoltageResponsesPending{0};
 volatile unsigned long bleStatusRequestAt = 0;
 volatile bool bleNotifyFailureLogged = false;
 volatile bool bleDirectNotifyRequired = false;
 volatile uint32_t bleFff4ConnectionGeneration = 0;
-volatile bool bleDisconnectWorkPending = false;
+volatile std::atomic<bool> bleDisconnectWorkPending{false};
 portMUX_TYPE bleFff4Mux = portMUX_INITIALIZER_UNLOCKED;
 volatile bool b_usbweight_enabled = false;
 unsigned long weightBleNotifyInterval = 100;  // BLE notify interval (ms). Fixed at 100ms (10Hz); not runtime-configurable over BLE.
@@ -169,28 +166,29 @@ const unsigned long WEBSOCKET_2HZ_NOTIFY_INTERVAL_MS = 500;
 const unsigned long WEBSOCKET_5HZ_NOTIFY_INTERVAL_MS = 200;
 const unsigned long WEBSOCKET_10HZ_NOTIFY_INTERVAL_MS = 100;
 const unsigned long WEBSOCKET_DEFAULT_NOTIFY_INTERVAL_MS = WEBSOCKET_2HZ_NOTIFY_INTERVAL_MS;
-// volatile: written from the AsyncTCP task (WS event callback) and read
-// from the main loop. Without volatile, the compiler may keep these cached
-// in a register across the loop's WS gate check on the other core.
-volatile unsigned long weightWebsocketNotifyInterval = WEBSOCKET_DEFAULT_NOTIFY_INTERVAL_MS;
-volatile bool b_websocketEventsEnabled = false;
-volatile bool b_websocketLowPowerEnabled = false;
+volatile std::atomic<unsigned long> weightWebsocketNotifyInterval{WEBSOCKET_DEFAULT_NOTIFY_INTERVAL_MS};
+volatile std::atomic<bool> b_websocketEventsEnabled{false};
+volatile std::atomic<bool> b_websocketLowPowerEnabled{false};
 std::atomic<uint8_t> g_websocketClientCount{0};
 
 inline bool websocketHasClients() {
   return g_websocketClientCount.load(std::memory_order_relaxed) > 0;
 }
 
-// Snapshot of the stopWatch state, refreshed once per main-loop iteration. The
-// WS status frame is built on the AsyncTCP task (response to {"command":"status"}
-// from handleWebsocketControlCommand); stopWatch is a multi-field object (running
-// flag + start ts + accumulator) also mutated from BLE/USB and the main loop, so
-// reading it directly off the AsyncTCP task can tear (CLAUDE.md threading model
-// "stopWatch.* -- No -- multi-field..."). sendWebsocketStatus reads these single
-// aligned volatiles instead. g_timerElapsed carries stopWatch.elapsed() in its
-// configured resolution (SECONDS) -- the WS "timer_seconds" field.
-volatile bool g_timerRunning = false;
-volatile unsigned long g_timerElapsed = 0;
+#if HDS_FEATURE_WEBSOCKET
+volatile std::atomic<uint32_t> wsBroadcastHeapSkips{0};
+volatile std::atomic<unsigned long> wsBroadcastLastLog{0};
+struct WebsocketReadings {
+  float grams;
+  float voltage;
+  float maxDrift;
+  int percent;
+  bool timerRunning;
+  unsigned long timerSeconds;
+};
+portMUX_TYPE websocketReadingsMux = portMUX_INITIALIZER_UNLOCKED;
+volatile WebsocketReadings websocketReadings{};
+#endif
 
 // Websocket pending-command mask. Set on the AsyncTCP task by the WS event
 // callback; drained on the main loop. Defers hardware-touching ops (u8g2,
@@ -208,11 +206,12 @@ const uint32_t WSP_TIMER_ZERO  = 1u << 9;
 const uint32_t WSP_SET_SAMPLES = 1u << 10;
 const uint32_t WSP_WIFI_UPDATE = 1u << 11;
 const uint32_t WSP_RESET       = 1u << 12;
+const uint32_t WSP_BLE_BEEP    = 1u << 25;
 const uint32_t WSP_BLE_GYRO    = 1u << 13;
 const uint32_t WSP_OTA_RESET   = 1u << 14;
 const uint32_t WSP_DISPLAY_RESTORE = 1u << 15;
 portMUX_TYPE wsPendingMux = portMUX_INITIALIZER_UNLOCKED;
-volatile uint32_t wsPendingMask = 0;
+volatile std::atomic<uint32_t> wsPendingMask{0};
 volatile uint8_t pendingSamplesInUse = 0;
 volatile uint8_t pendingOtaTargetMajor = 0;
 volatile uint8_t pendingOtaTargetMinor = 0;
@@ -273,14 +272,12 @@ inline void remoteQueueOtaResetAt(unsigned long resetAt) {
 }
 
 int i_onWrite_counter = 0;
-volatile unsigned long t_heartBeat = 0;
-volatile unsigned long t_firstConnect = 0;
-// volatile: read by the AsyncTCP task in the WS status frame, written by the
-// main-loop menu/NVS restore paths.
-volatile bool b_requireHeartBeat = true;
-volatile bool b_screenFlipped = false;
-volatile bool b_timeOnTop = false;
-volatile bool b_btnFuncWhileConnected = false;
+volatile std::atomic<unsigned long> t_heartBeat{0};
+volatile std::atomic<unsigned long> t_firstConnect{0};
+volatile std::atomic<bool> b_requireHeartBeat{true};
+volatile std::atomic<bool> b_screenFlipped{false};
+volatile std::atomic<bool> b_timeOnTop{false};
+volatile std::atomic<bool> b_btnFuncWhileConnected{false};
 bool b_tapTareEnabled = false;
 bool b_tapTimerEnabled = false;
 bool b_tapTraceEnabled = false;
@@ -297,11 +294,11 @@ int bufferIndex = 0;
 const int i_margin_top = 8;
 const int i_margin_bottom = 8;
 
-int b_beep = 1;
+volatile std::atomic<int> b_beep{1};
 bool b_about = false;
 bool b_debug = false;
 
-volatile bool b_softSleep = false;
+volatile std::atomic<bool> b_softSleep{false};
 #if defined(ACC_MPU6050) || defined(ACC_BMA400)
 bool b_gyroEnabled = true;
 #endif
@@ -339,8 +336,7 @@ bool b_chargingOLED = true;
 bool b_heartBeatIcon = false; //debug ble heart icon
 unsigned long t_shutdownFailBle = 0;  //for popping up shut down fail due to ble is connected.
 bool b_shutdownFailBle = false;
-// volatile: now also written from the AsyncTCP task (WS display/sleep commands).
-volatile bool b_u8g2Sleep = true;
+volatile std::atomic<bool> b_u8g2Sleep{true};
 
 #if HDS_ENABLE_ENERGY_MENU
 inline void requestEnergyDisplay(bool enabled) {
@@ -376,9 +372,7 @@ int i_tareDelay = 0;             //tare delay 0ms for finger detection
 unsigned long t_tareByButton = 0;  //tare time stamp used by button to mimic delay
 unsigned long t_quickZeroStart = 0;
 bool b_tareByButton = false;
-unsigned long t_tareByBle = 0;
 uint8_t i_remoteTareRequests = 0;
-bool b_tareByBle = false;
 portMUX_TYPE remoteTareMux = portMUX_INITIALIZER_UNLOCKED;
 unsigned long t_tareStatus = 0;  //tare done time stamp
 unsigned long t_power_off;       //关机倒计时
@@ -393,13 +387,10 @@ unsigned long t_temp;            //上次更新温度和度数时间
 float f_temp_tare = 0;
 
 void requestRemoteTare() {
-  unsigned long now = millis();
   portENTER_CRITICAL(&remoteTareMux);
   if (i_remoteTareRequests < 255) {
     i_remoteTareRequests++;
   }
-  b_tareByBle = true;
-  t_tareByBle = now;
   portEXIT_CRITICAL(&remoteTareMux);
 #if HDS_ENABLE_ENERGY_MENU
   notifyEnergyMainLoop();
@@ -420,7 +411,6 @@ uint8_t consumeRemoteTareRequests() {
   portENTER_CRITICAL(&remoteTareMux);
   requests = i_remoteTareRequests;
   i_remoteTareRequests = 0;
-  b_tareByBle = false;
   portEXIT_CRITICAL(&remoteTareMux);
   return requests;
 }
@@ -429,10 +419,9 @@ uint8_t consumeRemoteTareRequests() {
 int i_icon = 0;  //充电指示电量数字0-6
 int i_setContainerWeight = 0;
 float f_filtered_temperature = 0;
-// volatile: surfaced from AsyncTCP status while menu/setup code updates them.
-volatile bool b_wifiOnBoot = false;
-volatile bool b_autoSleep = true;
-volatile bool b_quickBoot = false;
+volatile std::atomic<bool> b_wifiOnBoot{false};
+volatile std::atomic<bool> b_autoSleep{true};
+volatile std::atomic<bool> b_quickBoot{false};
 int i_wow_interval = 0;
 #ifdef ADS1232ADC
 struct WowRtcState {
@@ -650,8 +639,8 @@ inline bool chargingUiActive() {
 }
 
 bool calibrationReturnToMenu = false;
-volatile bool b_ota = false; //wifi ota flag
-volatile bool b_pullOtaRunning = false;
+volatile std::atomic<bool> b_ota{false};
+volatile std::atomic<bool> b_pullOtaRunning{false};
 volatile std::atomic<bool> filesystemRecoveryActive{false};
 volatile std::atomic<bool> webFilesystemReady{false};
 int i_calibration = 0;       //0 for manual cal, 1 for smart cal

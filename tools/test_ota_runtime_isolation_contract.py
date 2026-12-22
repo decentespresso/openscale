@@ -139,7 +139,8 @@ def main():
     assert "elegantOtaUploadClaimed = false;" in ota_complete
     assert ota_setup.index('server.on("/ota/upload"') < ota_setup.index("ElegantOTA.begin(&server)")
 
-    assert "b_ota ? (wsPendingMask & WSP_OTA_RESET) : wsPendingMask" in pending
+    assert "const uint32_t pending = wsPendingMask;" in pending
+    assert "b_ota ? (pending & WSP_OTA_RESET) : pending" in pending
     assert "wsPendingMask &= ~mask;" in pending
     update_at = pending.index("if (mask & WSP_WIFI_UPDATE)")
     assert update_at < pending.index("if (mask & WSP_DISPLAY_ON)")

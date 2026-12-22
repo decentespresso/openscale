@@ -1,3 +1,14 @@
+void (*beforeLock)() = nullptr;
+void portENTER_CRITICAL(int *mux) {
+  assert(*mux == 0);
+  if (beforeLock) {
+    const auto publish = beforeLock;
+    beforeLock = nullptr;
+    publish();
+  }
+  *mux = 1;
+}
+
 void testFailedDisconnectWithdrawsBeforeRadioReset() {
   const int previousStops = WiFi.radioStops;
   WiFi.currentMode = WIFI_STA;
@@ -75,6 +86,22 @@ void activateHandoff(uint32_t id) {
 }
 
 void testWifiHandoffRuntime() {
+  seedCredentials(false);
+  wifiSetupRuntime = {};
+  wifiCancelSetup();
+  beforeLock = [] {
+    ++clockMs;
+    uint32_t id;
+    assert(wifiQueueSetup(WifiSetupCommand::Reset, {}, id));
+  };
+  wifiProcessSetup();
+  assert(wifiSetupBusy() && storageWrites == 0);
+  clockMs += 499;
+  wifiProcessSetup();
+  assert(wifiSetupBusy() && storageWrites == 0);
+  ++clockMs;
+  wifiProcessSetup();
+  assert(!wifiSetupBusy() && !params.hasCredentials());
   for (const int source : {0, 1, 2}) {
     const uint32_t id = prepareHandoffTest(source != 0, source == 2);
     activateHandoff(id);

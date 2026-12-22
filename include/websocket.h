@@ -162,8 +162,28 @@ bool websocketIsCharging() {
 #endif
 }
 
-int websocketBatteryPercent() {
-  return batteryPercent();
+void publishWebsocketReadings() {
+  const bool running = stopWatch.isRunning();
+  const unsigned long elapsed = stopWatch.elapsed();
+  const int percent = batteryPercent();
+  portENTER_CRITICAL(&websocketReadingsMux);
+  websocketReadings.grams = f_displayedValue;
+  websocketReadings.voltage = f_batteryVoltage;
+  websocketReadings.maxDrift = f_maxDriftCompensation;
+  websocketReadings.percent = percent;
+  websocketReadings.timerRunning = running;
+  websocketReadings.timerSeconds = elapsed;
+  portEXIT_CRITICAL(&websocketReadingsMux);
+}
+
+WebsocketReadings readWebsocketReadings() {
+  portENTER_CRITICAL(&websocketReadingsMux);
+  const WebsocketReadings readings = {
+    websocketReadings.grams, websocketReadings.voltage, websocketReadings.maxDrift,
+    websocketReadings.percent, websocketReadings.timerRunning, websocketReadings.timerSeconds
+  };
+  portEXIT_CRITICAL(&websocketReadingsMux);
+  return readings;
 }
 #endif
 
@@ -265,7 +285,8 @@ bool integrationCanRestart();
 void processWsPendingCmds() {
   if (wsPendingMask == 0) return;
   portENTER_CRITICAL(&wsPendingMux);
-  uint32_t mask = b_ota ? (wsPendingMask & WSP_OTA_RESET) : wsPendingMask;
+  const uint32_t pending = wsPendingMask;
+  uint32_t mask = b_ota ? (pending & WSP_OTA_RESET) : pending;
   uint8_t samplesInUse = pendingSamplesInUse;
   PullOtaTargetVersion otaTarget;
   otaTarget.major = pendingOtaTargetMajor;
@@ -448,23 +469,24 @@ void processWsPendingCmds() {
   if (mask & WSP_POWER_OFF) {
     b_powerOff = true;
   }
+#ifdef BUZZER
+  if (mask & WSP_BLE_BEEP) buzzer.beep(1, BUZZER_DURATION);
+#endif
 }
 
 #if HDS_FEATURE_WEBSOCKET
 static const uint32_t WS_BROADCAST_HEAP_FLOOR = 32000;
 static const size_t WS_CONTROL_MAX_FRAME_BYTES = 512;
-static uint32_t g_wsBroadcastHeapSkips = 0;
 static inline bool wsBroadcastHeapOk() {
   if (ESP.getFreeHeap() >= WS_BROADCAST_HEAP_FLOOR) return true;
-  g_wsBroadcastHeapSkips++;
-  static unsigned long lastLog = 0;
-  unsigned long now = millis();
-  if (now - lastLog >= 2000) {
-    lastLog = now;
+  const uint32_t skips = wsBroadcastHeapSkips.fetch_add(1) + 1;
+  unsigned long lastLog = wsBroadcastLastLog;
+  const unsigned long now = millis();
+  if (now - lastLog >= 2000 && wsBroadcastLastLog.compare_exchange_strong(lastLog, now)) {
     Serial.printf("[ws] low heap %lu < %lu -> skip broadcast (total skips=%lu)\n",
                   (unsigned long)ESP.getFreeHeap(),
                   (unsigned long)WS_BROADCAST_HEAP_FLOOR,
-                  (unsigned long)g_wsBroadcastHeapSkips);
+                  (unsigned long)skips);
   }
   return false;
 }
@@ -507,10 +529,11 @@ void sendWebsocketPowerOff(int i_reason) {
 
 void sendWebsocketRateInfo(AsyncWebSocketClient *client, const char *status) {
   if (!wsClientHeapOk()) return;
-  unsigned long hz = websocketRateForInterval(weightWebsocketNotifyInterval);
+  const unsigned long intervalMs = weightWebsocketNotifyInterval;
+  const unsigned long hz = websocketRateForInterval(intervalMs);
   client->printf("{\"type\":\"rate\",\"status\":\"%s\",\"interval_ms\":%lu,\"hz\":%lu,\"supported_hz\":[2,5,10]}",
                  status,
-                 weightWebsocketNotifyInterval,
+                 intervalMs,
                  hz);
 }
 
@@ -530,22 +553,24 @@ const char *websocketWifiModeName() {
 
 void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
   if (!wsClientHeapOk()) return;
+  const WebsocketReadings readings = readWebsocketReadings();
+  const unsigned long intervalMs = weightWebsocketNotifyInterval;
   client->printf("{\"type\":\"status\",\"status\":\"%s\",\"protocol_version\":1,\"firmware_version\":\"%s\",\"grams\":%.2f,\"ms\":%lu,\"battery_percent\":%d,\"battery_voltage\":%.2f,\"charging\":%s,\"timer_running\":%s,\"timer_seconds\":%lu,\"display_on\":%s,\"low_power\":%s,\"soft_sleep\":%s,\"events_enabled\":%s,\"rate_hz\":%lu,\"interval_ms\":%lu,\"wifi_on_boot\":%s,\"wifi_active\":%s,\"wifi_connected\":%s,\"wifi_mode\":\"%s\",\"wifi_credentials_saved\":%s,\"mdns_name\":\"%s\",\"ble_enabled\":%s,\"ble_connected\":%s,\"ble_buttons_enabled\":%s,\"ble_heartbeat_required\":%s,\"auto_sleep_enabled\":%s,\"auto_sleep_minutes\":15,\"quick_boot_enabled\":%s,\"time_on_top\":%s,\"drift_compensation_max_grams\":%.3f}",
                  status,
                  FIRMWARE_VER,
-                 f_displayedValue,
+                 readings.grams,
                  millis(),
-                 websocketBatteryPercent(),
-                 f_batteryVoltage,
+                 readings.percent,
+                 readings.voltage,
                  websocketIsCharging() ? "true" : "false",
-                 g_timerRunning ? "true" : "false",
-                 g_timerElapsed,
+                 readings.timerRunning ? "true" : "false",
+                 readings.timerSeconds,
                  b_u8g2Sleep ? "false" : "true",
                  b_websocketLowPowerEnabled ? "true" : "false",
                  b_softSleep ? "true" : "false",
                  b_websocketEventsEnabled ? "true" : "false",
-                 websocketRateForInterval(weightWebsocketNotifyInterval),
-                 weightWebsocketNotifyInterval,
+                 websocketRateForInterval(intervalMs),
+                 intervalMs,
                  b_wifiOnBoot ? "true" : "false",
                  b_wifiEnabled ? "true" : "false",
                  WiFi.status() == WL_CONNECTED ? "true" : "false",
@@ -559,7 +584,7 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
                  b_autoSleep ? "true" : "false",
                  b_quickBoot ? "true" : "false",
                  b_timeOnTop ? "true" : "false",
-                 f_maxDriftCompensation);
+                 readings.maxDrift);
 }
 
 void sendWebsocketWeightAll(float grams, unsigned long ms) {
