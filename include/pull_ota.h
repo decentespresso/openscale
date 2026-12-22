@@ -178,7 +178,7 @@ void customBuildReportInstalled(const String &failedCombinationHash = "");
 void customBuildReportInstallState(const String &combinationHash, const char *state);
 
 struct PullOtaReleaseList {
-  PullOtaManifest releases[HDS_OTA_MAX_RELEASE_CHOICES];
+  std::array<PullOtaManifest, HDS_OTA_MAX_RELEASE_CHOICES> releases;
   uint8_t count = 0;
 };
 
@@ -262,7 +262,7 @@ bool pullOtaCurrentReleaseVersion(String &version) {
 bool pullOtaParseVersionTriplet(String version, uint16_t parts[3]) {
   version.trim();
   PullOtaVersionTriplet parsed;
-  if (!pullOtaParseVersionPrefix(version.c_str(), parsed) || *parsed.suffix != '\0') {
+  if (!pullOtaParseVersionPrefix(version.c_str(), parsed) || parsed.suffixMarker != '\0') {
     return false;
   }
   for (uint8_t part = 0; part < 3; part++) parts[part] = parsed.parts[part];
@@ -479,7 +479,6 @@ void pullOtaAddRelease(PullOtaReleaseList &list, const PullOtaManifest &candidat
   pullOtaCatalogAdd(
       list.releases,
       list.count,
-      HDS_OTA_MAX_RELEASE_CHOICES,
       candidate,
       pullOtaSameRelease,
       [](const PullOtaManifest &left, const PullOtaManifest &right) {

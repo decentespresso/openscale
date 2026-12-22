@@ -272,8 +272,27 @@ void testStationRetrySurvivesRolloverAndExplicitRestart() {
   TEST_ASSERT_TRUE(retry.due(31000, false, true));
 }
 
+void testCodePointRespectsInputWindow() {
+  const char input[] = "A\xc3\xbcZ";
+  uint32_t value = 0;
+  size_t offset = 0;
+  TEST_ASSERT_FALSE(wifiReadCodePoint(input, 0, offset, value));
+  TEST_ASSERT_EQUAL_size_t(0, offset);
+  TEST_ASSERT_FALSE(wifiReadCodePoint(nullptr, 1, offset, value));
+  offset = 1;
+  TEST_ASSERT_FALSE(wifiReadCodePoint(input, 2, offset, value));
+  offset = 1;
+  TEST_ASSERT_TRUE(wifiReadCodePoint(input, 3, offset, value));
+  TEST_ASSERT_EQUAL_UINT32(0xfc, value);
+  TEST_ASSERT_EQUAL_size_t(3, offset);
+  TEST_ASSERT_FALSE(wifiReadCodePoint(input, 3, offset, value));
+  TEST_ASSERT_FALSE(wifiReadCodePoint(input, 2, offset, value));
+  TEST_ASSERT_EQUAL_size_t(3, offset);
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(testCodePointRespectsInputWindow);
   RUN_TEST(testUnicodeEdgesAreRemoved);
   RUN_TEST(testInteriorCharactersAndCaseArePreserved);
   RUN_TEST(testScannedCredentialsPreserveExactEdges);

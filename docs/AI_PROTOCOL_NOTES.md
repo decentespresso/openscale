@@ -4,7 +4,7 @@ Read this when changing Decent binary commands, BLE or USB framing, shared respo
 
 ## Sources
 
-- Shared Decent packet helpers, response builders, command lengths, and dispatch: `include/decent_protocol.h`.
+- Decent frame lengths and checksums: `include/decent_protocol_frame.h`. Response builders and dispatch: `include/decent_protocol.h`.
 - BLE GATT transport and `BleDecentCommandSink`: `include/ble.h`.
 - USB buffering, text/binary separation, and `UsbDecentCommandSink`: `include/usbcomm.h`.
 - WebSocket text and JSON protocol: `include/websocket.h`; its user-facing wire contract is in `README.md`.
@@ -55,11 +55,11 @@ Display status responses are deferred through a mailbox. The BLE callback queues
 
 Decent binary frames begin with model byte `0x03`. Checksums are XORs of the preceding bytes.
 
-- `0x0F` tare is a seven-byte checksummed command; an invalid checksum must not tare.
+- `0x0F` tare requires exactly seven bytes and a valid checksum. A BLE write is one command; USB resolves one frame at a time.
 - `0x0A`, `0x0B`, `0x25`, and `0x26` have legacy short-form compatibility in the USB length resolver. Do not make checksums universally mandatory without checking existing clients.
 - A short USB form is accepted after the receive timeout; a complete valid checksummed form takes precedence.
-- Shared seven-byte response builders calculate byte 6 from bytes 0 through 5.
-- The `03 0A` LED response stores weight in bytes 2-3, battery state in byte 4, firmware major in byte 5, and checksum in byte 6. The firmware byte must be assigned before calculating the checksum.
+- Weight, voltage, gyro, button and power-off responses calculate byte 6 from bytes 0 through 5.
+- The `03 0A` LED response stores weight in bytes 2-3, battery state in byte 4, firmware major in byte 5, and `(minor << 4) | patch` in byte 6, not a checksum.
 - Weight packets use command `0xCE` and signed tenths of a gram. Decent fixed-point values are rounded to the nearest tenth rather than truncated, then clamped to the `int16_t` range.
 
 `0x1B` starts a WiFi pull OTA and has two accepted forms:
@@ -128,7 +128,8 @@ python tools/test_decode_ads_debug.py
 python tools/test_soft_sleep_ads_wake.py
 python tools/test_ble_subscription_contract.py
 python tools/test_decent_ota_target_contract.py
+python tools/test_decent_weight_frame_contract.py
 pio run -e esp32s3
 ```
 
-Device checks are still required for transport timing and delivery: use `tools/ble_scale_client.py` for BLE heartbeat behavior, `tools/usb_rate_check.py` for USB framing/rate behavior, and the matching ADS monitor for debug packets. There is no complete host-side test for the shared Decent dispatcher, so command-length or dispatch changes need focused coverage rather than relying only on a successful build.
+Device checks are still required for transport timing and delivery: use `tools/ble_scale_client.py` for BLE heartbeat behavior, `tools/usb_rate_check.py` for USB framing/rate behavior, and the matching ADS monitor for debug packets. The host contract exercises the shared dispatcher with simulated BLE and USB sinks, including legacy commands and exact response bytes.

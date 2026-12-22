@@ -68,18 +68,46 @@ int compareReleaseVersions(const TestRelease &left, const TestRelease &right) {
   return pullOtaCompareVersionPrefixes(left.version, right.version);
 }
 
+void testParsedVersionOwnsItsSuffixMarker() {
+  char input[] = "3.1.13-dev";
+  PullOtaVersionTriplet parsed;
+  TEST_ASSERT_TRUE(pullOtaParseVersionPrefix(input, parsed));
+  input[6] = '\0';
+  TEST_ASSERT_EQUAL_CHAR('-', parsed.suffixMarker);
+  TEST_ASSERT_TRUE(pullOtaParseVersionPrefix(input, parsed));
+  input[6] = '-';
+  TEST_ASSERT_EQUAL_CHAR('\0', parsed.suffixMarker);
+}
+
 void testCatalogSortsDeduplicatesAndCaps() {
-  TestRelease releases[3];
+  std::array<TestRelease, 3> releases{};
   uint8_t count = 0;
-  TEST_ASSERT_TRUE(pullOtaCatalogAdd(releases, count, 3, {"hds", "3.1.14"}, sameRelease, compareReleaseVersions));
-  TEST_ASSERT_TRUE(pullOtaCatalogAdd(releases, count, 3, {"hds", "3.1.16"}, sameRelease, compareReleaseVersions));
-  TEST_ASSERT_TRUE(pullOtaCatalogAdd(releases, count, 3, {"hds", "3.1.15"}, sameRelease, compareReleaseVersions));
-  TEST_ASSERT_FALSE(pullOtaCatalogAdd(releases, count, 3, {"hds", "3.1.15"}, sameRelease, compareReleaseVersions));
-  TEST_ASSERT_FALSE(pullOtaCatalogAdd(releases, count, 3, {"hds", "3.1.13"}, sameRelease, compareReleaseVersions));
+  TEST_ASSERT_TRUE(pullOtaCatalogAdd(releases, count, {"hds", "3.1.14"}, sameRelease, compareReleaseVersions));
+  TEST_ASSERT_TRUE(pullOtaCatalogAdd(releases, count, {"hds", "3.1.16"}, sameRelease, compareReleaseVersions));
+  TEST_ASSERT_TRUE(pullOtaCatalogAdd(releases, count, {"hds", "3.1.15"}, sameRelease, compareReleaseVersions));
+  TEST_ASSERT_FALSE(pullOtaCatalogAdd(releases, count, {"hds", "3.1.15"}, sameRelease, compareReleaseVersions));
+  TEST_ASSERT_FALSE(pullOtaCatalogAdd(releases, count, {"hds", "3.1.13"}, sameRelease, compareReleaseVersions));
   TEST_ASSERT_EQUAL_UINT8(3, count);
   TEST_ASSERT_EQUAL_STRING("3.1.16", releases[0].version);
   TEST_ASSERT_EQUAL_STRING("3.1.15", releases[1].version);
   TEST_ASSERT_EQUAL_STRING("3.1.14", releases[2].version);
+  TEST_ASSERT_TRUE(pullOtaCatalogAdd(releases, count, {"hds", "3.1.17"}, sameRelease, compareReleaseVersions));
+  TEST_ASSERT_EQUAL_UINT8(3, count);
+  TEST_ASSERT_EQUAL_STRING("3.1.17", releases[0].version);
+  TEST_ASSERT_EQUAL_STRING("3.1.16", releases[1].version);
+  TEST_ASSERT_EQUAL_STRING("3.1.15", releases[2].version);
+}
+
+void testCatalogRejectsInvalidCountBeforeReading() {
+  std::array<TestRelease, 1> releases{{{"hds", "3.1.14"}}};
+  uint8_t count = 2;
+  TEST_ASSERT_FALSE(pullOtaCatalogAdd(releases, count, {"hds", "3.1.15"}, sameRelease, compareReleaseVersions));
+  TEST_ASSERT_EQUAL_UINT8(2, count);
+  TEST_ASSERT_EQUAL_STRING("3.1.14", releases[0].version);
+  std::array<TestRelease, 0> empty{};
+  count = 0;
+  TEST_ASSERT_FALSE(pullOtaCatalogAdd(empty, count, {"hds", "3.1.15"}, sameRelease, compareReleaseVersions));
+  TEST_ASSERT_EQUAL_UINT8(0, count);
 }
 
 int main() {
@@ -89,6 +117,8 @@ int main() {
   RUN_TEST(testDevBuildUsesNumericPrefix);
   RUN_TEST(testComparisonHandlesVersionBounds);
   RUN_TEST(testVersionPrefixNormalization);
+  RUN_TEST(testParsedVersionOwnsItsSuffixMarker);
   RUN_TEST(testCatalogSortsDeduplicatesAndCaps);
+  RUN_TEST(testCatalogRejectsInvalidCountBeforeReading);
   return UNITY_END();
 }
