@@ -369,16 +369,32 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 #brewAids label svg { color:var(--muted) }
 #brewAids label span span { display:block; font-size:13px; font-weight:600; color:var(--muted) }
 #brewAids label:has(:disabled) { color:var(--muted); cursor:default }
-#brewAids input {
+#brewAids input[type=checkbox] {
   appearance:none; padding:3px; margin:0 0 0 auto; width:48px; height:28px; flex:none;
   border:0; border-radius:16px; background:var(--line); cursor:pointer;
 }
-#brewAids input::before { content:""; display:block; width:22px; height:22px; border-radius:50%; background:var(--muted) }
+#brewAids input[type=checkbox]::before { content:""; display:block; width:22px; height:22px; border-radius:50%; background:var(--muted) }
 #brewAids input:checked { background:var(--green) }
 #brewAids input:checked::before { background:var(--bg); transform:translateX(20px) }
 #brewAids input:disabled { opacity:.5; cursor:default }
-#tryCue { width:100%; margin-top:20px; color:var(--green); background:var(--soft) }
+#tryCue { width:100%; margin:14px 0 8px }
+#tryCue,#paceOptions button { color:var(--green); background:var(--soft) }
+#paceOptions { padding:4px 0 16px; border-bottom:1px solid var(--line) }
+#brewAids #paceOptions label {
+  display:grid; grid-template-columns:78px 1fr 48px; min-height:44px; padding:0; border:0; font-size:14px;
+}
+#paceOptions input { min-height:44px; margin:0; padding:0; accent-color:var(--green); cursor:pointer }
+#paceOptions span { color:var(--green); text-align:right; font-variant-numeric:tabular-nums }
+#paceOptions .tools { margin-top:6px }
+#paceOptions button { flex:1; padding-inline:4px; gap:6px }
 #cueMessage:not(:empty) { font-size:14px; margin-top:12px; color:var(--muted) }
+@media(max-height:680px) {
+  #brewAids { padding-block:8px; max-height:calc(100dvh - 12px) }
+  #brewAids .spread { margin-bottom:0 }
+  #brewAids label { min-height:50px; padding-block:4px }
+  #tryCue { margin:8px 0 4px }
+  #paceOptions { padding:0 0 8px }
+}
 @media(max-width:480px) {
   #liveCues[aria-label] { width:40px; min-height:42px }
   .liveTools { max-width:47% }

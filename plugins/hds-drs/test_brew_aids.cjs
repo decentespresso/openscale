@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 
 function installAids() {
   const log = window.aidLog = {requests:0, releases:0, tones:[], vibrations:[]};
+  window.paceLog = [];
   Object.defineProperty(navigator,'vibrate',{value:pattern=>{
     log.vibrations.push(pattern);
     return true;
@@ -21,6 +22,25 @@ function installAids() {
   window.AudioContext = class {
     state = 'running';
     currentTime = 0;
+    createBuffer(channels,length,rate) {
+      const data = new Float32Array(length);
+      return {getChannelData:()=>data,rate};
+    }
+    createBufferSource() {
+      return {
+        connect(node){this.output=node;},
+        start(){
+          const data = this.buffer.getChannelData(0);
+          const cycles = start=>{
+            const at = Math.round(start*this.buffer.rate);
+            return data.slice(at,at+this.buffer.rate/10).filter((v,i,a)=>i && v>0 && a[i-1]<=0).length;
+          };
+          this.event = {notes:[cycles(.06),cycles(.31)],volume:this.output.gain.value};
+          paceLog.push(this.event);
+        },
+        stop(){this.event.stopped=true;}
+      };
+    }
     createOscillator() {
       return {frequency:{},connect(){},start(){log.tones.push(this.frequency.value);},stop(){}};
     }
@@ -28,6 +48,55 @@ function installAids() {
       return {gain:{setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){}};
     }
   };
+}
+
+async function checkPace(page) {
+  const result = await page.evaluate(()=>{
+    const now = performance.now;
+    let ms = 0;
+    performance.now = ()=>ms;
+    const alerts = [];
+    function sample(time,flow) {
+      ms = time;
+      const count = paceLog.length;
+      brewAids.pace(10,flow);
+      if (paceLog.length !== count) alerts.push(time);
+    }
+    try {
+      brewAids.run(true);
+      sample(0,8);
+      sample(500,8);
+      sample(799,8);
+      sample(800,8);
+      for (let t=1300;t<=3300;t+=500) sample(t,8);
+      sample(3400,9);
+      sample(3900,9);
+      sample(4400,9);
+      sample(4900,11);
+      sample(5400,11);
+      sample(5900,11);
+      sample(6000,12);
+      sample(7000,12);
+      sample(7400,12);
+      sample(7800,12);
+      brewAids.pace(0,12);
+      brewAids.run(false);
+      sample(7900,8);
+      sample(8400,8);
+      sample(8900,8);
+      return {alerts,played:paceLog};
+    } finally { performance.now = now; }
+  });
+  assert.deepEqual(result.alerts,[800,3300,7800]);
+  assert.deepEqual(result.played.map(p=>p.notes),[[50,79],[50,79],[79,50]]);
+  assert(result.played.every(p=>p.stopped && p.volume===1));
+  assert.deepEqual(await page.evaluate(()=>{
+    const frame = {phase:2,guide:4,trun:1,sample_ms:2000,target:50,remaining:43000,flow:3};
+    const step = {seconds:45,pace_s:10,target_dg:500};
+    const rate = (changes,plan=step)=>pourRate({...frame,...changes},plan,10);
+    return [rate({}),rate({remaining:35000}),rate({reached:true}),rate({guide:5}),rate({mode:1}),
+      rate({flow:0}),rate({sample_ms:null}),rate({target:150}),rate({},{...step,pace_s:0})];
+  }),[5,0,0,0,0,0,0,0,0]);
 }
 
 async function configure({page,el,click,shot}) {
@@ -38,16 +107,36 @@ async function configure({page,el,click,shot}) {
   await click('#cueSettings');
   assert(await el('#tryCue').isDisabled());
   assert(await el('#cue-awake').isChecked());
+  assert(!await el('#cue-pace').isChecked());
+  assert(await el('#paceOptions').isHidden());
   await click('#cue-sound');
   await click('#tryCue');
   assert.deepEqual(await page.evaluate(()=>aidLog),{requests:0,releases:0,tones:[740],vibrations:[]});
   await click('#cue-vibration');
   await click('#tryCue');
   assert.deepEqual(await page.evaluate(()=>aidLog.vibrations),[80]);
+  await click('#cue-sound');
+  await click('#cue-vibration');
+  await click('#cue-pace');
+  assert(await el('#tryCue').isDisabled());
+  assert.equal(await el('#cue-tolerance').inputValue(),'10');
+  await checkPace(page);
+  await el('#cue-volume').press('ArrowLeft');
+  await el('#cue-tolerance').press('ArrowRight');
+  await click('#trySlow');
+  await click('#tryFast');
+  assert.deepEqual(await page.evaluate(()=>paceLog.slice(-2).map(p=>[p.notes,p.volume])),[[[50,79],.99],[[79,50],.99]]);
+  assert.deepEqual(await page.evaluate(()=>[aidLog.tones,aidLog.vibrations]),[[740,740],[80]]);
+  await click('#cue-pace');
+  assert(await page.evaluate(()=>paceLog.at(-1).stopped));
+  await click('#cue-pace');
+  await click('#cue-sound');
+  await click('#cue-vibration');
   await shot('brew-cues');
   await page.reload();
   await el('#picker').waitFor();
   if (await page.evaluate(()=>onScale)) await el('#connect.online').waitFor();
+  assert.deepEqual(await page.evaluate(()=>[brewAids.tolerance,$('liveCues').classList.contains('enabled')]),[.11,true]);
 }
 
 async function aidTest({page,el,click,shot,choose,brew,stop,check}) {
@@ -61,6 +150,8 @@ async function aidTest({page,el,click,shot,choose,brew,stop,check}) {
   assert.deepEqual(await log(),{requests:1,releases:0,tones:[740],vibrations:[80]});
   await click('#liveCues');
   assert.equal(await el('#awakeState').textContent(),'Active');
+  assert(await el('#cue-pace').isChecked());
+  assert.equal(await el('#cue-volume').inputValue(),'99');
   await click('#cue-awake');
   assert.equal((await log()).releases,1);
   await click('#cue-awake');
@@ -80,6 +171,7 @@ async function aidTest({page,el,click,shot,choose,brew,stop,check}) {
   await page.clock.fastForward(5000);
   await page.clock.fastForward(6000);
   await el('#done').waitFor();
+  assert.deepEqual(await page.evaluate(()=>paceLog),[]);
   assert.deepEqual((await log()).tones,[740,440,740,440,440,660,880]);
   assert.deepEqual((await log()).vibrations,[80,150,80,150,150,[100,80,160]]);
   assert.equal((await log()).releases,3);

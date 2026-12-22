@@ -25,12 +25,21 @@ Turning it off restores the previous selection and manual targets.
 In **History**, choose **Use Ghost** on a row or in the brew details.
 
 On either dashboard, open **Settings > Brew cues** or tap the bell during
-a brew. Sound and vibration start off. Enable either and use **Test cue**
+a brew. Step sounds and vibration start off. Enable either and use **Test step cue**
 to check your device. A short high note marks a pour, a lower note marks
 a wait, and two notes mark drawdown or the end of recording. Vibration
 uses short, long and double pulses. The browser remembers these settings.
 For sound, start the brew from the dashboard or open Brew cues in this tab
 first. Not all devices support vibration.
+
+**Pour pace** is a separate, optional sound for timed recipe pours. Use
+**Too slow** to hear the rising chimes (pour faster) or **Too fast** for
+the falling chimes (ease off). Volume and tolerance are adjustable.
+The dashboard compares flow with the water still needed divided by the
+remaining pour time, excluding any rest at the end of the step. It waits
+0.8 seconds outside the tolerance (default ±10%) before sounding and
+repeats at most once every 2.5 seconds. It goes quiet on pace, at the
+target, or when not pouring.
 
 **Keep screen awake** is on by default where supported. The dashboard
 requests a screen wake lock only during a visible, connected brew.
@@ -48,7 +57,7 @@ beside the recipe values below the photo.
 Dashed espresso lines are estimates.
 
 On a 4 KiB block filesystem the main test image (DRS only, with the
-launcher and gzip siblings) used 111 non-erased blocks, 444 KiB in total.
+launcher and gzip siblings) used 109 non-erased blocks, 436 KiB in total.
 The 448 KiB plugin budget includes some headroom for filesystem metadata.
 
 After editing shared dashboard sources in `external/`, run

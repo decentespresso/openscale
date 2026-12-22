@@ -434,8 +434,11 @@ def main():
                 assert scripts == {"dashboard.js"}
                 bundle = (stage / "apps" / "hds-drs" / "dashboard.js").read_text(encoding="utf-8")
                 assert bundle.index("function wifiTransport") < bundle.index("transport = wifiTransport(")
+                assert "function drsWeightTarget(" in bundle and "function makeDrsDoseControl(" not in bundle
             else:
                 assert "app.js" in scripts and "dashboard.js" not in scripts
+                targets = (stage / "apps" / "hds-drs" / "drs-targets.js").read_text(encoding="utf-8")
+                assert "function makeDrsDoseControl(" in targets and "function makeDrsTargets(" in targets
             assert not any(target.parts[:3] == ("apps", "hds-drs", "wifi") for _, target in combined["assets"])
         for ref in ("v3.1.15", "v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4"):
             assertRejected(lambda ref=ref: customBuild.resolveConfiguration(

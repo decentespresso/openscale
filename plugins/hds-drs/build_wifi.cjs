@@ -44,9 +44,13 @@ for (const file of ['brew.css','motion.css']) {
     .replaceAll(/\b(Manrope|Archivo)(?:,sans-serif)?\b/g,'system-ui,sans-serif'));
 }
 emit('collection.js',collection('collection.js','brewCollection') + collection('pour-overs.js','brewerGuides'));
-const transfer = fs.readFileSync(path.join(__dirname,'assets','device-transfer.js'),'utf8').replaceAll('\r\n','\n');
-const legacyPanel = transfer.indexOf("(() => {\n  const settings = document.getElementById('drs-settings');");
-assert(legacyPanel > 0);
-emit('device-transfer.js',transfer.slice(0,legacyPanel).trimEnd()+'\n');
+function withoutClassicPanel(name, marker) {
+  const script = fs.readFileSync(path.join(__dirname,'assets',name),'utf8').replaceAll('\r\n','\n');
+  const panel = script.indexOf(marker);
+  assert(panel > 0,'Missing classic panel in ' + name);
+  emit(name,script.slice(0,panel).trimEnd()+'\n');
+}
+withoutClassicPanel('device-transfer.js',"(() => {\n  const settings = document.getElementById('drs-settings');");
+withoutClassicPanel('drs-targets.js','function makeDrsDoseControl(');
 emit('index.html',entry());
 console.log(check ? 'WiFi assets up to date' : 'Built WiFi dashboard');

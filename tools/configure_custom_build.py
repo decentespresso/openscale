@@ -654,7 +654,7 @@ def resolveConfiguration(configPath):
         if pluginId == "hds-drs" and any(target.parts[2:] == ("wifi", "index.html") for _, target in pluginAssets):
             classic = firmwareRef != "main"
             shared = {"recording.js", "history.js", "trace-file.js", "recipes.js", "ghost.js",
-                      "drs-targets.js", "flow-practice.js"}
+                      "flow-practice.js"}
             for source, target in pluginAssets:
                 modern = target.parts[2:3] == ("wifi",)
                 if modern and not classic:

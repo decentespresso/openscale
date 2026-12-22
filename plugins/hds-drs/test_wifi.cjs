@@ -102,9 +102,12 @@ async function test(data) {
       assert.equal(scale.commands[2],'drs brew start');
       assert.equal(scale.state.mode,'recipe');
       assert.equal(await el('#reference').textContent(),'Plan');
+      await page.waitForFunction(()=>paceLog.length);
+      assert.deepEqual(await page.evaluate(()=>paceLog[0]),{notes:[50,79],volume:.99});
       await shot('live');
       scale.drop();
       await el('#connect:not(.online)').waitFor({state:'attached'});
+      assert(await page.evaluate(()=>paceLog.at(-1).stopped));
       await el('#connect.online').waitFor({state:'attached'});
       await page.waitForFunction(()=>recorder.visible()?.samples.at(-1)?.segment===1);
       assert.deepEqual(await page.evaluate(()=>aidLog),{requests:2,releases:1,tones:[740],vibrations:[80]});

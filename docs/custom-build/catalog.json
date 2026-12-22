@@ -351,6 +351,7 @@
         "apps/hds-drs/wifi/controls.js",
         "apps/hds-drs/wifi/device-transfer.js",
         "apps/hds-drs/wifi/discovery.js",
+        "apps/hds-drs/wifi/drs-targets.js",
         "apps/hds-drs/wifi/espresso.js",
         "apps/hds-drs/wifi/favicon.svg",
         "apps/hds-drs/wifi/icons.svg",
