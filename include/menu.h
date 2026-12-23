@@ -2,6 +2,7 @@
 #define MENU_H
 
 #include "esp32-hal.h"
+#include "scale_sample.h"
 #include "parameter.h"
 #include "timing.h"
 #include "fuel_gauge_menu.h"
@@ -1120,12 +1121,12 @@ bool calibrationCaptureRaw(CalibrationRawCapture &capture,
     if (scale.update()) {
       lastUpdate = millis();
       ADS1232DebugInfo currentInfo = scale.getDebugInfo();
-      if (currentInfo.signalTimeout) {
+      if (!scaleSampleFresh(currentInfo)) {
         capture.signalTimeout = true;
         failureReason = CAL_REJECT_ADC_TIMEOUT;
         return false;
       }
-      if (currentInfo.dataOutOfRange) {
+      if (!scaleConversionInRange(currentInfo)) {
         capture.dataOutOfRange = true;
         failureReason = CAL_REJECT_ADC_RANGE;
         return false;

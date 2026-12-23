@@ -18,6 +18,9 @@ def main():
 #include "calibration_validation.h"
 struct ADS1232DebugInfo {
   long smoothedValue = 0;
+  long rawValue = 0;
+  int samplesInUse = 16;
+  unsigned long lastConversionTimestamp = 0;
   int readIndex = 0;
   uint8_t validSamples = 16;
   bool signalTimeout = false, dataOutOfRange = false;
@@ -34,6 +37,8 @@ struct {
   bool update() {
     if (now < nextSampleAt || next >= readings.size()) return false;
     info.smoothedValue = readings[next++];
+    info.rawValue = info.smoothedValue;
+    info.lastConversionTimestamp = now;
     info.readIndex = next % 16;
     nextSampleAt = now + 100;
     return true;
@@ -44,6 +49,11 @@ struct {
   bool getSignalTimeoutFlag() { return info.signalTimeout; }
 } scale;
 unsigned long millis() { return now; }
+constexpr unsigned long DEFAULT_SIGNAL_TIMEOUT_MS = 300;
+constexpr int LOW = 0, SCALE_DOUT = 11;
+bool stuckLow = false;
+int digitalRead(int) { return stuckLow ? LOW : 1; }
+#include "scale_sample.h"
 void delay(unsigned long duration) { now += duration; }
 void yield() {}
 void serviceFuelGauge() {}
@@ -101,6 +111,16 @@ int main() {
   CalibrationRejectReason reason = CAL_REJECT_NONE;
   assert(!calibrationCaptureRaw(capture, CAL_REJECT_UNSTABLE_LOAD, reason));
   assert(reason == CAL_REJECT_UNSTABLE_LOAD && now == CALIBRATION_CAPTURE_TIMEOUT_MS);
+
+  for (auto unstable : {CAL_REJECT_UNSTABLE_ZERO, CAL_REJECT_UNSTABLE_LOAD}) {
+    resetScale(std::vector<long>(30, 0));
+    stuckLow = true;
+    assert(!calibrationCaptureRaw(capture, unstable, reason));
+    assert(reason == CAL_REJECT_ADC_RANGE && capture.dataOutOfRange);
+    stuckLow = false;
+    resetScale(std::vector<long>(30, 0));
+    assert(calibrationCaptureRaw(capture, unstable, reason) && capture.raw == 0);
+  }
 
   resetScale(std::vector<long>(30, 1000000));
   assert(calibrationCaptureRaw(capture, CAL_REJECT_UNSTABLE_ZERO, reason));

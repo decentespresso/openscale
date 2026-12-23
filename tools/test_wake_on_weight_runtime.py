@@ -28,6 +28,7 @@ using std::isfinite;
 constexpr int LOW = 0, HIGH = 1, INPUT = 0, OUTPUT = 1, ESP_OK = 0;
 constexpr int BUTTON_CIRCLE = 1, BUTTON_SQUARE = 2, BATTERY_CHARGING = 10;
 constexpr int SCALE_DOUT = 11, SCALE_SCLK = 12, SCALE_PDWN = 13, SCALE_A0 = -1, PWR_CTRL = 3;
+constexpr unsigned long DEFAULT_SIGNAL_TIMEOUT_MS = 300;
 constexpr int ESP_SLEEP_WAKEUP_TIMER = 1, ESP_SLEEP_WAKEUP_EXT1 = 2, ESP_EXT1_WAKEUP_ANY_LOW = 0;
 constexpr uint64_t PIN_BITMASK = (1ULL << 1) | (1ULL << 2) | (1ULL << 10);
 uint64_t deepSleepWakeMask() { return PIN_BITMASK | (1ULL << USB_DET); }
@@ -39,7 +40,7 @@ unsigned long nowMs = 0, cpuMhz = 240, readyAt = 500, pressAt = ULONG_MAX;
 unsigned long pressDuration = 500;
 int pressPin = BUTTON_CIRCLE, wakeCause = ESP_SLEEP_WAKEUP_TIMER;
 int liveAdcs = 0, endedAdcs = 0, begunAdcs = 0;
-bool badSample = false, sampleAvailable = true, ext1 = false, pressOnRearm = false;
+bool badSample = false, sampleAvailable = true, ext1 = false, pressOnRearm = false, stuckLow = false;
 bool rtcInputsReady = false, failExt1 = false, failTimer = false;
 int failRtcAt = 0, rtcSetupCalls = 0;
 uint64_t timerUs = 0;
@@ -56,6 +57,8 @@ struct DebugInfo {
   int32_t rawValue = 1000;
   bool dataOutOfRange = false;
   bool signalTimeout = false;
+  int samplesInUse = 64;
+  unsigned long lastConversionTimestamp = 0;
 };
 struct Scale { DebugInfo info; DebugInfo getDebugInfo() { return info; } } scale;
 void stopScalePeripheralsForSleep() {}
@@ -74,7 +77,9 @@ int rtc_gpio_get_level(int pin) {
   if (!rtcInputsReady) return LOW;
   return pin == pressPin && nowMs >= pressAt && nowMs - pressAt < pressDuration ? LOW : HIGH;
 }
-int digitalRead(int pin) { assert(pin == SCALE_DOUT); return sampleAvailable && nowMs >= readyAt ? LOW : HIGH; }
+int digitalRead(int pin) { assert(pin == SCALE_DOUT); return stuckLow || (sampleAvailable && nowMs >= readyAt) ? LOW : HIGH; }
+using ADS1232DebugInfo = DebugInfo;
+#include "scale_sample.h"
 void pinMode(int, int) {}
 void digitalWrite(int pin, int value) { levels[pin] = value; }
 void gpio_hold_en(int pin) { holds[pin] = true; }
@@ -115,7 +120,9 @@ struct ADS1232_ADC {
     readyAt = nowMs + 100;
     return true;
   }
-  DebugInfo getDebugInfo() { return {1, 1000, lastSampleRaw, badSample || samplesRead == invalidSampleAt}; }
+  DebugInfo getDebugInfo() {
+    return {1, 1000, lastSampleRaw, badSample || samplesRead == invalidSampleAt, false, 64, nowMs};
+  }
   void powerDown() { poweredDown = true; }
   void end() { assert(poweredDown); liveAdcs--; endedAdcs++; }
 };
@@ -149,7 +156,7 @@ void resetBoot() {
   liveAdcs = 0; endedAdcs = 0; begunAdcs = 0;
   pressAt = ULONG_MAX; pressOnRearm = false; pressPin = BUTTON_CIRCLE;
   readyAt = 500; sampleAvailable = true; badSample = false; sampleRaw = 1000;
-  samplesRead = 0; invalidSampleAt = 0; sampleSequence.clear();
+  samplesRead = 0; invalidSampleAt = 0; sampleSequence.clear(); stuckLow = false;
   wowWakeDiagnostics = {};
   wakeCause = ESP_SLEEP_WAKEUP_TIMER;
   for (int pin = 0; pin < 64; pin++) { holds[pin] = true; levels[pin] = LOW; }
@@ -255,6 +262,10 @@ int main() {
   assert(tick() && wowButtonWake && !wowRtc.armed && !ext1);
   resetBoot(); arm(); pressOnRearm = true; badSample = true;
   assert(tick() && wowButtonWake && timerUs == 0);
+  resetBoot(); arm(); sampleRaw = 0; stuckLow = true;
+  assert(!tick() && wowRtc.armed && timerUs == 2000000 && samplesRead == 2);
+  resetBoot(); arm(); sampleRaw = 0;
+  assert(tick() && !wowRtc.armed && samplesRead == 3);
   for (int32_t raw : {499, 1501, INT32_MIN, INT32_MAX}) {
     resetBoot(); arm(); sampleRaw = raw;
     assert(tick() && !wowRtc.armed && GPIO_power_on_with == -1);

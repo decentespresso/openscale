@@ -753,9 +753,11 @@ void sendUsbAdsResetResponse(uint8_t mode, uint8_t status) {
 }
 
 void handleAdsReset(uint8_t mode) {
-  Serial.print("ADS reset mode 0x0");
-  Serial.println(mode);
-
+  Serial.printf("ADS reset mode 0x%02X\n", mode);
+  if (b_softSleep) {
+    sendUsbAdsResetResponse(mode, 0x02);
+    return;
+  }
 #if HDS_ENABLE_GRINDER
   if (grinderSettings.enabled && grinderRuntime.state != GRINDER_STATE_ERROR &&
       grinderRuntime.state != GRINDER_STATE_DISABLED) {
@@ -777,22 +779,21 @@ void handleAdsReset(uint8_t mode) {
   }
 
   if (!adsAlive) {
+    rejectScaleSignal();
     Serial.println("ADS reset FAILED: DOUT timeout");
     sendUsbAdsResetResponse(mode, 0x01);
     return;
   }
 
-  Serial.println("ADS reset: DOUT went low, ADC alive");
-
   if (!refreshScaleDatasetAfterDiscontinuity("ADS reset")) {
-    Serial.println("ADS reset FAILED: dataset refresh timeout");
+    Serial.println("ADS reset FAILED: invalid dataset");
     sendUsbAdsResetResponse(mode, 0x02);
     return;
   }
 
   if (mode == 0x02) {
     if (!tareScaleWhenAdcReady("ADS reset tare")) {
-      Serial.println("ADS reset FAILED: tare refresh timeout");
+      Serial.println("ADS reset FAILED: tare");
       sendUsbAdsResetResponse(mode, 0x02);
       return;
     }

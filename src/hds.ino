@@ -1655,9 +1655,10 @@ float applyStableOutput(float current_value, float driftCorrectedWeight) {
 }
 
 static bool completeScaleTare() {
-  if (b_bootFreshTarePending || !scale.getTareStatus()) {
+  if (!scale.getTareStatus() && !scaleSignal.tareConfirmed) {
     return false;
   }
+  scaleSignal.tareConfirmed = false;
   t_tareStatus = millis();
   b_weight_quick_zero = false;
   resetTracking();
@@ -1884,14 +1885,14 @@ bool wakeScaleFromSoftSleep(const char *context) {
 }
 
 bool refreshScaleDatasetAfterDiscontinuity(const char *context) {
-  if (scale.refreshDataSet()) {
+  if (refillScaleDataset()) {
     resetAdcRecoveryState();
     Serial.print(context);
     Serial.println(" dataset refreshed");
     return true;
   }
 
-  b_adc_recovery_active = true;
+  discardScaleSamples();
   if (i_adc_recovery_count < 255) {
     i_adc_recovery_count++;
   }
@@ -1901,6 +1902,7 @@ bool refreshScaleDatasetAfterDiscontinuity(const char *context) {
 }
 
 void resetScaleOutputAfterAdcDiscontinuity() {
+  scaleSignal.invalid = true;
   resetTracking();
   resetStableOutput();
   resetDriftCompensation();
@@ -1948,10 +1950,7 @@ bool startBootFreshTare() {
   i_bootFreshTareSamplesInUse = currentSamplesInUse > 0
                                   ? (uint8_t)currentSamplesInUse
                                   : 1;
-  if (scale.getSamplesInUse() != BOOT_FRESH_TARE_SAMPLES) {
-    scale.setSamplesInUse(BOOT_FRESH_TARE_SAMPLES);
-  }
-  scale.tareFreshNoDelay();
+  scale.setSamplesInUse(BOOT_FRESH_TARE_SAMPLES);
   t_bootFreshTare = millis();
   b_bootFreshTarePending = true;
   holdScaleOutputAtZero();
@@ -1982,7 +1981,13 @@ bool processBootFreshTare() {
     return startBootFreshTare();
   }
 
-  if (scale.getTareStatus()) {
+  const ADS1232DebugInfo info = scale.getDebugInfo();
+  if (info.samplesInUse == BOOT_FRESH_TARE_SAMPLES && scaleDatasetReady(info)) {
+    scale.tareNoDelay();
+    if (!scale.getTareStatus()) {
+      discardScaleSamples();
+      return false;
+    }
     b_bootFreshTarePending = false;
     restoreBootFreshTareSamples();
     if (!refreshScaleDatasetAfterDiscontinuity("boot tare restore")) {
@@ -2015,6 +2020,7 @@ static void tareScaleFromDataset(bool userRequested) {
   grinderRuntimeNotifyTareRequested(userRequested);
 #endif
   scale.tareNoDelay();
+  scaleSignal.tareConfirmed = scale.getTareStatus();
 }
 
 #if HDS_ENABLE_GRINDER
@@ -2023,12 +2029,7 @@ static float grinderStartWeight() {
       b_tareByButton || hasRemoteTareRequest()) {
     return NAN;
   }
-  const ADS1232DebugInfo info = scale.getDebugInfo();
-  if (info.signalTimeout || info.dataOutOfRange || info.samplesInUse <= 0 ||
-      info.validSamples < info.samplesInUse ||
-      millis() - info.lastConversionTimestamp > DEFAULT_SIGNAL_TIMEOUT_MS) {
-    return NAN;
-  }
+  if (!scaleDatasetReady(scale.getDebugInfo())) return NAN;
   return f_current_raw_value - f_driftCompensation;
 }
 
@@ -2044,20 +2045,17 @@ static bool grinderAutoTareScale() {
 
 bool tareScaleWhenAdcReady(const char *context, bool userRequested) {
   if (userRequested) recordEnergyActivity();
-  const ADS1232DebugInfo info = scale.getDebugInfo();
-  const unsigned long sampleAge = millis() - info.lastConversionTimestamp;
-  if (info.signalTimeout || sampleAge > DEFAULT_SIGNAL_TIMEOUT_MS ||
-      (info.samplesInUse > 0 && info.validSamples < info.samplesInUse)) {
-    if (!refreshScaleDatasetAfterDiscontinuity(context)) {
-      return false;
-    }
-  }
+  if (!scaleDatasetReady(scale.getDebugInfo()) &&
+      !refreshScaleDatasetAfterDiscontinuity(context)) return false;
   tareScaleFromDataset(userRequested);
-  return true;
+  if (scaleSignal.tareConfirmed) return true;
+  discardScaleSamples();
+  return false;
 }
 
 void consumeScaleTareStatus() {
   scale.getTareStatus();
+  scaleSignal.tareConfirmed = false;
 }
 
 void clearPendingAutomaticTareState() {
@@ -2082,6 +2080,7 @@ bool setScaleSamplesInUseWhenReady(uint8_t samplesInUse, const char *context) {
   }
 #endif
   scale.setSamplesInUse(samplesInUse);
+  if (b_softSleep) return true;
   if (!refreshScaleDatasetAfterDiscontinuity(context)) {
     return false;
   }
@@ -2646,7 +2645,8 @@ void loop() {
         }
 #endif
 
-        if (!b_adc_recovery_active) {
+        checkScaleSignalBeforeTare();
+        if (!b_adc_recovery_active && !scaleSignal.invalid) {
 #if HDS_ENABLE_ENERGY_MENU
           unsigned long &t_weightTick = energyIdle.lastWeightTick;
 #else
@@ -2684,7 +2684,6 @@ void loop() {
             sendAdsDebugInfoBLE();
           }
         }
-        checkScaleSignalBeforeTare();
         if (b_bootTare) {
           processBootFreshTare();
         } else if (b_tareByButton) {

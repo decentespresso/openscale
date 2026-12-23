@@ -31,12 +31,14 @@ struct {
   int recovery = 1;
 } grinderRuntime;
 bool b_adc_recovery_active = false;
+bool b_softSleep = false;
+void rejectScaleSignal() { b_adc_recovery_active = true; }
 unsigned int i_adc_recovery_count = 0;
 unsigned long t_lastScaleData = 1, t_lastScaleRecovery = 0;
 struct {
   template<class T> void print(T) {}
   template<class T> void println(T) {}
-  void printf(const char*, const char*) {}
+  template<class T> void printf(const char*, T) {}
 } Serial;
 bool grinderSendOff() { offAt = ++order; return offSucceeds; }
 int grinderRecoveryComplete() { return 0; }

@@ -13,6 +13,7 @@
 #ifdef ADS1232ADC
 #include <ADS1232_ADC.h>
 #include "declare.h"
+#include "scale_sample.h"
 
 const float WOW_TRIGGER_GRAMS = 50.0f;
 const unsigned long WOW_READ_TIMEOUT_MS = 900;
@@ -106,7 +107,7 @@ static bool wowReadWakeSamples(ADS1232_ADC &adc, int32_t &rawSample, bool &outOf
         samplesRead++;
         wowWakeDiagnostics.samplesRead = samplesRead;
         if (samplesRead > 1) {
-          outOfRange = info.validSamples <= 0 || info.dataOutOfRange || info.signalTimeout;
+          outOfRange = !scaleSampleFresh(info) || !scaleConversionInRange(info);
           if (outOfRange) return false;
           if (samplesRead == 3) {
             const int64_t previousDelta = (int64_t)previousSample - wowRtc.baselineRaw;

@@ -66,7 +66,9 @@ struct PowerCadenceState {
 PowerCadenceState powerCadence;
 struct ScaleSignalState {
   unsigned long lastSampleAt = 0;
+  uint32_t lastConversionSequence = 0;
   bool invalid = false;
+  bool tareConfirmed = false;
 };
 ScaleSignalState scaleSignal;
 static inline void rejectScaleSignal();

@@ -181,9 +181,18 @@ Drift compensation uses its own raw-weight reference at 100 ms intervals, never 
 
 Zero-display recovery checks drift-corrected weight before tracking. It resets stuck tracking/output filters without discarding valid drift compensation or displaying uncorrected raw weight. The existing +/-2 g compensation budget applies at zero as under load; the previous raw-weight watchdog's incidental 0.5 g limit is not a thermal-drift discriminator. Weight-only compensation cannot distinguish sufficiently slow real loading from thermal drift. Use Drift Comp Off when that slow-load sensitivity is required, and validate hot cups and slow pours on hardware.
 
-`tareScaleWhenAdcReady()` refreshes a timed-out, stale, or incomplete dataset
-before taring. A full buffer alone does not prove freshness after a menu pause.
-Keep the timestamp check and `tools/test_tare_freshness_runtime.py` coverage.
+`tareScaleWhenAdcReady()` uses a full, fresh window immediately. Otherwise it
+requests one bounded refill. Validate every conversion: the pinned driver's
+`refreshDataSet()` counts saturated samples and only reports the last range flag.
+Check DOUT immediately after a raw zero, not later when the next conversion may
+already be ready. A stuck-low line is not a valid zero.
+
+Boot tare starts with an empty four-sample window. Only commit after validating
+the fourth sample; the driver's automatic fresh tare commits before that check.
+Runtime tare consumes the driver's one-shot status immediately and retains it
+for `completeScaleTare()` in the weighing loop. After an ADC reset, wait for a
+normal reading before broadcasting weight. See `tools/test_adc_sampling_runtime.py`
+and `tools/test_tare_freshness_runtime.py`.
 
 The USB ADS debug packet keeps its 41-byte framing and checksum. Byte 24 is the raw reset reason captured at boot. Bytes 25-37 are zero-filled because the current library does not precompute stats.
 
