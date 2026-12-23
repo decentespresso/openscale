@@ -56,9 +56,6 @@ struct {
   String getString(const char *key, const String &fallback) {
     return isKey(key) ? storedString : fallback;
   }
-  uint16_t getUShort(const char *key, uint16_t fallback) {
-    return isKey(key) ? schema : fallback;
-  }
   size_t putUShort(const char *key, uint16_t value) {
     if (writable) schema = value;
     return put(key, sizeof(uint16_t));
@@ -76,6 +73,16 @@ esp_err_t nvs_get_u8(nvs_handle_t handle, const char *key, uint8_t *value) {
   assert(handle == 7 && std::strcmp(key, KEY_BAT_RESEAL) == 0);
   if (readResult == ESP_OK) *value = markerValue;
   return readResult;
+}
+esp_err_t nvs_get_u16(nvs_handle_t handle, const char *key, uint16_t *value) {
+  assert(handle == 7 && std::strcmp(key, KEY_STORAGE_SCHEMA) == 0);
+  if (!settingsPreferences.isKey(key)) return ESP_ERR_NVS_NOT_FOUND;
+  *value = settingsPreferences.schema;
+  return ESP_OK;
+}
+esp_err_t nvs_find_key(nvs_handle_t handle, const char *key, void *) {
+  assert(handle == 7);
+  return settingsPreferences.isKey(key) ? ESP_OK : ESP_ERR_NVS_NOT_FOUND;
 }
 void nvs_close(nvs_handle_t handle) { assert(handle == 7); ++closes; }
 bool storageMigrateLegacyEeprom() { ++migrations; return false; }
@@ -106,7 +113,7 @@ int main() {
   assert(storageHasAllSettings() && !settingsPreferences.isKey(KEY_BAT_RESEAL));
   assert(writes == 0 && migrations == 0);
   assert(storageGetResealState() == 0);
-  assert(opens == 1 && reads == 1 && closes == 1 && writes == 0);
+  assert(opens == 2 && reads == 1 && closes == 2 && writes == 0);
 
   for (uint8_t value : {0, 1, 2, 255}) {
     reset();
@@ -157,6 +164,7 @@ def main():
         "inline bool storagePutFloat(", "inline bool storagePutInt(",
         "inline bool storagePutBool(", "inline bool storagePutString(",
         "inline uint8_t storageGetResealState()",
+        "inline bool storageConfirmMissing(", "inline bool storageReadSchema(",
         "inline bool storageEnsureFloat(", "inline bool storageEnsureInt(",
         "inline bool storageEnsureBool(", "inline bool storageEnsureString(",
         "inline bool storageHasAllSettings()", "inline bool storageEnsureDefaults()",

@@ -1,5 +1,6 @@
 #ifndef USBCOMM_H
 #define USBCOMM_H
+#include <stdlib.h>
 
 #include "ADS1232_ADC.h"
 #include "decent_protocol.h"
@@ -16,6 +17,14 @@ void handleAdsReset(uint8_t mode);
 #if defined(ACC_MPU6050) || defined(ACC_BMA400)
 void sendUsbGyro();
 #endif
+
+static inline bool parseUsbSettingFloat(const String &command, float &value) {
+  if (command.length() <= 3) return false;
+  const char *start = command.c_str() + 3;
+  char *end = nullptr;
+  value = strtof(start, &end);
+  return end != start && end == command.c_str() + command.length() && isfinite(value);
+}
 
 static inline uint16_t encodeScaledUInt16(float value, float scale) {
   float scaled = value * scale;
@@ -340,8 +349,17 @@ public:
 #endif
 
     if (inputString.startsWith("cp ")) {
-      INPUTCOFFEEPOUROVER = inputString.substring(3).toFloat();
-      storagePutFloat(KEY_POUROVER, INPUTCOFFEEPOUROVER);
+      float grams;
+      if (!parseUsbSettingFloat(inputString, grams)) {
+        Serial.println("Invalid pourover value");
+        return;
+      }
+      const CalibrationRejectReason result = storageSaveVerifiedFloat(KEY_POUROVER, grams);
+      if (result != CAL_REJECT_NONE) {
+        Serial.println(calibrationRejectReasonText(result));
+        return;
+      }
+      INPUTCOFFEEPOUROVER = grams;
     }
 
     if (inputString.startsWith("v")) {
@@ -363,11 +381,20 @@ public:
 
 #ifndef ADS1115ADC
     if (fuelGaugeLegacyHardware() && inputString.startsWith("vf ")) {
+      float reference;
+      if (!parseUsbSettingFloat(inputString, reference)) {
+        Serial.println("Invalid battery voltage");
+        return;
+      }
       int adcValue = analogRead(BATTERY_PIN);
       float voltageAtPin = (adcValue / adcResolution) * referenceVoltage;
       float batteryVoltage = voltageAtPin * dividerRatio;
-      f_batteryCalibrationFactor = inputString.substring(3).toFloat() / batteryVoltage;
-      storagePutFloat(KEY_BAT_CAL, f_batteryCalibrationFactor);
+      const CalibrationRejectReason result =
+        storageSaveBatteryCalibration(reference, batteryVoltage, f_batteryCalibrationFactor);
+      if (result != CAL_REJECT_NONE) {
+        Serial.println(calibrationRejectReasonText(result));
+        return;
+      }
 
       Serial.print("Battery Voltage Factor set to: ");
       Serial.println(f_batteryCalibrationFactor);
@@ -380,7 +407,8 @@ public:
         Serial.println("Battery gauge unavailable");
       } else if (inputString == "bc") {
         Serial.printf("Battery capacity: %u mAh\n", fuelGaugeDesignCapacityMah());
-      } else if (!fuelGaugeParseCapacity(inputString.c_str() + 3, cap)) {
+      } else if (strlen(inputString.c_str()) != inputString.length() ||
+                 !fuelGaugeParseCapacity(inputString.c_str() + 3, cap)) {
         Serial.println("Invalid capacity (300-2000 mAh)");
       } else if (!storagePutInt(KEY_BAT_CAPACITY, cap)) {
         Serial.println("Battery capacity storage failed; unchanged");
@@ -396,8 +424,9 @@ public:
     }
 
     if (inputString.startsWith("cv ")) {
-      float newCalibrationValue = inputString.substring(3).toFloat();
-      if (isValidCalibrationValue(newCalibrationValue)) {
+      float newCalibrationValue = 0.0f;
+      if (parseUsbSettingFloat(inputString, newCalibrationValue) &&
+          isValidCalibrationValue(newCalibrationValue)) {
         const CalibrationRejectReason result = storageSaveCalibration(newCalibrationValue);
         if (result != CAL_REJECT_NONE) {
           calibrationSetStatus(result);

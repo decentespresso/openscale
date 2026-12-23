@@ -64,6 +64,21 @@ Current setup pages submit byte-exact SSIDs and passwords with `preserve_edges:t
 
 `schema` is a `uint16_t`, currently `1`. Do not rename a key or change its stored type in place. Add an explicit migration, preserve old data until the new schema is complete, then increment the schema version.
 
+Read stored floats as exactly four bytes. Arduino Preferences can copy a short
+blob into part of a default float. An unreadable `cal1` uses the temporary
+default and reports `storage_failed`; boot never writes that fallback over an
+existing calibration. A missing key still receives the normal default.
+Malformed boolean bytes use each setting's default. An invalid Wake-on-Weight
+index starts at Off before menu arithmetic.
+
+USB `cv`, `vf` and `cp` require a complete finite numeric argument. The scale
+accepts either load-cell polarity. Legacy analog battery calibration also
+requires a positive ADC measurement and a factor in the board's boot range.
+Apply these settings only after successful storage readback. On a failed save,
+check or restore the previous bytes; `storage_uncertain` means the previous
+value could not be confirmed. This is not a guarantee against power loss
+between a write and its verification.
+
 `bat_capacity` persists the selected 300-2000 mAh value. Gauge initialization resolves
 the zero sentinel from a retained custom capacity or the 700 mAh fallback; see
 `docs/AI_FIRMWARE_NOTES.md` for POR, capacity migration, and charger safety.
@@ -105,12 +120,11 @@ Migration is one-way for new firmware but deliberately non-destructive for rollb
 
 1. Open the `hds` namespace read/write.
 2. If the stored schema is current, ensure missing keys receive defaults and do not open EEPROM.
-3. If the schema is missing and not all keys exist, open the legacy 512-byte EEPROM blob and read the old sequential layout.
-4. Write only missing NVS keys. A retry must not overwrite keys already migrated by an earlier partial attempt.
+3. If the schema is missing and not all keys exist, read the legacy `eeprom/eeprom` blob through read-only NVS. A clean device with no blob uses defaults.
+4. Write only missing NVS keys. Confirm absence with native NVS before writing: an error from Preferences can also look like a missing key. A retry must not overwrite keys already migrated by an earlier partial attempt.
 5. Confirm every required key exists before writing the schema marker.
-6. Close EEPROM without clearing or rewriting it.
 
-The retained EEPROM blob lets pre-NVS firmware recover its old settings after a rollback. Do not erase it as migration cleanup.
+The retained EEPROM blob lets pre-NVS firmware recover its old settings after a rollback. Do not call `EEPROM.begin(512)`: the Arduino implementation can resize the rollback copy. Only complete fields within the first 512 bytes are decoded. The read buffer is bounded by the 0x5000-byte NVS partition in `partitions/default_8MB.csv`.
 
 The legacy layout depends on `float == 4`, `int == 4`, and `bool == 1`, enforced by `static_assert`. The welcome slot is 128 bytes and begins with `HDSW`. Calibration, mode, buzzer, boolean, finite-number, and board-specific battery values are validated before migration; erased or invalid values fall back to defaults.
 
@@ -130,7 +144,10 @@ Run the smallest relevant checks:
 
 ```sh
 python tools/test_storage_migration_contract.py
+python tools/test_storage_migration_runtime.py
 python tools/test_storage_reseal_runtime.py
+python tools/test_calibration_persistence.py
+python tools/test_calibration_capture_runtime.py
 python tools/test_wifi_setup_runtime.py
 python tools/test_wifi_setup_contract.py
 python tools/test_pull_ota_contract.py

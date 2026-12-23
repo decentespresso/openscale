@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from firmware_host import section
 from test_usb_text_actions_contract import block_after
 
 
@@ -38,7 +39,9 @@ struct {
     return true;
   }
   ADS1232DebugInfo getDebugInfo() { return info; }
-  bool getSignalTimeoutFlag() { return false; }
+  bool failTare = false;
+  void tare() { info.signalTimeout = failTare; }
+  bool getSignalTimeoutFlag() { return info.signalTimeout; }
 } scale;
 unsigned long millis() { return now; }
 void delay(unsigned long duration) { now += duration; }
@@ -53,6 +56,24 @@ void calibrationStoreRawCapture(CalibrationRawCapture &capture,
 bool calibrationCaptureRaw(CalibrationRawCapture &capture,
                            CalibrationRejectReason unstableReason,
                            CalibrationRejectReason &failureReason) { @CAPTURE@ }
+CalibrationRawCapture calibrationZeroCapture;
+bool b_calibrationZeroCaptured = false;
+CalibrationRejectReason rejected = CAL_REJECT_NONE;
+void consumeScaleTareStatus() {}
+void calibrationFail(CalibrationRejectReason reason, float previous, ...) {
+  assert(previous == f_calibration_value);
+  rejected = reason;
+}
+void acceptZero() {
+  float previousCalibrationValue = f_calibration_value;
+  @TARE@
+}
+template<typename T> int getMenuSize(T &menu) { @SIZE@ }
+void selectMass(int i_cal_weight) {
+  @WEIGHTS@
+  @MASS@
+  assert(known_mass > 0);
+}
 void resetScale(std::vector<long> readings) {
   now = 0;
   scale.readings = std::move(readings);
@@ -84,6 +105,18 @@ int main() {
   resetScale(std::vector<long>(30, 1000000));
   assert(calibrationCaptureRaw(capture, CAL_REJECT_UNSTABLE_ZERO, reason));
   assert(capture.raw == 1000000 && now >= 100 + CALIBRATION_STABLE_HOLD_MS);
+  scale.failTare = true;
+  acceptZero();
+  assert(rejected == CAL_REJECT_ADC_TIMEOUT && !b_calibrationZeroCaptured);
+  scale.failTare = false;
+  rejected = CAL_REJECT_NONE;
+  acceptZero();
+  assert(b_calibrationZeroCaptured && rejected == CAL_REJECT_NONE);
+  for (int index : {-1, 0, 1, 5, 6}) {
+    rejected = CAL_REJECT_NONE;
+    selectMass(index);
+    assert(rejected == (index >= 1 && index <= 5 ? CAL_REJECT_NONE : CAL_REJECT_UNKNOWN_MASS));
+  }
 }
 '''
     replacements = {
@@ -91,6 +124,10 @@ int main() {
         "SPREAD": block_after(menu, "long calibrationRawSpread("),
         "STORE": block_after(menu, "void calibrationStoreRawCapture("),
         "CAPTURE": block_after(menu, "bool calibrationCaptureRaw("),
+        "TARE": section("include/menu.h", "scale.tare();", "i_lastCalibrationZeroRaw ="),
+        "WEIGHTS": section("include/menu.h", "const float weight_values[]", ";") + ";",
+        "MASS": section("include/menu.h", "if (i_cal_weight <= 0", "char buffer[50]"),
+        "SIZE": block_after(menu, "template<typename T> int getMenuSize("),
     }
     for marker, body in replacements.items():
         harness = harness.replace(f"@{marker}@", body)

@@ -1064,6 +1064,9 @@ void setup() {
   b_quickBoot = storageGetBool(KEY_QUICK_BOOT, false);
   i_buttonBootDelay = b_quickBoot ? 0 : 500;
   i_wow_interval = storageGetInt(KEY_WOW_INTERVAL, 0);
+#ifdef ADS1232ADC
+  if (i_wow_interval < 0 || i_wow_interval >= WOW_INTERVAL_COUNT) i_wow_interval = 0;
+#endif
 
   if (!bootRollbackReason) Serial.println("NVS settings init success");
 
@@ -1283,29 +1286,9 @@ void setup() {
   b_mode = storageGetInt(KEY_MODE, 0);
   f_maxDriftCompensation = storageGetFloat(KEY_DRIFT_MAX, 0.05f);
 
-  if (isnan(INPUTCOFFEEPOUROVER)) {
-    INPUTCOFFEEPOUROVER = 16.0;
-    storagePutFloat(KEY_POUROVER, INPUTCOFFEEPOUROVER);
+  if (!isValidBatteryCalibration(f_batteryCalibrationFactor)) {
+    f_batteryCalibrationFactor = storageBatteryCalibrationDefault();
   }
-  if (isnan(INPUTCOFFEEESPRESSO)) {
-    INPUTCOFFEEESPRESSO = 18.0;
-    storagePutFloat(KEY_ESPRESSO, INPUTCOFFEEESPRESSO);
-  }
-  if (isnan(f_maxDriftCompensation)) {
-    f_maxDriftCompensation = 0.05;
-    storagePutFloat(KEY_DRIFT_MAX, f_maxDriftCompensation);
-  }
-#ifdef V7_2
-  if (isnan(f_batteryCalibrationFactor) || f_batteryCalibrationFactor < 1.4 || f_batteryCalibrationFactor > 1.8) {
-    f_batteryCalibrationFactor = 1.66;
-    storagePutFloat(KEY_BAT_CAL, f_batteryCalibrationFactor);
-  }
-#else
-  if (isnan(f_batteryCalibrationFactor) || f_batteryCalibrationFactor < 0.9 || f_batteryCalibrationFactor > 1.3) {
-    f_batteryCalibrationFactor = 1.06;
-    storagePutFloat(KEY_BAT_CAL, f_batteryCalibrationFactor);
-  }
-#endif
 #ifdef BUZZER
   if (b_beep != 0 && b_beep != 1) {
     b_beep = 1;
@@ -1327,29 +1310,12 @@ void setup() {
     storagePutInt(KEY_MODE, b_mode);
   }
 
-  f_calibration_value = storageGetFloat(KEY_CAL1, CALIBRATION_VALUE_DEFAULT);
-  if (!isValidCalibrationValue(f_calibration_value)) {
-    float storedCalibrationValue = f_calibration_value;
-    CalibrationRejectReason bootCalibrationReason = CAL_REJECT_FACTOR_SIGN;
-    if (!isfinite(storedCalibrationValue) ||
-        fabsf(storedCalibrationValue) < CALIBRATION_VALUE_MIN_ABS) {
-      bootCalibrationReason = CAL_REJECT_FACTOR_NEAR_ZERO;
-    } else if (fabsf(storedCalibrationValue) > CALIBRATION_VALUE_MAX_ABS) {
-      bootCalibrationReason = CAL_REJECT_FACTOR_TOO_LARGE;
-    }
-    b_calibrationInvalid = true;
-    snprintf(c_calibrationStatus, sizeof(c_calibrationStatus), "%s",
-             calibrationRejectReasonText(bootCalibrationReason));
-    Serial.print(F("Invalid stored calibration value: "));
-    Serial.print(storedCalibrationValue, 6);
-    Serial.print(F(" reason="));
+  const CalibrationRejectReason bootCalibrationReason = storageLoadCalibration(f_calibration_value);
+  calibrationSetStatus(bootCalibrationReason);
+  if (bootCalibrationReason != CAL_REJECT_NONE) {
+    Serial.print(F("Invalid stored calibration, reason="));
     Serial.println(c_calibrationStatus);
-    f_calibration_value = CALIBRATION_VALUE_DEFAULT;
     Serial.println(F("Using temporary default calibration; NVS not overwritten."));
-  } else {
-    b_calibrationInvalid = false;
-    snprintf(c_calibrationStatus, sizeof(c_calibrationStatus), "%s",
-             calibrationRejectReasonText(CAL_REJECT_NONE));
   }
   scale.setCalFactor(f_calibration_value);
 

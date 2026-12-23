@@ -5,6 +5,8 @@ import shutil
 import subprocess
 import tempfile
 
+from firmware_host import section
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -110,6 +112,10 @@ std::string actionMessage, actionMessage2;
 int t_actionMessageDelay = 0, menuNotifications = 0, settingsWrites = 0;
 int storedInterval = -1;
 const int KEY_WOW_INTERVAL = 1;
+int storageGetInt(int, int) { return storedInterval; }
+void loadInterval() {
+LOAD_INTERVAL
+}
 bool storageWorks = true;
 bool storagePutInt(int, int value) {
   settingsWrites++;
@@ -316,6 +322,14 @@ int main() {
     }
   }
   f_calibration_value = 10;
+  for (int interval : {INT_MIN, -2, -1, 0, 1, 2, 3, 4, INT_MAX}) {
+    storedInterval = interval;
+    loadInterval();
+    assert(i_wow_interval == (interval >= 0 && interval < 4 ? interval : 0));
+    cycleWakeOnWeight();
+    assert(storedInterval == (interval >= 0 && interval < 4 ? (interval + 1) % 4 : 1));
+  }
+  i_wow_interval = 0;
   for (int expected : {1, 2, 3, 0}) {
     cycleWakeOnWeight();
     assert(i_wow_interval == expected && storedInterval == expected);
@@ -344,6 +358,8 @@ def main():
     menuFunctions = menu[menu.index("void updateWakeOnWeightLabel() {"):]
     menuFunctions = menuFunctions[:menuFunctions.index("#endif")]
     source = HARNESS + state + re.sub(r"^#include[^\n]*", "", wow, flags=re.MULTILINE) + prepare_sleep + CHECKS.replace("MENU_FUNCTIONS", menuFunctions)
+    source = source.replace("LOAD_INTERVAL", section("src/hds.ino", "i_wow_interval = storageGetInt",
+                                                       "if (!bootRollbackReason) Serial.println"))
     with tempfile.TemporaryDirectory(prefix="wow-test-") as directory:
         cpp = Path(directory) / "wow.cpp"
         binary = Path(directory) / "wow-test.exe"
