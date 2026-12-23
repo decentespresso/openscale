@@ -583,7 +583,7 @@
         },
         {
           "target": "apps/hds-drs/wifi/library.js",
-          "sha256": "7643c08c964d8f626aedeb00085d424b89c7faff960856227831e1bd2fbf9adc"
+          "sha256": "1843698bba16c186b34463281ecdc3e25f077491518a3ae3c28539812b47be9f"
         },
         {
           "target": "apps/hds-drs/wifi/motion.css",

@@ -165,7 +165,7 @@ async function bindPourPicker() {
 function showCarousel(recipes, openRecipe) {
   const group = (name, matches) => recipeGroup(recipes, name, matches);
   const options = discovery.scope === 'recent' ? group('Recently brewed', () => true) :
-    group('Scale presets',r => scaleGuides.includes(r)) + group('Web recipes',r => collection.has(r) && !scaleGuides.includes(r)) +
+    group('Pour-over',r => pourGuides.has(r)) +
     group('Manual espresso',isEspresso) + group('My recipes',r => !defaults.includes(r));
   $('shelf').innerHTML = `<div class="deck" role="region" aria-roledescription="carousel" aria-label="Recipes">
       <div id="covers">${recipes.map((r, i) =>
@@ -390,7 +390,7 @@ function showPreparation(r, apply = prepare) {
       ${ice ? `<strong class="ice">${ice} g ice ${iceTime} · ${water(r)} g hot water</strong>` : ''}
       <div class="recipeActions">
         ${presets.includes(r) ? '' : '<div class="customNotice">' + (scaleGuides.includes(r)
-          ? 'Older firmware may replace the Custom recipe.' : 'Load or Start replaces the only Custom recipe.') + '</div>'}
+          ? 'Scale preset. Older firmware may replace the Custom recipe.' : 'Load or Start replaces the only Custom recipe.') + '</div>'}
         ${startButtons(true)}
       </div><ol>${stepsList(r)}</ol></div></div>`);
   if (rule) click('sizeRecipe', () => batchDialog(base,r,apply));

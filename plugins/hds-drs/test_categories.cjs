@@ -87,6 +87,8 @@ module.exports = async function categoryTest({page, el, click, shot, check}) {
   for (const width of [1440,320]) {
     await page.setViewportSize({width,height:width === 320 ? 568 : 900});
     await page.evaluate(() => document.fonts.ready);
+    await page.waitForFunction(phone => document.querySelector('#refine')?.matches(':modal') === phone,
+      width === 320, {timeout:3000});
     await shot('categories-' + width);
     assert(await el('#refine').evaluate(n => n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight));
     assert.equal(await el('#refine').evaluate(n => n.matches(':modal')), width === 320);
