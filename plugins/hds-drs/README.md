@@ -333,12 +333,18 @@ is lifted. It shows the final net weight, time, ratio, and average and peak
 flow. Start another brew or leave extraction to clear the result.
 It is not saved across restarts.
 
-On `main` and `v3.1.18`, the dashboard uses **Tare & start** and **Stop** on
+### Dashboard recording
+
+On `main`, use **Start brew** and **Stop recording**. Open the **History**
+tab to review saved brews. If saving fails, use **Retry** or **Export JSON**
+before starting another brew.
+
+On `v3.1.18`, the classic dashboard uses **Tare & start** and **Stop** on
 the same button without a separate extraction or reset action. On `v3.1.17`,
 use the separate extraction, tare, and timer controls.
 
 Open `/apps/hds-drs/` before brewing to record net weight and flow in the
-browser. The settings cog contains the theme toggle, shot history, and
+browser. On tagged builds the settings cog contains the theme toggle, shot history, and
 import and export commands. Until a theme choice is saved, DRS follows your
 device. DRS works without the default web apps and shares their theme
 preference when they are served at the same address.
@@ -348,10 +354,10 @@ waiting for liquid. In espresso, the first drop is marked at zero.
 On phones, the live weight and timer stay visible while scrolling the plots.
 Completed traces with samples are saved automatically in this browser.
 Two tabs recording the same samples share one history entry; different partial
-recordings stay separate. A failed save retries once. If it still fails,
+recordings stay separate. On tagged builds, a failed save retries once. If it still fails,
 reopen Shot history while the completed brew is on screen to try again, or
 export the trace before starting another brew.
-Shot history marks the saved trace on screen. Tap a shot to view it, or
+On those builds, Shot history marks the saved trace on screen. Tap a shot to view it, or
 use its three-dot menu to rename it. **Back to live** on the chart returns
 to the current shot. History keeps the newest 100 entries and removes the
 oldest when it saves or imports another one. It is specific to the browser
@@ -531,7 +537,7 @@ does not detect swirling or the end of drawdown.
 
 ## Recipe Ghosting
 
-In **Settings > Shot history**, choose **Use as dashboard reference** from the three-dot
+On tagged builds, in **Settings > Shot history**, choose **Use as dashboard reference** from the three-dot
 **Shot actions** menu beside a pour-over shot.
 In Pour-over this returns you to the dashboard. The dashboard shows the
 reference as dashed lines and follows your next pour-over when its timer
