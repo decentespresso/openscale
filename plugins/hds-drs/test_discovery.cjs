@@ -10,7 +10,13 @@ module.exports = async function discoveryTest({page, el, click, shot, check}) {
   assert.equal(await el('#carousel').getAttribute('aria-pressed'),'true');
   await search('James Hoffmann');
   assert.deepEqual(await el('#picker option').allTextContents(),['Hoffmann 1-Cup']);
+  assert.equal(await el('.deck .heart').count(),0);
+  await click('#prepare');
+  assert.equal(await el('#back + #favorite + #edit').count(),1);
+  assert.equal(await el('#favorite').getAttribute('aria-label'),'Favorite: Hoffmann 1-Cup');
   await click('#favorite');
+  assert.equal(await el('#favorite').getAttribute('aria-pressed'),'true');
+  await click('#back');
   await search('  hario  Kurasu switch ');
   assert.deepEqual(await el('#picker option').allTextContents(),['Switch on Ice']);
   await click('#grid');
@@ -47,6 +53,7 @@ module.exports = async function discoveryTest({page, el, click, shot, check}) {
   assert.deepEqual(await names(),['Hoffmann 1-Cup','Switch on Ice']);
   await click('#list');
   await el('.openRecipe').last().click();
+  assert.equal(await el('#favorite').getAttribute('aria-pressed'),'true');
   await click('#back');
   await el('#shelf.list').waitFor();
   assert.deepEqual(await names(),['Hoffmann 1-Cup','Switch on Ice']);

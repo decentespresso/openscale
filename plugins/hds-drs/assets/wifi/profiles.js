@@ -4,7 +4,7 @@ function coverFor(r) {
   const brewer = brewerName(r);
   if (isEspresso(r)) return {icon:brewer.startsWith('Cafelat') ? 'robot' : 'flair', color:'amber'};
   const flat = /Orea|Wave/i.test(brewer);
-  const color = collection.get(r)?.ice_g ? 'blue' : /Switch/i.test(brewer) ? 'rose' : flat ? 'iris' : 'mint';
+  const color = collection.get(batchBase(r))?.ice_g ? 'blue' : /Switch/i.test(brewer) ? 'rose' : flat ? 'iris' : 'mint';
   return {icon:flat ? 'flat' : 'cone', color};
 }
 
@@ -74,7 +74,7 @@ function recipeArt(r, detail=false, index=0) {
     <polygon points="6,96 ${path} 274,96"/>
     <polyline class="${espresso ? 'estimated' : 'timed'}" points="${path}"/>${dots}</svg>` : '';
   const time = espresso ? r.pace_s ? 'Est. ' + r.pace_s + ' s' : 'Manual' : recipeTime(r);
-  const subject = espresso ? r.photo?.subject : collection.get(r)?.photo?.subject;
+  const subject = espresso ? r.photo?.subject : collection.get(batchBase(r))?.photo?.subject;
   const image = onScale ? '' : `<span class="picture"><img draggable="false" alt="${detail ? esc(subject || r.name) : ''}" data-photo="${index}"></span>`;
   return `<span class="art ${cover.color}${detail ? ' detail' : ''}">
     ${image}<span class="plot${path ? '' : ' untimed'}">${brewerDrawing(cover.icon)}

@@ -361,6 +361,7 @@
         "apps/hds-drs/wifi/motion.css",
         "apps/hds-drs/wifi/motion.js",
         "apps/hds-drs/wifi/profiles.js",
+        "apps/hds-drs/wifi/scaling.js",
         "apps/hds-drs/wifi/wifi.css",
         "apps/hds-drs/wifi/wifi.js"
       ],

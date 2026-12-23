@@ -58,7 +58,6 @@ function bindCovers(recipes, openRecipe) {
     settle();
     const r = recipes[index];
     selectedKey = recipeKey(r);
-    setHeart($('favorite'), r);
     $('picker').value = String(index);
     buttons.forEach((card, i) => {
       const gap = Math.abs(i - index);

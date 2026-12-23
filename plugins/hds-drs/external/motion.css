@@ -33,7 +33,6 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 #refine h2 { font-size:22px }
 #filters { overflow:auto; overscroll-behavior:contain; padding:6px; margin:-6px; gap:11px }
 #pourFilters { grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:10px }
-#pourFilters label:last-child { grid-column:1/-1 }
 #filters select { padding-inline:6px 0 }
 #filters label { font-size:13px }
 @media(min-width:941px) {
@@ -149,8 +148,7 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 #shelf:not(.list) button.heart {
   position:absolute; top:8px; right:8px; color:white; background:#0d191dc9; box-shadow:0 1px 5px #0002;
 }
-#shelf #favorite.heart { top:22px; right:calc((100% - var(--card)) / 2 + 14px) }
-#shelf button.heart[aria-pressed=true],#shelf button.heart:hover { color:var(--green); background:var(--soft) }
+#favorite[aria-pressed=true],#shelf button.heart[aria-pressed=true],#shelf button.heart:hover { color:var(--green); background:var(--soft) }
 .heart[aria-pressed=true] svg { fill:currentColor }
 .noResults { display:grid; gap:16px; justify-items:center; padding:54px 0; text-align:center }
 @container (max-width:900px) {
@@ -334,7 +332,6 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 .espressoControls .actions { margin:16px 0 }
 .espressoControls .espressoSummary .actions { margin-bottom:0 }
 .espressoControls .actions button { min-height:50px }
-.espressoControls #review { flex:1; color:var(--green) }
 .espressoControls #goal { font-size:17px; font-variant-numeric:tabular-nums; text-wrap:balance }
 .espressoControls .pace { margin-top:16px }
 #paceSeconds { width:100px }
@@ -464,6 +461,7 @@ dialog::backdrop { backdrop-filter:blur(4px) }
   #picker { width:min(204px,48%); padding-inline:5px; font-size:14px }
   #lever,#pourRecipe { width:100% }
   .title:has(#lever,#pourRecipe) .tools { flex:1 1 175px; min-width:0 }
+  .title:has(#lever,#pourRecipe) .tools:has(#favorite) { flex-basis:290px }
   #pourRecipe { padding-inline:7px 0; text-overflow:ellipsis }
   #practice { flex:none; gap:6px; padding-inline:10px; font-size:14px }
   .paging { gap:4px }
@@ -473,7 +471,18 @@ dialog::backdrop { backdrop-filter:blur(4px) }
   .espressoControls .actions { margin-bottom:0 }
   .espressoControls #goal { font-size:15px }
   .preparation .actions button,.espressoControls .actions button { padding-inline:9px; font-size:15px }
-  .preparation .actions { gap:6px }
+  html:has(.preparation,#technique:not(:empty)) { scroll-padding-bottom:calc(88px + var(--warning,0px) + env(safe-area-inset-bottom)) }
+  html:has(.customNotice) { --warning:42px }
+  #workspace > :is(.preparation,.espresso:has(#technique:not(:empty))) {
+    animation:none; padding-bottom:calc(28px + var(--warning,0px) + env(safe-area-inset-bottom));
+  }
+  .recipeActions,#technique:not(:empty) + .espressoControls > .actions {
+    position:fixed; inset:auto 0 0; z-index:1; margin:0;
+    background:var(--bg); border-top:1px solid var(--line);
+    padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+  }
+  .recipeActions .actions { margin:0; gap:8px }
+  .recipeActions .customNotice { margin:0 0 6px; font-size:12px; line-height:1.35; text-align:center; text-wrap:balance }
   .brand svg { width:28px; height:32px; margin-right:5px }
   .deck { --card:77%; margin-inline:-16px }
   #covers { height:clamp(215px,33dvh,320px) }

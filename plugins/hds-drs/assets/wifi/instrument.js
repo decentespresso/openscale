@@ -116,7 +116,7 @@ function renderFrame(f) {
   const ghost = current.reference?.shot;
   const comparison = ghost && (done ? ghost.result.weight_g : drsReferenceWeight(displaySeries(ghost.samples), elapsed));
   const free = drsWeightTarget(targets.pour, f.dose_g || f.pour);
-  const target = ghost ? comparison : done && recipe ? water(recipe) : f.mode || recipe || f.guide ? current.browserTarget || f.target || null :
+  const target = ghost ? comparison : done && recipe ? water(recipe) : f.mode || recipe || f.guide ? f.target || null :
     waterTarget ?? free?.target_g;
   const tip = !done && f.sample_ms != null && samples.at(-1)?.timestamp === f.sample_ms ?
     displaySeries(samples).at(-1) : null;

@@ -86,10 +86,10 @@ index 91a43cd..2ca519c 100644
      t_tareByButton = millis();
 diff --git a/include/hds_drs.h b/include/hds_drs.h
 new file mode 100644
-index 0000000..e1344e5
+index 0000000..e5e0dbb
 --- /dev/null
 +++ b/include/hds_drs.h
-@@ -0,0 +1,736 @@
+@@ -0,0 +1,751 @@
 +#ifndef HDS_DRS_H
 +#define HDS_DRS_H
 +
@@ -402,7 +402,15 @@ index 0000000..e1344e5
 +  drsShotTiming.sampleValid = drsShotTiming.fallingSample = false;
 +}
 +
++inline void hdsDrsClearProfile() {
++  if (!drsBrewCapture.profile.doseDg) return;
++  drsBrewCapture.profile = {};
++  drsUseDefaultDose = true;
++  if (!drsBrewResult.valid && drsBrewMode) f_weight_dose = hdsDrsDefaultDose();
++}
++
 +inline void hdsDrsStopTimer() {
++  hdsDrsClearProfile();
 +  stopWatch.stop();
 +  drsRecipeStart = hdsDrsRecipeStartPending() || drsRecipeStart == DrsRecipeStart::CancelledTare
 +    ? DrsRecipeStart::CancelledTare : DrsRecipeStart::Idle;
@@ -449,8 +457,13 @@ index 0000000..e1344e5
 +  drsEspressoRearm.waiting = drsEspressoRearm.cupWeight > 0.0f;
 +}
 +
-+inline void hdsDrsPrepareBrew() {
++inline void hdsDrsPrepareBrew(DrsWire::EspressoProfile profile = {}) {
 +  hdsDrsTimerReset();
++  if (drsBrewMode && profile.valid()) {
++    drsBrewCapture.profile = profile;
++    drsUseDefaultDose = false;
++    f_weight_dose = profile.doseDg / 10.0f;
++  }
 +  if (++drsShotSequence == 0) ++drsShotSequence;
 +  drsShotTiming.id = drsShotSequence;
 +  drsShotTiming.originMs = t_scale_stable;
@@ -458,8 +471,10 @@ index 0000000..e1344e5
 +  drsBrewCapture.lastWeight = drsExtractionWeight;
 +  drsBrewCapture.dose = f_weight_dose;
 +  drsBrewCapture.mode = drsBrewMode;
-+  drsBrewCapture.targetWeight =
-+    drsBrewMode && drsEspressoTargetEnabled ? f_weight_dose * drsEspressoTargetRatio / 10.0f : 0.0f;
++  const auto ratio = drsBrewCapture.profile.ratio;
++  if (drsBrewMode && (ratio || drsEspressoTargetEnabled)) {
++    drsBrewCapture.targetWeight = f_weight_dose * (ratio ? ratio : drsEspressoTargetRatio) / 10.0f;
++  }
 +}
 +
 +inline void hdsDrsStartClock(uint32_t now) {
@@ -488,7 +503,7 @@ index 0000000..e1344e5
 +
 +inline void hdsDrsArmRecipe() {
 +  if (drsBrewMode) {
-+    hdsDrsPrepareBrew();
++    hdsDrsPrepareBrew(drsBrewCapture.profile);
 +    drsEspressoCupTaredAt = t_scale_stable;
 +  } else {
 +    hdsDrsTimerReset();
@@ -828,7 +843,7 @@ index 0000000..e1344e5
 +#endif
 diff --git a/include/hds_drs_ble.h b/include/hds_drs_ble.h
 new file mode 100644
-index 0000000..e771ef9
+index 0000000..6ed279e
 --- /dev/null
 +++ b/include/hds_drs_ble.h
 @@ -0,0 +1,272 @@
@@ -994,7 +1009,7 @@ index 0000000..e771ef9
 +    }
 +    case Start:
 +      drsDispatch(p[5] ? WSP_DRS_MODE_ESPRESSO : WSP_DRS_MODE_POUR);
-+      drsDispatch(WSP_DRS_BREW_START);
++      drsDispatch(WSP_DRS_BREW_START, startProfile(p, n));
 +      return hdsDrsBrewStartBusy() ? Ok : Busy;
 +    case Tare:
 +      drsDispatch(WSP_DRS_TARE);
@@ -1106,10 +1121,10 @@ index 0000000..e771ef9
 +}
 diff --git a/include/hds_drs_brew_start.h b/include/hds_drs_brew_start.h
 new file mode 100644
-index 0000000..d047ce1
+index 0000000..2f0ee5f
 --- /dev/null
 +++ b/include/hds_drs_brew_start.h
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,86 @@
 +#ifndef HDS_DRS_BREW_START_H
 +#define HDS_DRS_BREW_START_H
 +
@@ -1119,6 +1134,7 @@ index 0000000..d047ce1
 +#endif
 +
 +inline void hdsDrsFailRecipeStart() {
++  hdsDrsClearProfile();
 +  drsRecipeStart = DrsRecipeStart::Failed;
 +  b_ready_to_brew = false;
 +  hdsDrsRefreshSnapshots();
@@ -1127,7 +1143,8 @@ index 0000000..d047ce1
 +#endif
 +}
 +
-+inline void hdsDrsRequestStart(bool legacyRecipe) {
++inline void hdsDrsRequestStart(bool legacyRecipe, DrsWire::EspressoProfile profile = {}) {
++  if ((profile.doseDg || profile.ratio) && (!drsBrewMode || !profile.valid())) return;
 +  if (!hdsDrsIsActive() || stopWatch.isRunning() || hdsDrsBrewStartBusy() || b_menu ||
 +      b_calibration || b_ota || b_softSleep || chargingUiActive()) return;
 +  if (!b_extraction) hdsDrsEnterExtraction(legacyRecipe);
@@ -1148,14 +1165,15 @@ index 0000000..d047ce1
 +  } else if (legacyRecipe && hdsDrsRecipeTareReady() && !b_tareByButton && !b_weight_quick_zero) {
 +    hdsDrsArmRecipe();
 +  } else {
++    drsBrewCapture.profile = profile;
 +    drsRecipeStartAt = millis();
 +    drsRecipeStart = DrsRecipeStart::Requested;
 +  }
 +  hdsDrsRefreshSnapshots();
 +}
 +
-+inline void hdsDrsRequestBrewStart() {
-+  hdsDrsRequestStart(false);
++inline void hdsDrsRequestBrewStart(DrsWire::EspressoProfile profile = {}) {
++  hdsDrsRequestStart(false, profile);
 +}
 +
 +inline void hdsDrsRequestRecipeStart() {
@@ -1172,6 +1190,7 @@ index 0000000..d047ce1
 +  if (!hdsDrsRecipeArming()) return;
 +  if (!hdsDrsIsActive() || !b_extraction || b_menu || b_calibration || b_ota ||
 +      b_softSleep || chargingUiActive()) {
++    hdsDrsClearProfile();
 +    drsRecipeStart = hdsDrsRecipeStartPending() ? DrsRecipeStart::CancelledTare : DrsRecipeStart::Idle;
 +  } else if (b_bootTare || b_adc_recovery_active ||
 +             (hdsDrsRecipeStartPending() && now - drsRecipeStartAt >= HDS_DRS_RECIPE_TARE_TIMEOUT_MS)) {
@@ -2316,10 +2335,10 @@ index 0000000..955b336
 +#endif
 diff --git a/include/hds_drs_wire.h b/include/hds_drs_wire.h
 new file mode 100644
-index 0000000..d86dd73
+index 0000000..3c1bfba
 --- /dev/null
 +++ b/include/hds_drs_wire.h
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,132 @@
 +#pragma once
 +
 +#include <stdint.h>
@@ -2342,6 +2361,19 @@ index 0000000..d86dd73
 +  return uint16_t(p[0]) | (uint16_t(p[1]) << 8);
 +}
 +
++struct EspressoProfile {
++  uint16_t doseDg;
++  uint8_t ratio;
++
++  bool valid() const {
++    return doseDg >= 10 && doseDg <= 1000 && doseDg % 5 == 0 && ratio >= 10 && ratio <= 40;
++  }
++};
++
++inline EspressoProfile startProfile(const uint8_t *p, size_t n) {
++  return n == 9 ? EspressoProfile{read16(p + 6), p[8]} : EspressoProfile{};
++}
++
 +inline uint32_t checksum(const uint8_t *data, size_t size) {
 +  uint32_t crc = UINT32_MAX;
 +  for (size_t i = 0; i < size; ++i) {
@@ -2359,7 +2391,7 @@ index 0000000..d86dd73
 +  if (seq) return false;
 +  switch (p[1]) {
 +    case Hello: case Ping: case Stop: case Tare: case Cancel: return n == header;
-+    case Start: return n == 6 && p[5] <= 1;
++    case Start: return (n == 6 && p[5] <= 1) || (n == 9 && p[5] == 1 && startProfile(p, n).valid());
 +    case Target: return n == 7 && p[5] <= 1;
 +    case Dose: return n == 8 && p[5] <= 1 && read16(p + 6) >= 10 && read16(p + 6) <= 1000 && !(read16(p + 6) % 5);
 +    case Begin: return n == 11 && read16(p + 5) && read16(p + 5) <= limit;
@@ -2774,10 +2806,10 @@ index ccde835..a2e8060 100644
        currentMenu = displayMenu;
        currentMenuSize = getMenuSize(displayMenu);
 diff --git a/include/parameter.h b/include/parameter.h
-index 9b82ae5..4b597d2 100644
+index 9b82ae5..31c11d3 100644
 --- a/include/parameter.h
 +++ b/include/parameter.h
-@@ -185,6 +185,165 @@ inline bool websocketHasClients() {
+@@ -185,6 +185,166 @@ inline bool websocketHasClients() {
  volatile bool g_timerRunning = false;
  volatile unsigned long g_timerElapsed = 0;
  
@@ -2899,6 +2931,7 @@ index 9b82ae5..4b597d2 100644
 +  unsigned int count;
 +};
 +struct DrsBrewCapture {
++  DrsWire::EspressoProfile profile;
 +  float startWeight;
 +  float lastWeight;
 +  float dose;
@@ -2943,7 +2976,7 @@ index 9b82ae5..4b597d2 100644
  // Websocket pending-command mask. Set on the AsyncTCP task by the WS event
  // callback; drained on the main loop. Defers hardware-touching ops (u8g2,
  // stopWatch, power-rail GPIOs) so they never race the main loop.
-@@ -204,6 +363,23 @@ const uint32_t WSP_RESET       = 1u << 12;
+@@ -204,6 +364,24 @@ const uint32_t WSP_RESET       = 1u << 12;
  const uint32_t WSP_BLE_GYRO    = 1u << 13;
  const uint32_t WSP_OTA_RESET   = 1u << 14;
  const uint32_t WSP_DISPLAY_RESTORE = 1u << 15;
@@ -2959,6 +2992,7 @@ index 9b82ae5..4b597d2 100644
 +const uint32_t WSP_DRS_TARE           = 1u << 24;
 +const uint32_t WSP_DRS_RECIPE_START   = 1u << 25;
 +const uint32_t WSP_DRS_BREW_START     = 1u << 26;
++volatile DrsWire::EspressoProfile pendingDrsProfile{};
 +constexpr uint32_t WSP_DRS_EXTRACTION = WSP_DRS_EXTRACT_ON | WSP_DRS_EXTRACT_OFF | WSP_DRS_EXTRACT_TOGGLE;
 +constexpr uint32_t WSP_DRS_MODE = WSP_DRS_MODE_POUR | WSP_DRS_MODE_ESPRESSO;
 +constexpr uint32_t WSP_DRS_TIMER = WSP_DRS_TIMER_START | WSP_DRS_TIMER_STOP | WSP_DRS_TIMER_ZERO |
@@ -2967,7 +3001,7 @@ index 9b82ae5..4b597d2 100644
  portMUX_TYPE wsPendingMux = portMUX_INITIALIZER_UNLOCKED;
  volatile uint32_t wsPendingMask = 0;
  volatile uint8_t pendingSamplesInUse = 0;
-@@ -308,6 +484,9 @@ unsigned long t_power_on_button = 0;  // Variable to store the timestamp when th
+@@ -308,6 +486,9 @@ unsigned long t_power_on_button = 0;  // Variable to store the timestamp when th
  bool b_button_pressed = false;        // Boolean flag to indicate whether the button is currently pressed
  bool b_buttonChordSuppressUntilRelease = false;
  unsigned long menuChordPressedAt = 0;
@@ -3074,7 +3108,7 @@ index a553c16..b593f07 100644
        if (!activeOtaUpload && (wifiSetupBusy() || b_ota) &&
            (url == "/setup/name" || url == "/setup/wifi" || url == "/setup/wifi/activate" ||
 diff --git a/include/websocket.h b/include/websocket.h
-index 78e3c23..f4d20ab 100644
+index 78e3c23..c04970d 100644
 --- a/include/websocket.h
 +++ b/include/websocket.h
 @@ -5,6 +5,9 @@
@@ -3110,12 +3144,12 @@ index 78e3c23..f4d20ab 100644
    };
    for (const uint32_t group : replacementGroups) {
      if (wsPendingMask & group) {
-@@ -258,13 +272,61 @@ inline void wsReplacePending(uint32_t setBits, uint32_t clearBits) {
+@@ -258,13 +272,80 @@ inline void wsReplacePending(uint32_t setBits, uint32_t clearBits) {
    remoteReplacePending(setBits, clearBits);
  }
  
 +#if HDS_ENABLE_HDS_DRS && HDS_FEATURE_WEBSOCKET
-+inline void drsDispatch(uint32_t mask) {
++inline void drsDispatch(uint32_t mask, DrsWire::EspressoProfile profile = {}) {
 +  if ((mask & (WSP_DRS_MODE | WSP_DRS_EXTRACTION | WSP_DRS_TIMER | WSP_DRS_TARE)) &&
 +      hdsDrsIsActive() && !b_menu && !b_calibration && !b_softSleep && !chargingUiActive()) {
 +    const bool wasExtracting = b_extraction;
@@ -3132,7 +3166,7 @@ index 78e3c23..f4d20ab 100644
 +    if (startRecipe && (!wasExtracting || b_extraction)) {
 +      hdsDrsRequestRecipeStart();
 +    }
-+    if (startBrew && (!wasExtracting || b_extraction)) hdsDrsRequestBrewStart();
++    if (startBrew && (!wasExtracting || b_extraction)) hdsDrsRequestBrewStart(profile);
 +    if (b_extraction) {
 +      if (mask & WSP_DRS_TIMER_START) hdsDrsTimerStart();
 +      if (mask & WSP_DRS_TIMER_STOP)  hdsDrsTimerStop();
@@ -3144,10 +3178,28 @@ index 78e3c23..f4d20ab 100644
 +  }
 +}
 +
-+inline bool wsQueueDrsBrewStart() {
++inline DrsWire::EspressoProfile wsDrsProfile(std::string_view args) {
++  const auto separator = args.find(' ');
++  if (separator < 2 || separator > 4 || args.size() != separator + 3) return {};
++  DrsWire::EspressoProfile profile{};
++  for (size_t i = 0; i < args.size(); ++i) {
++    if (i == separator) continue;
++    if (args[i] < '0' || args[i] > '9') return {};
++    if (i < separator) profile.doseDg = profile.doseDg * 10 + (args[i] - '0');
++    else profile.ratio = profile.ratio * 10 + (args[i] - '0');
++  }
++  return profile;
++}
++
++inline bool wsQueueDrsBrewStart(DrsWire::EspressoProfile profile = DrsWire::EspressoProfile()) {
 +  portENTER_CRITICAL(&wsPendingMux);
-+  const bool allowed = !b_ota && !b_pullOtaRunning && !pendingOtaDispatching && !(wsPendingMask & WSP_WIFI_UPDATE);
-+  if (allowed) wsPendingMask = (wsPendingMask & ~(WSP_DRS_TIMER & ~WSP_DRS_TIMER_STOP)) | WSP_DRS_BREW_START;
++  const bool allowed = !b_ota && !b_pullOtaRunning && !pendingOtaDispatching &&
++      !(wsPendingMask & (WSP_WIFI_UPDATE | WSP_DRS_BREW_START));
++  if (allowed) {
++    pendingDrsProfile.doseDg = profile.doseDg;
++    pendingDrsProfile.ratio = profile.ratio;
++    wsPendingMask = (wsPendingMask & ~(WSP_DRS_TIMER & ~WSP_DRS_TIMER_STOP)) | WSP_DRS_BREW_START;
++  }
 +  portEXIT_CRITICAL(&wsPendingMux);
 +#if HDS_ENABLE_ENERGY_MENU
 +  if (allowed) notifyEnergyMainLoop();
@@ -3168,11 +3220,12 @@ index 78e3c23..f4d20ab 100644
    portENTER_CRITICAL(&wsPendingMux);
 +#if HDS_ENABLE_HDS_DRS
 +  if (b_ota) wsPendingMask &= ~WSP_DRS_BREW_START;
++  const DrsWire::EspressoProfile profile{pendingDrsProfile.doseDg, pendingDrsProfile.ratio};
 +#endif
    uint32_t mask = b_ota ? (wsPendingMask & WSP_OTA_RESET) : wsPendingMask;
    uint8_t samplesInUse = pendingSamplesInUse;
    PullOtaTargetVersion otaTarget;
-@@ -413,25 +475,38 @@ void processWsPendingCmds() {
+@@ -413,25 +494,38 @@ void processWsPendingCmds() {
      refreshEnergyIdleWakeForRuntimeState();
  #endif
    }
@@ -3180,7 +3233,7 @@ index 78e3c23..f4d20ab 100644
 -    stopWatch.reset();
 -    stopWatch.start();
 +#if HDS_ENABLE_HDS_DRS
-+  if (!drsApiBle) drsDispatch(mask);
++  if (!drsApiBle) drsDispatch(mask, profile);
 +  if (b_extraction && hdsDrsIsActive()) {
 +    if (mask & WSP_TIMER_START) hdsDrsTimerStart();
 +    if (mask & WSP_TIMER_STOP)  hdsDrsTimerStop();
@@ -3223,7 +3276,7 @@ index 78e3c23..f4d20ab 100644
    if (mask & WSP_SET_SAMPLES) {
      if (setScaleSamplesInUseWhenReady(samplesInUse, "remote samples")) {
        Serial.print("Samples in use set to: ");
-@@ -527,9 +602,111 @@ const char *websocketWifiModeName() {
+@@ -527,9 +621,111 @@ const char *websocketWifiModeName() {
    return "off";
  }
  
@@ -3337,7 +3390,7 @@ index 78e3c23..f4d20ab 100644
                   status,
                   FIRMWARE_VER,
                   f_displayedValue,
-@@ -537,8 +714,13 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+@@ -537,8 +733,13 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
                   websocketBatteryPercent(),
                   f_batteryVoltage,
                   websocketIsCharging() ? "true" : "false",
@@ -3351,7 +3404,7 @@ index 78e3c23..f4d20ab 100644
                   b_u8g2Sleep ? "false" : "true",
                   b_websocketLowPowerEnabled ? "true" : "false",
                   b_softSleep ? "true" : "false",
-@@ -558,15 +740,37 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+@@ -558,15 +759,37 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
                   b_autoSleep ? "true" : "false",
                   b_quickBoot ? "true" : "false",
                   b_timeOnTop ? "true" : "false",
@@ -3390,7 +3443,7 @@ index 78e3c23..f4d20ab 100644
    if (messageLength <= 0 ||
        static_cast<size_t>(messageLength) >= sizeof(message)) return;
    websocket.textAll(message, static_cast<size_t>(messageLength));
-@@ -676,6 +880,13 @@ bool handleWebsocketControlCommand(
+@@ -676,6 +899,13 @@ bool handleWebsocketControlCommand(
      return true;
    }
  
@@ -3404,7 +3457,7 @@ index 78e3c23..f4d20ab 100644
    if (websocketEqualsIgnoreCase(command, "tare")) {
      requestRemoteTare();
      sendWebsocketStatus(client, "ok");
-@@ -706,6 +917,52 @@ bool handleWebsocketControlCommand(
+@@ -706,6 +936,57 @@ bool handleWebsocketControlCommand(
      return true;
    }
  
@@ -3431,6 +3484,11 @@ index 78e3c23..f4d20ab 100644
 +      pending = WSP_DRS_TIMER_START;
 +    } else if (websocketEqualsIgnoreCase(action, "brew start")) {
 +      if (!wsQueueDrsBrewStart()) sendWebsocketStatus(client, "busy");
++      return true;
++    } else if (websocketStartsWithIgnoreCase(action, "brew start ")) {
++      const auto profile = wsDrsProfile(action.substr(11));
++      if (!profile.valid()) sendWebsocketStatus(client, "invalid");
++      else if (!wsQueueDrsBrewStart(profile)) sendWebsocketStatus(client, "busy");
 +      return true;
 +    } else if (websocketEqualsIgnoreCase(action, "recipe start")) {
 +      pending = WSP_DRS_RECIPE_START;
@@ -4399,10 +4457,10 @@ index 0000000..9c307ad
 +}
 diff --git a/tools/test_hds_drs_extraction.py b/tools/test_hds_drs_extraction.py
 new file mode 100644
-index 0000000..9b2aded
+index 0000000..5e29b60
 --- /dev/null
 +++ b/tools/test_hds_drs_extraction.py
-@@ -0,0 +1,763 @@
+@@ -0,0 +1,765 @@
 +import os
 +import re
 +import shutil
@@ -4417,7 +4475,7 @@ index 0000000..9b2aded
 +    "BrewStartBusy", "BrewStartStatus",
 +    "RecipeTareReady", "GuideStatus",
 +    "CopyGuideSnapshot", "ShotPhase", "RefreshSnapshots", "ReadSnapshot",
-+    "ResetFlow", "StopTimer", "TimerStop", "TimerReset", "ResetForNextShot",
++    "ResetFlow", "ClearProfile", "StopTimer", "TimerStop", "TimerReset", "ResetForNextShot",
 +    "PrepareBrew", "StartClock", "ArmRecipe",
 +    "PrepareManualTare", "ApplyEspressoPrimeTare", "EnterExtraction", "ExitExtraction",
 +    "FailRecipeStart", "RequestStart", "RequestBrewStart", "RequestRecipeStart", "TimerStart", "CheckRecipeStart", "ServiceRecipeStart",
@@ -4432,6 +4490,7 @@ index 0000000..9b2aded
 +#include <cstdint>
 +#include <string>
 +#include "hds_drs_guide.h"
++#include "hds_drs_wire.h"
 +
 +#define HDS_ENABLE_HDS_DRS 1
 +#define HDS_FEATURE_WEBSOCKET 1
@@ -5016,6 +5075,7 @@ index 0000000..9b2aded
 +  testKasuyaFirstPour();
 +  testBrewStart(0);
 +  testBrewStart(1);
++  testEspressoProfile();
 +  testAdcStartFailure(0, true);
 +  testAdcStartFailure(0, false);
 +  testAdcStartFailure(1, false);
@@ -5391,12 +5451,75 @@ index 0000000..edb2713
 +}
 diff --git a/tools/test_hds_drs_guide_scenarios.h b/tools/test_hds_drs_guide_scenarios.h
 new file mode 100644
-index 0000000..c54da58
+index 0000000..a26989b
 --- /dev/null
 +++ b/tools/test_hds_drs_guide_scenarios.h
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,280 @@
 +#ifndef TEST_HDS_DRS_GUIDE_SCENARIOS_H
 +#define TEST_HDS_DRS_GUIDE_SCENARIOS_H
++
++void testEspressoProfile() {
++  uint8_t packet[] = {1, DrsWire::Start, 1, 0, 0, 1, 160, 0, 20};
++  assert(DrsWire::valid(packet, 6) && DrsWire::valid(packet, 9));
++  assert(!DrsWire::valid(packet, 7) && !DrsWire::valid(packet, 8));
++  const auto profile = DrsWire::startProfile(packet, 9);
++  packet[5] = 0;
++  assert(!DrsWire::valid(packet, 9));
++  packet[5] = 1;
++  packet[6] = 161;
++  assert(!DrsWire::valid(packet, 9));
++  packet[6] = 160;
++  packet[8] = 41;
++  assert(!DrsWire::valid(packet, 9));
++  hdsDrsExitExtraction();
++  assert(hdsDrsSetMode(0, false));
++  hdsDrsRequestBrewStart(profile);
++  assert(!b_extraction);
++  assert(hdsDrsSetMode(1, false));
++  const auto previousDose = drsEspressoDose;
++  const auto previousRatio = drsEspressoTargetRatio;
++  const auto previousTarget = drsEspressoTargetEnabled;
++  drsEspressoDose = 18;
++  drsEspressoTargetRatio = 25;
++  drsEspressoTargetEnabled = false;
++  f_displayedValue = 80;
++  hdsDrsRequestBrewStart(profile);
++  hdsDrsServiceRecipeStart();
++  hdsDrsTimerStop();
++  hdsDrsOnTareComplete(false);
++  assert(f_weight_dose == 18 && !drsBrewCapture.profile.doseDg);
++  tareAccepted = false;
++  hdsDrsRequestBrewStart(profile);
++  hdsDrsServiceRecipeStart();
++  assert(snapshot().start == DrsBrewStartPhase::TareFailed && f_weight_dose == 18);
++  tareAccepted = true;
++  for (const bool cancel : {true, false}) {
++    hdsDrsRequestBrewStart(profile);
++    hdsDrsServiceRecipeStart();
++    hdsDrsOnTareComplete(false);
++    assert(f_weight_dose == 16 && drsBrewCapture.targetWeight == 32);
++    if (cancel) {
++      hdsDrsTimerStop();
++      assert(f_weight_dose == 18 && drsUseDefaultDose);
++    }
++  }
++  sample(clockMs + 200, 2.0f);
++  sample(clockMs + 100, 2.0f);
++  sample(clockMs + 200, 32.0f);
++  assert(snapshot().shotDose == 16 && snapshot().shotTarget == 32);
++  assert(hdsDrsTargetState() == DrsTargetState::Reached && hdsDrsBrewRatio() == 2);
++  hdsDrsTimerStop();
++  assert(drsBrewResult.valid && drsBrewResult.ratio == 2);
++  assert(drsEspressoDose == 18 && drsEspressoTargetRatio == 25 && !drsEspressoTargetEnabled);
++  hdsDrsRequestBrewStart();
++  hdsDrsServiceRecipeStart();
++  hdsDrsOnTareComplete(false);
++  assert(drsBrewCapture.dose == 18 && drsBrewCapture.targetWeight == 0);
++  hdsDrsExitExtraction();
++  drsEspressoDose = previousDose;
++  drsEspressoTargetRatio = previousRatio;
++  drsEspressoTargetEnabled = previousTarget;
++}
 +
 +void testRecipeStart() {
 +  hdsDrsExitExtraction();
@@ -5614,10 +5737,10 @@ index 0000000..c54da58
 +#endif
 diff --git a/tools/test_hds_drs_guide_transfer.py b/tools/test_hds_drs_guide_transfer.py
 new file mode 100644
-index 0000000..8eddd4d
+index 0000000..231050b
 --- /dev/null
 +++ b/tools/test_hds_drs_guide_transfer.py
-@@ -0,0 +1,648 @@
+@@ -0,0 +1,657 @@
 +from pathlib import Path
 +import os
 +import shutil
@@ -5636,6 +5759,7 @@ index 0000000..8eddd4d
 +#include <cstring>
 +#include <new>
 +#include <string>
++#include <string_view>
 +#include "app_prompt_scroll.h"
 +#include "hds_drs_guide_transfer_types.h"
 +#include "hds_drs_wire.h"
@@ -5720,10 +5844,17 @@ index 0000000..8eddd4d
 +}
 +
 +void checkBrewStartQueue() {
-+  assert(wsQueueDrsBrewStart() && wsPendingMask == WSP_DRS_BREW_START);
++  for (auto args : {"", "160", "16 20", "160  20", "160 20x", "-10 20", "10000 20", "160 09", "160 41"}) {
++    assert(!wsDrsProfile(args).valid());
++  }
++  const auto profile = wsDrsProfile("160 20");
++  assert(profile.valid() && wsDrsProfile("1000 40").valid() && wsDrsProfile("10 10").valid());
++  assert(wsQueueDrsBrewStart(profile) && wsPendingMask == WSP_DRS_BREW_START);
++  assert(!wsQueueDrsBrewStart() && pendingDrsProfile.doseDg == 160 && pendingDrsProfile.ratio == 20);
 +  remoteReplacePending(WSP_DRS_TIMER_STOP, WSP_DRS_TIMER);
 +  assert(wsPendingMask == WSP_DRS_TIMER_STOP);
 +  assert(wsQueueDrsBrewStart() && wsPendingMask == (WSP_DRS_BREW_START | WSP_DRS_TIMER_STOP));
++  assert(!pendingDrsProfile.doseDg && !pendingDrsProfile.ratio);
 +  wsPendingMask = WSP_DRS_BREW_START;
 +  portENTER_CRITICAL(&wsPendingMux);
 +  remoteRestoreDeferredPendingLocked(WSP_DRS_TIMER_STOP, 0);
@@ -6239,7 +6370,8 @@ index 0000000..8eddd4d
 +    pending = header[header.index("const uint32_t WSP_DISPLAY_ON"):header.index("std::mutex otaDispatchMutex;")]
 +    for signature in ("inline void remoteReplacePending(uint32_t setBits, uint32_t clearBits)",
 +                      "inline void remoteRestoreDeferredPendingLocked(uint32_t deferredMask,\n                                               unsigned long resetAt)",
-+                      "inline bool wsQueueDrsBrewStart()"):
++                      "inline DrsWire::EspressoProfile wsDrsProfile(std::string_view args)",
++                      "inline bool wsQueueDrsBrewStart(DrsWire::EspressoProfile profile = DrsWire::EspressoProfile())"):
 +        pending += signature + " {" + body(websocket, signature) + "}\n"
 +    drs = (ROOT / "include/hds_drs.h").read_text(encoding="utf-8")
 +    storage = (ROOT / "include/hds_drs_storage.h").read_text(encoding="utf-8")
@@ -6678,7 +6810,7 @@ index 0000000..5cbf1a2
 +    main()
 diff --git a/tools/test_hds_drs_oled.py b/tools/test_hds_drs_oled.py
 new file mode 100644
-index 0000000..1c471d6
+index 0000000..72f71d1
 --- /dev/null
 +++ b/tools/test_hds_drs_oled.py
 @@ -0,0 +1,800 @@
@@ -6750,8 +6882,8 @@ index 0000000..1c471d6
 +uint8_t drsGuideBrewChoice = 0;
 +DrsGuideGhost drsGuideGhost{};
 +DrsGuideRun drsGuideRun{};
-+float f_displayedValue = 12.0f, drsExtractionWeight = 0.0f, f_weight_dose = 18.0f;
-+float f_flow_rate = 0.0f;
++float f_displayedValue = 12.0f, drsExtractionWeight = 0.0f, f_weight_dose = 18.0f, f_flow_rate = 0.0f;
++void hdsDrsClearProfile() {}
 +struct { bool hasDrink = false; float targetWeight = 0; } drsBrewCapture;
 +float hdsDrsDefaultDose() { return f_weight_dose; }
 +struct {

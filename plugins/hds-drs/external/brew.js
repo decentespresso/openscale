@@ -107,11 +107,51 @@ function setTheme(dark) {
 click('theme', () => setTheme(document.documentElement.dataset.dark !== 'true'));
 try { setTheme(localStorage.getItem('drs-dark') !== 'false'); } catch { setTheme(true); }
 
-click('settings', () => {
-  settings();
-  $('modal').querySelector('.stack').insertAdjacentHTML('afterbegin', action('cueSettings','bell','Brew cues',true));
+function syncScaleSettings(initial = false) {
+  const fields = $('scaleSettings');
+  if (!fields) return;
+  const ready = connected && !!(frame?.pour && frame.espresso);
+  if (!initial && fields.disabled === !ready) return;
+  fields.disabled = !ready;
+  $('connectScale').hidden = ready;
+  for (const input of fields.querySelectorAll('input[type=number]')) input.value = ready ? frame[input.id] : '';
+  if (!onScale) {
+    $('enabled').indeterminate = !ready;
+    $('enabled').checked = ready && frame.enabled;
+  }
+}
+
+function settings() {
+  const options = [...smoothingLevels].map(([ms,name]) =>
+    `<option value="${ms}" ${ms === smoothingMs ? 'selected' : ''}>${name} · ${ms ? ms+' ms' : 'Scale value'}</option>`).join('');
+  const dose = (key,name) => `<form id="${key}Form">${number(key,name+' dose (g)','',1,100,0.5)}<button>Save</button></form>`;
+  modal('Settings', `<div class="stack">${action('cueSettings','bell','Sound &amp; brew cues',true)}
+    <label>Dashboard flow smoothing<select id="smoothing">${options}</select></label>
+    <small>Scale · ${onScale ? 'WiFi' : 'BLE'}</small>
+    ${action('connectScale',onScale ? 'rotate-ccw' : 'bluetooth',onScale ? 'Scale connection' : 'Connect scale',true)}
+    <fieldset id="scaleSettings" class="stack" disabled aria-label="Scale settings">
+      ${dose('pour','Pour-over')}${dose('espresso','Espresso')}${onScale ? '' : espressoTargetForm()}</fieldset></div>`);
+  syncScaleSettings(true);
+  click('connectScale',connections);
   click('cueSettings', brewAids.open);
-});
+  $('smoothing').onchange = safe(event => {
+    setSmoothing(Number(event.target.value));
+    localStorage.setItem(smoothingKey,String(smoothingMs));
+  });
+  $('scaleSettings').onsubmit = safe(async event => {
+    event.preventDefault();
+    if (busy || !connected || event.currentTarget.disabled) return;
+    const input = event.target.querySelector('input');
+    const button = event.target.querySelector('button');
+    busy = button.disabled = true;
+    try {
+      await saveScaleSetting(input.id,input.valueAsNumber);
+      if (button.isConnected) $('error').textContent = simulation ? 'Saved on simulator.' : 'Saved on scale.';
+    } finally { busy = button.disabled = false; }
+  });
+}
+
+click('settings', settings);
 click('liveCues', brewAids.open);
 
 function startButtons(loadable = false) {
@@ -137,6 +177,7 @@ function bindStart(recipe) {
       mode === 'Ghost' && oled?.checked ? drsGhostPacket(reference.shot, reference.entry.name) : { version: 2, mode: 'free' };
     if (!config) throw new Error('OLED Ghost needs a complete pour-over trace.');
     busy = button.disabled = true;
+    if (mode === 'Espresso') updateEspresso();
     if (picker) picker.disabled = true;
     if (oled) oled.disabled = true;
     if (start) button.textContent = 'Preparing…';
@@ -146,14 +187,15 @@ function bindStart(recipe) {
       if (!start) return notify(simulation ? 'Loaded in simulator.' : 'Loaded on scale.');
       selected = { mode: recipe ? 'Recipes' : mode, recipe, reference: mode === 'Ghost' ? reference : null,
         profile: mode === 'Espresso' ? leverProfiles[$('lever').value] : null,
-        browserTarget: onScale && mode === 'Espresso' ? leverProfiles[$('lever').value]?.target_g : null,
         paceSeconds: mode === 'Espresso' ? Number($('paceSeconds').value) : null };
-      await transport.send(3, [Number(espresso)]);
+      const settings = selected.profile?.settings;
+      await transport.send(3, settings ? [1, settings.espresso * 10, settings.ratio * 10] : [Number(espresso)]);
     } catch (error) {
       selected = null;
       throw error;
     } finally {
       busy = button.disabled = false;
+      if ($('lever')) updateEspresso();
       if (picker) picker.disabled = mode === 'Practice';
       if (oled) oled.disabled = false;
       button.innerHTML = before;
@@ -216,6 +258,7 @@ function showSetup() {
 }
 
 function updateSetup() {
+  if ($('dialog').open) syncScaleSettings();
   const mass = connected && frame ? frame.weight.toFixed(1) + ' g' : '– g';
   if ($('scaleNow')) $('scaleNow').textContent = mass;
   if (!$('gross')) return;

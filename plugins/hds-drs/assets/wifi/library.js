@@ -10,20 +10,21 @@ const leverProfiles = brewCollection.espresso;
 const isEspresso = r => leverProfiles.includes(r);
 const pourRecipes = [...pourGuides.keys()];
 const defaults = [...pourRecipes, ...leverProfiles];
-const recipeKey = r => defaults.includes(r) ? r : 'saved:' + r.name;
+const recipeKey = r => defaults.includes(batchBase(r)) ? batchBase(r) : 'saved:' + r.name;
 
-function sources(entry) {
+function sources(entry, adjusted = false) {
   const link = (url, label) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`;
   const guides = entry.sources || [entry.source];
   const guideLinks = guides.map((url,i) => link(url, 'Guide ' + (i + 1))).join(' · ');
+  const notes = (adjusted ? 'Original recipe: ' : '') + esc(entry.adaptation);
   if (onScale) return `<details class="sources"><summary>Brewing guides</summary>
-    <p>${esc(entry.adaptation)}</p>${guideLinks}</details>`;
+    <p>${notes}</p>${guideLinks}</details>`;
   const { photo } = entry;
   const credit = photo.source
     ? link(photo.source, 'Photo: ' + photo.credit) + ' · ' + link(photo.license_url, photo.license)
     : esc(photo.credit);
   return `<details class="sources"><summary>Guide &amp; image credits</summary>
-    <p>${esc(entry.adaptation)}</p>
+    <p>${notes}</p>
     ${guideLinks} ·
     ${credit}</details>`;
 }
@@ -60,48 +61,6 @@ async function shrink(file) {
     reject(new Error('Photo could not be resized.')), 'image/jpeg', 0.84));
 }
 
-function showPhoto(art, recipe) {
-  const plot = art.querySelector('.plot');
-  const axis = plot.querySelector('.axis');
-  art.classList.add('hasPhoto');
-  plot.remove();
-  if (art.closest('.result')) return;
-  if (art.classList.contains('detail')) {
-    const trace = plot.querySelector('.trace');
-    if (isEspresso(recipe)) axis.lastElementChild.remove();
-    else axis.remove();
-    if (trace.childElementCount) {
-      trace.classList.add(coverFor(recipe).color);
-      art.parentElement.querySelector('.facts').append(trace);
-    }
-    return;
-  }
-  if (isEspresso(recipe) && !recipe.pace_s) axis.firstElementChild.remove();
-  for (const label of axis.children) label.prepend(' \u00b7 ');
-  art.closest('.recipe').querySelector('.caption small').append(axis);
-}
-
-function bindPhotos(recipes) {
-  workspace.querySelectorAll('[data-photo]').forEach(image => bindPhoto(image, recipes));
-}
-
-async function bindPhoto(image, recipes) {
-  if (image.dataset.requested) return;
-  image.dataset.requested = 'true';
-  const recipe = recipes[+image.dataset.photo];
-  const entry = isEspresso(recipe) ? recipe : collection.get(recipe);
-  const asset = entry?.photo?.file || photos[presets.indexOf(recipe)];
-  if (asset && image.closest('.result')) image.loading = 'lazy';
-  const file = defaults.includes(recipe) ? null : await photo(recipe.name).catch(() => null);
-  if (!image.isConnected || (!asset && !file)) return;
-  const url = asset || URL.createObjectURL(file);
-  image.onload = image.onerror = event => {
-    if (file) URL.revokeObjectURL(url);
-    if (event.type === 'load' && image.isConnected) showPhoto(image.closest('.art'), recipe);
-  };
-  image.src = url;
-}
-
 function download(name, text) {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([text], { type: name.endsWith('.csv') ? 'text/csv' : 'application/json' }));
@@ -126,13 +85,20 @@ const water = r => Math.max(...r.steps.map(s => s.target_dg)) / 10;
 
 function originalGuide(r) {
   if (pourGuides.has(r)) return r;
+  if (r.guide === 'Switch Hybrid' && r.prep?.brewer === 'Hario Switch 03') return pourRecipes.find(item => item.name === r.guide);
   return pourRecipes.find(original => r.prep?.brewer === original.prep.brewer &&
     (r.guide ? r.guide === original.name : r.notes && r.notes === original.notes &&
       JSON.stringify(r.steps) === JSON.stringify(original.steps)));
 }
 
 function guideFor(r) {
-  return pourGuides.get(originalGuide(r));
+  const base = originalGuide(r);
+  const entry = pourGuides.get(base);
+  if (base?.name === 'Orea V3 Ice' && r.dose_dg === 135 && water(r) === 120) return {...entry, ice_g:105};
+  if (base?.name === 'Flash Brew' && r.dose_dg === 240 && water(r) === 268) return {...entry, ice_g:132};
+  if (base?.name === 'Stagg XF Batch' && r.dose_dg === 400 && water(r) === 600)
+    return {...entry,sources:[entry.source,'https://fellowproducts.com/products/stagg-xf-pour-over-set']};
+  return entry;
 }
 
 function pourCount(r) {
@@ -172,11 +138,11 @@ function brewerName(r) {
 
 function recipeCaption(r) {
   if (isEspresso(r)) return 'Manual espresso · 1:' + r.settings.ratio;
-  return (defaults.includes(r) ? '' : 'Mine · ') + pours(r) + ' · 1:' + (water(r) / recipeDose(r)).toFixed(1);
+  return (defaults.includes(batchBase(r)) ? '' : 'Mine · ') + pours(r) + ' · 1:' + (water(r) / recipeDose(r)).toFixed(1);
 }
 
 function recipeGroup(recipes, name, matches) {
-  const options = recipes.map((r,i) => matches(r) ?
+  const options = recipes.map(batchBase).map((r,i) => matches(r) ?
     `<option value="${i}">${esc(r.name)}${defaults.includes(r) ? '' : ' · Mine'}</option>` : '').join('');
   return options ? `<optgroup label="${esc(name)}">${options}</optgroup>` : '';
 }
@@ -185,17 +151,33 @@ async function bindPourPicker() {
   const picker = $('pourRecipe');
   const manual = workspace.querySelector('.setup');
   const recipes = [...pourRecipes];
+  let adjustedOption;
   for (const brewer of new Set(recipes.map(brewerName))) {
     picker.insertAdjacentHTML('beforeend', recipeGroup(recipes, brewer, r => brewerName(r) === brewer));
   }
   function showPour() {
     workspace.querySelector('.setup, .preparation').remove();
+    if (mode === 'Practice' || picker.value === '') recipeFavorite();
     if (mode === 'Practice') return showSetup();
-    if (picker.value !== '') return showPreparation(recipes[picker.value]);
+    if (picker.value !== '') {
+      const base = recipes[picker.value];
+      const recipe = preferredSize(base);
+      if (recipe !== base) {
+        adjustedOption = picker.selectedOptions[0];
+        adjustedOption.textContent = recipe.name;
+      }
+      return showPreparation(recipe,picker.onchange);
+    }
     workspace.append(manual);
     updateSetup();
   }
-  picker.onchange = showPour;
+  picker.onchange = () => {
+    if (adjustedOption) {
+      adjustedOption.textContent = recipes[adjustedOption.value].name;
+      adjustedOption = null;
+    }
+    showPour();
+  };
   click('practice', () => {
     if (busy) return;
     const active = mode !== 'Practice';
@@ -221,7 +203,6 @@ function showCarousel(recipes, openRecipe) {
           ${recipeArt(r, false, i)}
           <span class="caption"><small>${recipeCaption(r)}</small>
           <strong>${esc(r.name)}</strong></span></button>`).join('')}</div>
-      <button id="favorite" class="heart">${icon('heart')}</button>
       <div class="paging">${action('prev','arrow-left','Previous recipe')}
         <select id="picker" aria-label="Choose recipe">${options}</select>
         <span id="position" aria-live="polite"></span>${action('nextRecipe','arrow-right','Next recipe')}</div>
@@ -241,17 +222,18 @@ function inCategory(r, category) {
     if (!guide) return false;
     return category === (guide.ice_g || guide.ice_after_g ? 'iced' : 'hot');
   }
-  const setup = pourGuides.get(r) || brewerSetups.get(r.prep?.brewer);
+  const setup = guideFor(r) || brewerSetups.get(r.prep?.brewer);
   return setup ? setup.categories.includes(category) : category === 'cone' && brewerName(r) === 'Hario V60';
 }
 
-function matchingRecipes(recipes, {method, category, style, paper, brewer, dose, amount}) {
+function matchingRecipes(recipes, {method, category, style, paper, size, brewer, dose, amount}) {
   const within = (value, range) => !range || (value >= range[0] && value <= range[1]);
   return recipes.filter(r =>
     (!method || method === (isEspresso(r) ? 'espresso' : 'pour')) &&
     (!category || inCategory(r, category)) &&
     (!style || inCategory(r, style)) &&
     (!paper || inCategory(r, paper)) &&
+    (!size || !isEspresso(r) && (sizeRule(batchBase(r))?.[0] || 'fixed') === size) &&
     (!brewer || brewer === brewerName(r)) &&
     within(recipeDose(r), dose) && within(recipeAmount(r), amount));
 }
@@ -290,9 +272,10 @@ function weightRange(id, label, values, previous, preview) {
 }
 
 const facets = {
+  size:{published:'Published sizes', method:'Method-based', strength:'Strength only', fixed:'Original only'},
   category: {hot:'Hot', iced:'Iced'},
   style: {single:'One pour', valve:'With a valve', diffuser:'With a diffuser'},
-  paper: {cone:'Cone paper', flat:'Flat-bottom paper', wedge:'Wedge paper', disc:'Paper disc',
+  paper: {cone:'Cone paper', flat:'Flat-bottom', wedge:'Wedge paper', disc:'Paper disc',
     paperless:'No paper', bag:'Drip bag'}
 };
 
@@ -313,6 +296,7 @@ function filterRecipes(recipes, preview, apply) {
       ${select('category','Drink','Hot or iced')}
       ${select('style','Brew style','All styles')}
       ${select('paper','Filter type','All filters')}
+      ${select('size','Recipe size','All sizes')}
     </div>
     <label>Brewer<select id="byBrewer"></select></label>
     <div id="byDose" class="weightRange" role="group" aria-labelledby="byDoseLabel"></div>
@@ -322,11 +306,11 @@ function filterRecipes(recipes, preview, apply) {
   const methods = $('methods').querySelectorAll('input');
   for (const input of methods) input.checked = input.value === (discovery.filters.method || '');
   const method = () => $('methods').querySelector(':checked').value;
-  const fields = {category:$('byCategory'), style:$('byStyle'), paper:$('byPaper')};
+  const fields = {category:$('byCategory'), style:$('byStyle'), paper:$('byPaper'), size:$('bySize')};
   for (const [key, field] of Object.entries(fields)) field.value = discovery.filters[key] || '';
   const brewer = $('byBrewer');
   let dose, amount;
-  const criteria = () => ({method:method(), category:fields.category.value, style:fields.style.value, paper:fields.paper.value});
+  const criteria = () => ({method:method(), category:fields.category.value, style:fields.style.value, paper:fields.paper.value, size:fields.size.value});
   const selection = () => ({...criteria(), brewer:brewer.value, dose:dose(), amount:amount()});
   const update = () => preview(selection());
   function refresh(previous) {
@@ -384,7 +368,7 @@ window.addEventListener('resize', () => {
 
 async function library() {
   const [saved, history] = await Promise.all([drsBrowserRecipes.read(), historyDb.list().catch(() => [])]);
-  const recipes = [...defaults, ...saved];
+  const recipes = [...defaults.map(preferredSize), ...saved];
   if (mode !== 'Recipes' || live) return;
   workspace.innerHTML = titleBar('Recipes', action('filter','funnel','Filter recipes') +
     action('load', 'upload', 'Import recipe') +
@@ -400,15 +384,16 @@ async function library() {
 }
 
 function prepare(r) {
-  selectedKey = recipeKey(r);
+  const base = batchBase(r);
+  selectedKey = recipeKey(base);
   if (isEspresso(r)) return navigate('Espresso', {profile:r});
-  const preset = defaults.includes(r);
+  const preset = defaults.includes(base);
   workspace.innerHTML = titleBar(esc(r.name), action('back', 'arrow-left', 'Recipes') +
     action('edit', preset ? 'copy' : 'pencil', preset ? 'Edit a copy' : 'Edit recipe') +
     action('export', 'download', 'Export recipe') + (preset ? '' : action('remove', 'trash-2', 'Delete recipe')));
   showPreparation(r);
   click('back', library);
-  click('edit', () => editor(preset ? { ...r, guide:r.name, name:'', cover:coverFor(r) } : r, preset ? null : r));
+  click('edit', () => editor(preset ? { ...r, guide:base.name, name:'', cover:coverFor(base) } : r, preset ? null : r));
   click('export', () => download(r.name + '.json', encodeDrsRecipeFile(r)));
   if (!preset) click('remove', async () => {
     if (!await askDelete('Delete recipe?', r.name + ' will be permanently removed from this browser.', 'Delete recipe')) return;
@@ -419,18 +404,26 @@ function prepare(r) {
   });
 }
 
-function showPreparation(r) {
+function showPreparation(r, apply = prepare) {
+  recipeFavorite(r);
+  const base = batchBase(r);
+  const rule = sizeRule(base);
+  const sizeAction = rule?.[0] === 'strength' ? 'Adjust strength' : 'Scale recipe';
   const entry = guideFor(r);
   const ice = entry?.ice_g ?? entry?.ice_after_g;
   const iceTime = entry?.ice_after_g ? 'after brewing' : 'before tare';
   workspace.insertAdjacentHTML('beforeend',
     `<div class="preparation"><div>${recipeArt(r, true)}${facts(r)}
+      ${rule ? action('sizeRecipe','settings-2',sizeAction,true) : ''}
       <p>${esc(Object.values(r.prep || {}).join(' / '))}${r.prep?.temperature_c ? '&nbsp;°C' : ''}</p>
-      <p>${esc(r.notes || '')}</p>${collection.has(r) ? sources(entry) : ''}</div><div>
+      <p>${esc(r.notes || '')}</p>${collection.has(base) ? sources(entry,base !== r) : ''}</div><div>
       ${ice ? `<strong class="ice">${ice} g ice ${iceTime} · ${water(r)} g hot water</strong>` : ''}
-      ${presets.includes(r) ? '' : '<div class="customNotice">Load or Start replaces the scale’s only Custom recipe.</div>'}
-      ${startButtons(true)}<ol>${stepsList(r)}</ol></div></div>`);
-  if (!onScale) bindPhotos([r]);
+      <div class="recipeActions">
+        ${presets.includes(r) ? '' : '<div class="customNotice">Load or Start replaces the scale’s only Custom recipe.</div>'}
+        ${startButtons(true)}
+      </div><ol>${stepsList(r)}</ol></div></div>`);
+  if (rule) click('sizeRecipe', () => batchDialog(base,r,apply));
+  if (!onScale) bindPhotos([base]);
   bindStart(r);
 }
 
@@ -548,7 +541,7 @@ async function editor(r, original, draft) {
       const [target, duration, pace, cue] = row.querySelectorAll('input');
       return { target_dg: Math.round(+target.value * 10), seconds: +duration.value, pace_s: +pace.value, cue: cue.value };
     });
-    const guide = $('brewer').value.trim() === source?.prep.brewer ? source.name : undefined;
+    const guide = source && originalGuide({guide:source.name,prep:{brewer:$('brewer').value.trim()}})?.name;
     const recipe = validateDrsRecipe({ name: $('name').value, guide, dose_dg: Math.round(+$('dose').value * 10),
       cover:cover(), notes: $('notes').value, prep: { brewer: $('brewer').value, grind: $('grind').value,
         temperature_c: $('temp').value ? +$('temp').value : undefined }, timing: drsRecipeTiming(steps), steps });

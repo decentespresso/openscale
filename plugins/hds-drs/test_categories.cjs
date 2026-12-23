@@ -44,7 +44,7 @@ module.exports = async function categoryTest({page, el, click, shot, check}) {
   }, Object.keys(groups));
   assert.deepEqual(edited, groups);
   await click('#filter');
-  assert.deepEqual(await el('#pourFilters option').evaluateAll(nodes => nodes.map(node => node.value).filter(Boolean)),
+  assert.deepEqual(await el('#pourFilters select:not(#bySize) option').evaluateAll(nodes => nodes.map(node => node.value).filter(Boolean)),
     Object.keys(groups));
   for (const [value, expected] of Object.entries(groups)) {
     await click('#methods input[value=""]');

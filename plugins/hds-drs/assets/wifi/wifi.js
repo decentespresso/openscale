@@ -113,7 +113,7 @@ function wifiTransport(receive, link) {
       boot = drsCurrentBoot();
       link(location.host,true);
     }
-    if (!f.extract) drsObserveDefaultDose(f.mode,f.dose_g);
+    if (!f.extract) drsObserveDefaultDose(f.mode,f.status ? packet.drs_dose : packet.drs.dose);
     if (pending) {
       if (['busy','disabled','invalid'].includes(packet.status)) pending.fail('Command rejected: ' + packet.status);
       else if (pending.test(f)) pending.done();
@@ -191,10 +191,9 @@ function wifiTransport(receive, link) {
         throw Error('The scale is busy. Check the scale.');
       if (!method && (expected?.id !== state.id || expected.mode !== state.mode))
         throw Error('Guidance changed. Check the scale before starting.');
-      if (method && selected?.browserTarget && state.default_doses_dg?.espresso !== leverProfiles[$('lever').value]?.settings.espresso * 10)
-        throw Error('Espresso dose changed. Review the profile again.');
       expected = null;
-      await confirm('drs brew start',f=>f.mode === method && (running(f) || (f.start === 4 && !f.status)),
+      const command = data.length === 3 ? 'drs brew start ' + data[1] + ' ' + data[2] : 'drs brew start';
+      await confirm(command,f=>f.mode === method && (running(f) || (f.start === 4 && !f.status)),
         'Start not confirmed. Check the scale.');
     } finally {
       if (operation === token) operation = null;

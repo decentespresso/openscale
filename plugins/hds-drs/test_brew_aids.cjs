@@ -103,7 +103,25 @@ async function configure({page,el,click,shot}) {
   await page.addInitScript(installAids);
   await page.reload();
   await el('#picker').waitFor();
+  const wifi = await page.evaluate(()=>onScale);
+  if (wifi) await el('#connect.online').waitFor();
+  await page.getByRole('button',{name:'Espresso',exact:true}).click();
+  await click('#doseSettings');
+  assert(await el('#cueSettings').isVisible());
+  assert.match(await el('#cueSettings').textContent(),/Sound/);
+  await click('#close');
+  await page.getByRole('button',{name:'Recipes',exact:true}).click();
   await click('#settings');
+  assert(await el('#smoothing').isEnabled());
+  assert.equal(await el('#connectScale').isVisible(),!wifi);
+  assert.equal(await el('#targetForm').count(),wifi ? 0 : 1);
+  if (!wifi) {
+    for (const control of await el('#scaleSettings input,#scaleSettings button').all()) {
+      assert(await control.isVisible() && await control.isDisabled());
+    }
+    assert.equal(await el('#espresso').inputValue(),'');
+    assert(await el('#enabled').evaluate(box=>box.indeterminate));
+  }
   await click('#cueSettings');
   assert(await el('#tryCue').isDisabled());
   assert(await el('#cue-awake').isChecked());
@@ -164,13 +182,11 @@ async function aidTest({page,el,click,shot,choose,brew,stop,check}) {
   assert.equal((await log()).releases,2);
   await hide(false);
   assert.equal((await log()).requests,3);
-  await page.clock.fastForward(26000);
-  await page.clock.fastForward(20000);
-  await page.clock.fastForward(2000);
-  await page.clock.fastForward(23000);
-  await page.clock.fastForward(50000);
-  await page.clock.fastForward(5000);
-  await page.clock.fastForward(6000);
+  for (const second of [26,46,48,71,121,126,132]) {
+    const elapsed = await page.evaluate(()=>Math.floor(performance.now()-frame.origin_ms));
+    await page.clock.fastForward(second*1000-elapsed);
+    if (second === 46) assert.equal(await el('#cue').textContent(),'Close the valve');
+  }
   await el('#done').waitFor();
   assert.deepEqual(await page.evaluate(()=>paceLog),[]);
   assert.deepEqual((await log()).tones,[740,440,440,740,440,440,660,880]);

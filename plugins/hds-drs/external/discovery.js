@@ -35,6 +35,7 @@ function rememberDiscovery() {
 }
 
 function libraryId(r) {
+  r = batchBase(r);
   return (isEspresso(r) ? 'espresso:' : pourGuides.has(r) ? 'guide:' : 'mine:') + r.name;
 }
 
@@ -52,6 +53,25 @@ function setHeart(button, recipe) {
   button.setAttribute('aria-label', button.title);
 }
 
+function toggleFavorite(button) {
+  const id = button.dataset.favorite;
+  if (!discovery.favorites.delete(id)) discovery.favorites.add(id);
+  button.setAttribute('aria-pressed', discovery.favorites.has(id));
+  rememberDiscovery();
+}
+
+function recipeFavorite(recipe) {
+  $('favorite')?.remove();
+  if (!recipe) return;
+  const button = document.createElement('button');
+  button.id = 'favorite';
+  button.className = 'heart';
+  button.innerHTML = icon('heart');
+  setHeart(button,recipe);
+  button.onclick = () => toggleFavorite(button);
+  workspace.querySelector('.title .tools').insertBefore(button,$('edit'));
+}
+
 function searchable(text) {
   return text.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replaceAll('ø','o')
     .replace(/[’']/g,'').replace(/[^\p{L}\d]+/gu,' ').trim();
@@ -61,7 +81,7 @@ function recipeKeywords(r) {
   const original = originalGuide(r);
   const credit = ['James Hoffmann','Tetsu Kasuya','George Howell Coffee'][presets.indexOf(original)] ||
     (pourGuides.get(original) || r).adaptation?.split(/\.\s+(?=[A-Z][a-z])/)[0];
-  return searchable([r.name, brewerName(r), r.prep?.brewer, credit].join(' '));
+  return searchable([r.name, original?.name, brewerName(r), r.prep?.brewer, credit].join(' '));
 }
 
 function recentRecipes(recipes, history) {
@@ -69,7 +89,7 @@ function recentRecipes(recipes, history) {
   const recent = new Set();
   for (const entry of history) {
     const recipe = entry.recipeId === undefined && !entry.mode && typeof entry.name === 'string' ?
-      recipes.find(r => !isEspresso(r) && r.name === entry.name.replace(/^Sim · /,'')) :
+      recipes.find(r => !isEspresso(r) && batchBase(r).name === entry.name.replace(/^Sim · /,'')) :
       byId.get(entry.recipeId);
     if (recipe) recent.add(recipe);
   }
@@ -109,7 +129,7 @@ function showResults(recipes, openRecipe) {
   shelf.innerHTML = recipes.map((r,i) => `<div class="result">
     <button class="openRecipe">${recipeArt(r,false,i)}
       <span class="resultName"><strong>${esc(r.name)}</strong>
-        <span>${defaults.includes(r) ? '' : 'Mine · '}${esc(brewerName(r))}</span></span>
+        <span>${defaults.includes(batchBase(r)) ? '' : 'Mine · '}${esc(brewerName(r))}</span></span>
       <span class="amounts"><span>${icon('coffee')}${recipeDose(r)} g</span>
         <span>${icon('droplet')}${recipeAmount(r)} g</span></span>
     </button><button class="heart">${icon('heart')}</button></div>`).join('');
@@ -233,10 +253,7 @@ function browseRecipes(recipes, history) {
   shelf.onclick = event => {
     const button = event.target.closest('.heart');
     if (!button) return;
-    const id = button.dataset.favorite;
-    if (!discovery.favorites.delete(id)) discovery.favorites.add(id);
-    button.setAttribute('aria-pressed', discovery.favorites.has(id));
-    rememberDiscovery();
+    toggleFavorite(button);
     if (discovery.scope === 'favorites') {
       const index = [...shelf.querySelectorAll('.heart')].indexOf(button);
       render();

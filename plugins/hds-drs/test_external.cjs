@@ -6,6 +6,7 @@ const { pourCount, defaultCount } = require('./test_catalog.cjs');
 
 function mockBluetooth() {
   let seq = 0, id = 0, phase = 0, start = 0, dose = 18, shotMode = 0, ratio = 2;
+  let shotDose, shotRatio;
   let time = 0, bytes = [], expected, timer, progress, choice = 0, count = 0, result;
   const device = new EventTarget();
   const channel = new EventTarget();
@@ -28,8 +29,8 @@ function mockBluetooth() {
     const elapsed = time - start;
     u32(0, 123); u32(4, time); u32(8, id); u32(12, start); u32(16, time);
     u32(20, 0); u32(24, shotMode && elapsed > 500 ? 500 : -1); u32(28, 7300);
-    u32(32, result?.weight ?? (phase ? elapsed / 2 : 0)); u16(36, 510); u16(38, dose * 10);
-    u16(40, shotMode ? dose * ratio * 10 : choice ? 500 : 0);
+    u32(32, result?.weight ?? (phase ? elapsed / 2 : 0)); u16(36, 510); u16(38, (shotDose ?? dose) * 10);
+    u16(40, shotMode ? shotDose * shotRatio * 10 : choice ? 500 : 0);
     u16(42, choice ? 1000 : 0); u16(44, 80); u16(46, result?.seconds ?? Math.floor(elapsed / 1000));
     u16(48, 160); u16(50, dose * 10);
     data[54] = phase; data[56] = choice && phase && !shotMode ? 4 : 0;
@@ -61,6 +62,7 @@ function mockBluetooth() {
     const maxWrite = window.fastTransfer && !window.smallMtu && op === 11 ? 70 : 20;
     if (v !== 1 || data.length > maxWrite) throw Error('Protocol mismatch');
     history.push([...data]);
+    if (window.legacyStart && op === 3 && data.length !== 6) return;
     if (window.stallWrite === op) {
       window.stallWrite = null;
       return new Promise(() => {});
@@ -102,7 +104,11 @@ function mockBluetooth() {
         count = window.plan.recipe?.steps.length || 0;
       }
     }
-    if (op === 3) { id++; phase = 2; shotMode = arg; start = time; result = null; }
+    if (op === 3) {
+      id++; phase = 2; shotMode = arg; start = time; result = null;
+      shotDose = data.length === 9 ? (a + b * 256) / 10 : dose;
+      shotRatio = data.length === 9 ? data[8] / 10 : ratio;
+    }
     if (op === 4) phase = 3;
     if (op === 6 && arg) dose = (a + b * 256) / 10;
     if (op === 7) ratio = a / 10;
@@ -743,7 +749,7 @@ async function test(page, url, output) {
   const output = process.env.DRS_SCREENSHOTS;
   let page;
   try {
-    for (const suite of [require('./test_brew_aids.cjs'),require('./test_discovery.cjs'),require('./test_reliability.cjs'),
+    for (const suite of [require('./test_scaling.cjs'),require('./test_brew_aids.cjs'),require('./test_discovery.cjs'),require('./test_reliability.cjs'),
         heartbeatTest,connectionTest,require('./test_ble_diagnostics.cjs'),historyTest,
         ...require('./test_brew_regressions.cjs'), require('./test_categories.cjs'), ...require('./test_collection.cjs')]) {
       page = await browser.newPage({viewport:{width:1440,height:900}});
