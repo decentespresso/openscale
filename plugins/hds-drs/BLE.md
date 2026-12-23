@@ -29,7 +29,7 @@ Each write has a five-byte header: version 1, opcode, nonzero transaction byte,
 | 11 | Chunk | 1..15 bytes, or up to 65 with fast transfer and whole frames |
 | 12 | Commit | none |
 | 13 | Cancel upload | none |
-| 14 | Select preset | 1-based choice, uint32 recipe fingerprint (fast transfer only) |
+| 14 | Select preset | Wire choice, uint32 recipe fingerprint (fast transfer only) |
 
 ACK: 1, 128, transaction, sequence (uint16), status, echoed opcode.
 Status 0 succeeds, 1 disabled, 2 busy, 3 invalid, 4 expired, 5 storage
@@ -100,6 +100,12 @@ ASCII name, dose in decigrams, step count, then each step's target in
 decigrams, seconds, pace seconds and zero-terminated ASCII cue. Mix each
 number as one value, not separate bytes. Timing follows from the steps.
 The fingerprint detects preset differences, not identity or authorization.
+
+Guide choices are stable wire IDs, not menu positions. Free is 0, Hoffmann
+1-Cup is 1, Kasuya 4:6 is 2 and Howell V60 is 3. Custom and Ghost remain
+4 and 5. Kurasu Wave, Switch Hybrid and Chemex 3-Cup use 6, 7 and 8.
+The dashboard still sends the last three as full recipes for compatibility
+with older builds; matching presets do not overwrite the custom slot.
 A rejection does not trigger an automatic upload or start.
 
 For other guides use the same compact UTF-8 JSON as the version 2 brew-config route

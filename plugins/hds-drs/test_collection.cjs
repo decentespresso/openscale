@@ -255,8 +255,21 @@ async function artworkTest({page,el,click,check,wait,mode,shot}) {
   assert(await el('.choices .cone input').isChecked());
   assert(await el('.choices .blue input').isChecked());
   await el('.choices .rose input').check();
+  await el('#photo').setInputFiles(require.resolve('./external/hoffmann.webp'));
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function(...args) {
+      if (this.name !== 'photos') return put.apply(this,args);
+      IDBObjectStore.prototype.put = put;
+      throw new Error('Storage unavailable');
+    };
+  });
   await mode('Save recipe');
-  await wait('.preparation .art.rose .curve');
+  await wait('#notice:not(:empty)');
+  assert.match(await el('#notice').textContent(),/Recipe saved. Photo not saved/);
+  await mode('Save recipe');
+  await wait('.preparation .art.rose.hasPhoto');
+  assert.equal(await page.evaluate(async () => (await drsBrowserRecipes.read()).length),1);
   await page.route('**/robot-16.webp',route=>route.fulfill({contentType:'image/webp',body:'invalid'}));
   await page.reload();
   await Promise.all([page.waitForResponse('**/robot-16.webp'),el('#picker').selectOption({label:'Robot Classic'})]);

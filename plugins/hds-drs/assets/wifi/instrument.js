@@ -37,7 +37,7 @@ function receive(f) {
       recorder.status(meta, 100, f.now, f.start === 4);
   }
   if (running && (!live || changedDevice || !$('done').hidden || (f.id && previousKey && previousKey !== key))) {
-    const recipe = onScale ? wifiRecipe(f) : presets[f.choice - 1];
+    const recipe = onScale ? wifiRecipe(f) : scaleGuides[f.choice - 1];
     current = selected || { mode: f.mode ? 'Espresso' : recipe ? 'Recipes' : 'Pour-over', recipe: f.mode ? null : recipe };
     current.plan = current.recipe ? recipePlan(current.recipe) : null;
     selected = null;

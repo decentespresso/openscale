@@ -9,6 +9,8 @@ const brewerSetups = new Map([...pourGuides].map(([r, entry]) => [r.prep.brewer,
 const leverProfiles = brewCollection.espresso;
 const isEspresso = r => leverProfiles.includes(r);
 const pourRecipes = [...pourGuides.keys()];
+const scaleGuides = [...presets, null, null, ...['Kurasu Wave','Switch Hybrid','Chemex 3-Cup']
+  .map(name => pourRecipes.find(recipe => recipe.name === name))];
 const defaults = [...pourRecipes, ...leverProfiles];
 const recipeKey = r => defaults.includes(batchBase(r)) ? batchBase(r) : 'saved:' + r.name;
 
@@ -27,38 +29,6 @@ function sources(entry, adjusted = false) {
     <p>${notes}</p>
     ${guideLinks} ·
     ${credit}</details>`;
-}
-
-async function photo(name, blob) {
-  const db = await new Promise((resolve, reject) => {
-    const req = indexedDB.open('sofronio-photos', 1);
-    req.onupgradeneeded = () => req.result.createObjectStore('photos');
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('photos', blob === undefined ? 'readonly' : 'readwrite');
-    const store = tx.objectStore('photos');
-    const request = blob ? store.put(blob, name) : blob === null ? store.delete(name) : store.get(name);
-    tx.oncomplete = () => resolve(request.result);
-    tx.onabort = () => reject(tx.error);
-    db.close();
-  });
-}
-
-async function shrink(file) {
-  if (!/^image\/(jpeg|png|webp|heic|heif|avif)$/.test(file.type) || file.size > 20000000) {
-    throw new Error('Choose a photo under 20 MB.');
-  }
-  const image = await createImageBitmap(file);
-  const canvas = document.createElement('canvas');
-  const factor = Math.min(1, 1200 / Math.max(image.width, image.height));
-  canvas.width = Math.max(1, image.width * factor);
-  canvas.height = Math.max(1, image.height * factor);
-  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-  image.close();
-  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) :
-    reject(new Error('Photo could not be resized.')), 'image/jpeg', 0.84));
 }
 
 function download(name, text) {
@@ -399,7 +369,7 @@ function prepare(r) {
     if (!await askDelete('Delete recipe?', r.name + ' will be permanently removed from this browser.', 'Delete recipe')) return;
     await drsBrowserRecipes.update(items => items.filter(item => item.name !== r.name));
     moveFavorite(r);
-    await photo(r.name, null);
+    if (!onScale) await photo(r.name, null);
     await library();
   });
 }
@@ -507,9 +477,10 @@ async function editor(r, original, draft) {
   }
   const cover = bindCoverPicker(r);
   const fields = row => [...row.querySelectorAll('select,input')];
+  let ownedDraft = draft;
   function remember() {
     draftPhoto = $('photo')?.files[0] || draftPhoto;
-    recipeDraft = { original, guide:source?.name, cover:cover(), hadPhoto:!!draftPhoto || !!draft?.hadPhoto,
+    ownedDraft = recipeDraft = { original, guide:source?.name, cover:cover(), hadPhoto:!!draftPhoto || !!draft?.hadPhoto,
       values:draftFields.map(id => $(id).value),
       rows:[...$('rows').children].map(row => fields(row).map(input => input.value)) };
     try {
@@ -537,6 +508,12 @@ async function editor(r, original, draft) {
   click('add', () => { add(); remember(); });
   $('editForm').onsubmit = safe(async event => {
     event.preventDefault();
+    if (event.target.ariaBusy === 'true') return;
+    event.target.ariaBusy = 'true';
+    try { await save(event); }
+    finally { event.target.ariaBusy = 'false'; }
+  });
+  async function save(event) {
     const steps = [...$('rows').children].map(row => {
       const [target, duration, pace, cue] = row.querySelectorAll('input');
       return { target_dg: Math.round(+target.value * 10), seconds: +duration.value, pace_s: +pace.value, cue: cue.value };
@@ -545,10 +522,11 @@ async function editor(r, original, draft) {
     const recipe = validateDrsRecipe({ name: $('name').value, guide, dose_dg: Math.round(+$('dose').value * 10),
       cover:cover(), notes: $('notes').value, prep: { brewer: $('brewer').value, grind: $('grind').value,
         temperature_c: $('temp').value ? +$('temp').value : undefined }, timing: drsRecipeTiming(steps), steps });
-    const file = $('photo')?.files[0] || draftPhoto;
-    const saving = recipeDraft;
+    const file = !onScale && ($('photo')?.files[0] || draftPhoto);
+    if (!ownedDraft) remember();
+    const saving = ownedDraft;
     const renamed = original && original.name !== recipe.name;
-    const blob = file ? await shrink(file) : renamed && await photo(original.name);
+    const blob = file ? await shrink(file) : !onScale && renamed && await photo(original.name);
     let replaced = false;
     await drsBrowserRecipes.update(items => {
       const current = original && items.find(item => item.name === original.name);
@@ -560,11 +538,23 @@ async function editor(r, original, draft) {
       return [...items, recipe];
     });
     if (renamed && replaced) moveFavorite(original, recipe);
-    if (blob && (file || replaced)) await photo(recipe.name, blob);
-    if (renamed && replaced) await photo(original.name, null);
+    const oldName = renamed && replaced && original.name;
+    original = recipe;
+    if (ownedDraft === recipeDraft) {
+      ownedDraft.original = recipe;
+      try { sessionStorage.setItem(draftKey, JSON.stringify(ownedDraft)); } catch {}
+    }
+    if (blob && (file || replaced)) {
+      try { await photo(recipe.name, blob); }
+      catch {
+        if (ownedDraft === recipeDraft && !draftPhoto) draftPhoto = blob;
+        throw new Error('Recipe saved. Photo not saved. Retry Save recipe.');
+      }
+    }
+    if (oldName && !onScale) await photo(oldName, null).catch(() => notify('Recipe saved. Old photo could not be removed.'));
     if (saving !== recipeDraft) return;
     clearDraft();
     if (!live && mode === 'Recipes' && event.target.isConnected) prepare(recipe);
     else if (!live && mode === 'Recipes' && $('draftBar')) await library();
-  });
+  }
 }

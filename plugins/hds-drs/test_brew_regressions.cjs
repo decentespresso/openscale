@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 
 async function transfer({page, click, wait, check}) {
+  assert.deepEqual(await page.evaluate(() => scaleGuides.map(recipe => recipe?.name ?? null)),
+    ['Hoffmann 1-Cup','Kasuya 4:6','Howell V60',null,null,'Kurasu Wave','Switch Hybrid','Chemex 3-Cup']);
   await page.evaluate(() => { window.fastTransfer = true; });
   await click('#connect');
   await click('#pair');

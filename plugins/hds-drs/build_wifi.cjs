@@ -47,7 +47,7 @@ for (const name of ['profiles.js','motion.js','scaling.js','discovery.js','espre
   emit(name,read(name));
 }
 const library = read('library.js');
-const photoStart = library.indexOf('function showPhoto(');
+const photoStart = library.indexOf('async function photo(');
 const photoEnd = library.indexOf('function download(');
 assert(photoStart > 0 && photoEnd > photoStart);
 emit('library.js',library.slice(0,photoStart) + library.slice(photoEnd));
