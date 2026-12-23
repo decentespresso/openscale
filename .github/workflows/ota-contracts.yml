@@ -7,6 +7,7 @@ on:
       - ".github/workflows/release.yml"
       - ".github/workflows/nightly.yml"
       - "include/*ota*.h"
+      - "include/filesystem_recovery.h"
       - "include/decent_protocol.h"
       - "include/websocket.h"
       - "include/ble.h"
@@ -19,6 +20,7 @@ on:
       - "platformio.ini"
       - "requirements-platformio.txt"
       - "tools/*ota*.py"
+      - "tools/test_filesystem_recovery_runtime.py"
       - "tools/*release_manifest*.py"
       - "tools/test_release_workflow_contract.py"
       - "tools/test_release_catalog_download.py"
@@ -49,6 +51,7 @@ jobs:
           python tools/test_ota_selection_runtime.py
           python tools/test_ota_wifi_runtime.py
           python tools/test_filesystem_recovery_runtime.py
+          python tools/test_ota_download_runtime.py
 
   public-key-header-platforms:
     strategy:

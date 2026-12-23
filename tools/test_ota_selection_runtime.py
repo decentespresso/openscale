@@ -4,13 +4,14 @@ import subprocess
 import tempfile
 
 from test_usb_text_actions_contract import block_after
+from test_pull_ota_contract import PULL_OTA_HEADER, source_text
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def main():
-    ota = (ROOT / "include/pull_ota.h").read_text(encoding="utf-8")
+    ota = source_text(PULL_OTA_HEADER)
     selection = block_after(ota, "void pullOtaBuildSelectableReleases(")
     custom = block_after((ROOT / "include/custom_build_ota.h").read_text(encoding="utf-8"),
                          "void customBuildRun(bool interactive = true) {")
