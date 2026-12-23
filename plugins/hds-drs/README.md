@@ -10,8 +10,8 @@ The main custom build serves the 57-recipe dashboard at `/apps/hds-drs/`.
 It uses the scale's same-origin `/snapshot` WebSocket and
 `/api/drs/brew-config`, not Web Bluetooth. It reconnects without replaying
 brew commands. Recipe profiles and system fonts replace the external photos
-and fonts. No simulator is installed on the scale. The three firmware
-presets are unchanged. The tagged builds retain the classic dashboard.
+and fonts. No simulator is installed on the scale. The main firmware has
+six presets. Tagged builds retain the classic dashboard and three presets.
 
 WiFi can change the default doses for Manual. An espresso recipe sets the
 dose and yield target for one shot only. Pace is a dashboard guide, not an
@@ -160,7 +160,7 @@ Espresso Ghost stays in the browser and leaves the scale's pour-over
 selection intact. Only a compatible, complete pour-over Ghost offers
 **Load on scale**.
 
-**Recipes** includes three scale presets, 48 more pour-overs, six
+**Recipes** includes six scale presets, 45 more pour-overs, six
 manual espresso profiles and up to 32 personal recipes. Search by recipe,
 brewer or author. Switch from the carousel to a grid or a compact list.
 Use the heart in the recipe toolbar, grid or list to mark a favorite.
@@ -245,7 +245,8 @@ needed. Set `DRS_SCREENSHOTS` to capture layouts. See
 ## Enable DRS
 
 DRS starts off on a fresh install. In Settings, open **SofronioDRS** and
-select the **DRS** row to turn it on. Select the same row again to turn it off.
+select **Enable DRS**. To turn it off, choose **Settings > DRS** in the
+quick menu. Tagged builds use the **DRS** row for both actions.
 
 Settings save one active integration across restarts; choosing one turns the
 others off.
@@ -253,6 +254,37 @@ If the grinder has not confirmed a safe stop, Settings block the change and
 show **Confirm Stop**. Confirm the grinder has stopped before retrying.
 
 ## Controls
+
+### Standalone brewing on `main`
+
+Hold both buttons for half a second to open the quick menu on battery or
+USB. Tap Circle to move forward or hold it to go back one item. Tap
+Square to choose. Hold Square or both buttons to go back one level.
+The bright strips at the edges of the OLED show which buttons are down.
+
+- **Recipes:** Circle cycles through previews. Square selects a recipe and
+  shows its name, dose goal and live weight. Selection does not tare or start.
+  Holding Square while weighing opens the previews directly.
+- **Pour over:** Select free brewing or adjust its dose and ratio. The
+  water goal is for local Square starts, not dashboard targets.
+- **Espresso:** Set dose, target warnings and ratio. Select Ristretto,
+  Espresso, Lungo or Custom. Selecting a ratio turns on target warnings.
+- **Settings:** Choose WiFi or BLE and the startup screen. **Last used**
+  returns to the last completed recipe or manual mode. Without a completed
+  brew it opens the quick menu. The other choices are Free pour, Espresso
+  and Quick menu. Connecting a dashboard dismisses an untouched startup menu.
+
+In an editor, change the step between x1 and x10. **Save** commits the
+value; **Back** discards it. A Circle tap tares only outside a brew.
+Hold Circle when idle to switch methods.
+
+Before water arrives, Square cancels and returns to the originating menu
+row. While brewing, hold Square for 0.9 seconds or hold both buttons to
+choose **Keep brewing** or **Discard brew**. The timer continues until
+you decide. A short Square press stops instead. Stopping a guide before
+drawdown shows **BREW STOPPED** and leaves Last used unchanged.
+After drawdown, stop or lift the brewer. Tap Square on **BREW COMPLETE**
+to weigh the same recipe again without taring, or hold both for the menu.
 
 ### `main` and `v3.1.18`
 
@@ -286,7 +318,7 @@ tare** and **1st drop**.
 
 ### All supported versions
 
-- **Square, long:** Leave extraction. On tagged builds this also cancels container capture.
+- **Square, long on tagged builds:** Leave extraction and cancel container capture.
 - **Circle, long:** Switch between pour-over and espresso. On tagged bases, if an App Text
   prompt is visible, dismiss it instead. Guided extraction takes display
   priority over App Text.
@@ -337,9 +369,9 @@ dropped connections during a shot can leave a partial recording with gaps.
 Closing the page during a shot can lose unsaved samples. The scale does not
 record shot history on its own.
 
-Use **Target: On/Off** in the DRS settings to enable or disable warnings.
-Use the **Ratio + / -** rows to adjust from 1:1.0 to 1:4.0, even while the
-target is off. The scale remembers the ratio. New setups start off at 1:2.0.
+Use **Espresso > Target** to enable or disable warnings. Set a ratio from
+1:1.0 to 1:4.0 under **Ratio > Custom**. Tagged builds use the **Ratio + / -**
+rows. The scale remembers the ratio. New setups start off at 1:2.0.
 Changes apply to the next shot. For an 18 g dose and a 1:2.0 target, the OLED
 warns at 34 g and marks the target reached at 36 g. This is only a visual
 cue; it does not stop the timer or the machine.
@@ -443,7 +475,7 @@ and showing pace.
 Older firmware still uses **Prepare recipe**, **Tare**, and **Start recipe**
 when the scale shows `Square: Start`; follow its OLED for the recipe steps.
 
-In **Settings > SofronioDRS > Brew**, choose free brewing, a built-in recipe,
+On tagged builds, in **Settings > SofronioDRS > Brew**, choose free brewing, a built-in recipe,
 or your saved custom recipe. While weighing with SofronioDRS active, hold
 **Square** and **Circle** to open its menu directly. Select **Back** to return
 to weighing. Tap **Circle** to navigate and **Square** to cycle the **Brew** row.
@@ -480,6 +512,12 @@ or canceling, choose **Free**, **Practice**, or another **Recipe** directly.
 Older firmware still requires **Exit extraction** before switching.
 
 ### Built-in recipes
+
+On `main`, the three additional guides are **Kurasu Wave** (15 g / 250 g),
+**Switch Hybrid** (20 g / 320 g) and **Chemex 3-Cup** (26 g / 390 g).
+The dashboard lists the sources and preparation for each. The Switch
+guide previews valve changes and allows two seconds to close the valve.
+The following three guides are also available on tagged builds.
 
 Targets below are cumulative. The scale guides weight and timing; use the
 original recipe for grind, water temperature, and pouring technique. It
@@ -534,7 +572,7 @@ active guide without deleting the saved recipe. An identical custom recipe
 can be selected again without rewriting it.
 **Restore OLED ghost from this browser** resends the last transferred Ghost only when you choose
 it on the same idle scale in Free brewing. The Ghost stays in browser
-storage; the scale keeps only a working copy in RAM. The three built-in
+storage; the scale keeps only a working copy in RAM. The built-in
 recipes and the custom recipe remain selectable on the scale after a
 restart. The recipe library and shot history stay in the browser.
 
@@ -587,7 +625,7 @@ report the recipe `dose_g`, current `cue`, and optional `pace_g_s`.
   recipes remain readable on both the updated scale and dashboard.
 - Uses existing WiFi setup and standard Decent BLE and USB interfaces.
   Only `main` supports the optional [DRS BLE API](BLE.md).
-- Stores dose defaults, locally selected brew mode, and
+- Stores dose defaults, startup and last completed selection on `main`, and
   one explicitly saved custom recipe in the `hds-drs` NVS namespace. Missing
   settings use pour-over mode and doses
   of 16 g and 18 g. DRS adds no required keys

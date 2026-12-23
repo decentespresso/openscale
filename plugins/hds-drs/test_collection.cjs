@@ -152,7 +152,8 @@ async function collectionTest({page,el,click,check,wait,shot,choose,brew,stop}) 
     assert.equal(await el('#workspace h1').textContent(),name);
     assert.equal(await el('#remove').count(),0);
     assert.equal(await el('#edit').getAttribute('title'),'Edit a copy');
-    assert.match(await el('.customNotice').textContent(),/Custom/);
+    const builtIn = ['Kurasu Wave','Switch Hybrid','Chemex 3-Cup'].includes(name);
+    assert.match(await el('.customNotice').textContent(),builtIn ? /Older firmware.*Custom/ : /replaces.*Custom/);
     await detailPhoto(el,'.preparation img',file);
     assert(await el('.facts .curve .timed').isVisible());
     assert.equal(await el('.facts .axis').count(),0);
