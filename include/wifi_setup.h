@@ -13,7 +13,7 @@
 
 void setupWifi();
 void stopWifi();
-bool saveCredentials(const String &ssid, const String &pass);
+bool resetWifiCredentials();
 bool wifiCredentialsSaved();
 bool wifiStationReadyForOta();
 #if HDS_FEATURE_MDNS

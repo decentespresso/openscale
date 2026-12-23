@@ -45,56 +45,78 @@ static bool wifiWriteLegacyCredentials(Preferences &preferences,
   return wifiLegacyCredentialsMatch(preferences, record);
 }
 
+static bool wifiReadLegacyCredentials(Preferences &preferences, WifiCredentials &record) {
+  const bool ssidRead = preferences.getString(wifiSSIDKey, record.ssid, sizeof(record.ssid)) != 0 ||
+                        !preferences.isKey(wifiSSIDKey);
+  const bool passRead = preferences.getString(wifiPassKey, record.pass, sizeof(record.pass)) != 0 ||
+                        !preferences.isKey(wifiPassKey);
+  return ssidRead && passRead && wifiCredentialRecordValid(record);
+}
+
 void WiFiParams::init() {
   wifiInitLocks();
   xSemaphoreTake(wifiSettingsMutex, portMAX_DELAY);
-  if (!initialized) {
+  if (!credentialsReady) {
     Preferences preferences;
     if (preferences.begin(wifiPrefsKey, false)) {
       WifiCredentials record;
       if (preferences.getBytesLength("credentials") == sizeof(record) &&
           preferences.getBytes("credentials", &record, sizeof(record)) == sizeof(record) &&
           wifiCredentialRecordValid(record)) {
-        ssid = record.ssid;
-        pass = record.pass;
+        credentials = record;
+        credentialsReady = true;
         if (!wifiWriteLegacyCredentials(preferences, record)) {
           Serial.println("[prefs] WiFi legacy credential repair failed");
         }
       } else if (!preferences.isKey("credentials")) {
-        ssid = preferences.getString(wifiSSIDKey, "");
-        pass = preferences.getString(wifiPassKey, "");
+        WifiCredentials legacy;
+        credentialsReady = wifiReadLegacyCredentials(preferences, legacy);
+        if (credentialsReady) credentials = legacy;
+        else Serial.println("[prefs] WiFi legacy credential read failed");
       } else {
         Serial.println("[prefs] invalid WiFi credential record");
+        credentialsReady = true;
       }
-      char storedName[MDNS_NAME_BUFFER_BYTES] = {};
-      preferences.getString(wifiMdnsNameKey, storedName, sizeof(storedName));
-      if (!mdnsNameNormalize(storedName, mdnsName, sizeof(mdnsName))) {
-        mdnsNameCopyDefault(mdnsName, sizeof(mdnsName));
+      if (!initialized) {
+        char storedName[MDNS_NAME_BUFFER_BYTES] = {};
+        preferences.getString(wifiMdnsNameKey, storedName, sizeof(storedName));
+        if (!mdnsNameNormalize(storedName, mdnsName, sizeof(mdnsName))) {
+          mdnsNameCopyDefault(mdnsName, sizeof(mdnsName));
+        }
+        initialized = true;
       }
       preferences.end();
-      initialized = true;
     }
   }
   xSemaphoreGive(wifiSettingsMutex);
 }
 
-bool WiFiParams::saveCredentials(const String &newSsid, const String &newPass) {
+WifiCredentials WiFiParams::readCredentials() const {
+  xSemaphoreTake(wifiSettingsMutex, portMAX_DELAY);
+  const WifiCredentials snapshot = credentials;
+  xSemaphoreGive(wifiSettingsMutex);
+  return snapshot;
+}
+
+bool WiFiParams::hasCredentials() const {
+  xSemaphoreTake(wifiSettingsMutex, portMAX_DELAY);
+  const bool saved = credentials.ssid[0] != 0;
+  xSemaphoreGive(wifiSettingsMutex);
+  return saved;
+}
+
+bool WiFiParams::saveCredentials(const WifiCredentials &record) {
+  if (!wifiCredentialRecordValid(record)) return false;
   init();
   xSemaphoreTake(wifiSettingsMutex, portMAX_DELAY);
-  if (!initialized || newSsid.length() > 32 || newPass.length() > 64 ||
-      ssid.length() > 32 || pass.length() > 64) {
+  if (!credentialsReady) {
     xSemaphoreGive(wifiSettingsMutex);
     return false;
   }
-  WifiCredentials record;
-  memcpy(record.ssid, newSsid.c_str(), newSsid.length() + 1);
-  memcpy(record.pass, newPass.c_str(), newPass.length() + 1);
   Preferences preferences;
   bool saved = preferences.begin(wifiPrefsKey, false);
   if (saved) {
-    WifiCredentials previous;
-    memcpy(previous.ssid, ssid.c_str(), ssid.length() + 1);
-    memcpy(previous.pass, pass.c_str(), pass.length() + 1);
+    const WifiCredentials &previous = credentials;
     saved = wifiCredentialRecordMatches(preferences, previous) ||
             wifiWriteCredentialRecord(preferences, previous);
     if (saved) {
@@ -112,8 +134,7 @@ bool WiFiParams::saveCredentials(const String &newSsid, const String &newPass) {
     preferences.end();
   }
   if (saved) {
-    ssid = newSsid;
-    pass = newPass;
+    credentials = record;
   } else {
     Serial.println("[prefs] WiFi credential write failed");
   }
@@ -124,13 +145,11 @@ bool WiFiParams::saveCredentials(const String &newSsid, const String &newPass) {
 bool WiFiParams::prepareLegacyDowngrade() {
   init();
   xSemaphoreTake(wifiSettingsMutex, portMAX_DELAY);
-  if (!initialized || ssid.length() > 32 || pass.length() > 64) {
+  if (!credentialsReady) {
     xSemaphoreGive(wifiSettingsMutex);
     return false;
   }
-  WifiCredentials record;
-  memcpy(record.ssid, ssid.c_str(), ssid.length() + 1);
-  memcpy(record.pass, pass.c_str(), pass.length() + 1);
+  const WifiCredentials &record = credentials;
   Preferences preferences;
   bool prepared = preferences.begin(wifiPrefsKey, false);
   if (prepared) {

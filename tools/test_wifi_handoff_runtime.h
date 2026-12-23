@@ -109,11 +109,11 @@ void testWifiHandoffRuntime() {
     clockMs += 3000;
     wifiProcessSetup();
     assert(wifiReadSetupStatus().phase == WifiSwitchPhase::Succeeded);
-    assert(!wifiSetupBusy() && params.getSSID() == "New network");
+    assert(!wifiSetupBusy() && savedSsid(params) == "New network");
     assert(wifiSetupRuntime.candidate.ssid[0] == 0);
     WiFiParams reloaded;
     reloaded.init();
-    assert(reloaded.getSSID() == "New network" && reloaded.getPass() == "new pass");
+    assert(savedSsid(reloaded) == "New network" && savedPass(reloaded) == "new pass");
     assert(!wifiQueueActivation(id));
     const int completedStationStarts = stationStarts;
     clockMs += 600000;
@@ -302,4 +302,37 @@ void testSetupApRecoveryRetryReleasesReservation() {
   wifiCancelSetup();
   stationStarts = 0;
   apStarts = 0;
+}
+
+void testFreshProvisioningAndOpenNetwork() {
+  seedCredentials(true, true);
+  assert(params.saveCredentials({1, "Open network", ""}));
+  assert(strings.at("ssid") == "Open network" && strings.at("pass").empty());
+  assert(params.prepareLegacyDowngrade());
+  WiFiParams reloaded;
+  reloaded.init();
+  assert(savedSsid(reloaded) == "Open network" && savedPass(reloaded).empty());
+  WiFi.currentMode = WIFI_STA;
+  const WifiCredentials open = reloaded.readCredentials();
+  wifiStartStation(open.ssid, open.pass);
+  assert(WiFi.stationSsid == "Open network" && WiFi.stationPass.empty());
+  assert(WiFi.minSecurity == WIFI_AUTH_OPEN);
+  assert(reloaded.saveCredentials({}));
+  assert(reloaded.prepareLegacyDowngrade());
+  assert(!strings.count("ssid") && !strings.count("pass") && !blobs.count("credentials"));
+  assert(strings.at("mdns_name") == "scale");
+}
+
+void testUnreadableLegacyPasswordIsNotEmpty() {
+  seedCredentials(true);
+  params = {};
+  failedReadKey = "pass";
+  params.init();
+  assert(!params.hasCredentials());
+  assert(!params.saveCredentials({1, "New network", "new pass"}));
+  assert(storageWrites == 0 && !blobs.count("credentials"));
+  assert(strings.at("ssid") == "Old network" && strings.at("pass") == "old pass");
+  failedReadKey.clear();
+  params.init();
+  assertPreviousCredentials();
 }

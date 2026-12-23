@@ -349,7 +349,7 @@ static inline void handleDecentBinaryCommand(Sink &sink, const uint8_t *data, si
       if (!decentRequireLength(sink.transportName(), len, 3, "calibration")) {
         return;
       }
-      startDecentCalibration(data[2], sink.transportName());
+      if (data[2] <= 0x01) sink.startCalibration(data[2]);
       break;
     case 0x1B: {
       PullOtaTargetVersion target = pullOtaNoTargetVersion();

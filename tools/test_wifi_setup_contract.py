@@ -63,7 +63,7 @@ def main():
     assert "wifiReleaseExternalOperation();" in pull_ota
     assert "if (action == WifiSwitchAction::Save)" in worker
     assert worker.index("if (action == WifiSwitchAction::Save)") < worker.index(
-        "params.saveCredentials(wifiSetupRuntime.candidate.ssid"
+        "params.saveCredentials(wifiSetupRuntime.candidate)"
     )
     assert "xTaskGetCurrentTaskHandle() != wifiWorkerTask" in radio
     assert "xSemaphoreTake(wifiRadioMutex, portMAX_DELAY)" in radio
@@ -79,7 +79,8 @@ def main():
     assert 'putString(wifiPassKey, record.pass)' in settings
     assert 'putBytes("credentials", &record, sizeof(record))' in settings
     assert 'memcmp(&record, &stored, sizeof(record)) == 0' in settings
-    assert settings.index("memcmp(&record, &stored") < settings.index("ssid = newSsid")
+    save = settings[settings.index("bool WiFiParams::saveCredentials("):]
+    assert save.index("wifiWriteCredentialRecord(preferences, record)") < save.index("credentials = record")
     assert "preferences.clear()" not in settings
     assert "return ssidRemoved && passRemoved && wifiLegacyCredentialsMatch" in settings
     assert "!preferences.isKey(wifiSSIDKey) && !preferences.isKey(wifiPassKey)" in settings
@@ -121,8 +122,8 @@ def main():
     assert "form.dataset.wifiSetup = 'verified'" in script
     assert read("plugins/default-web-apps/assets/shared/wifi-legacy.css").strip() == \
         script.split('R"css(', 1)[1].split(')css";', 1)[0].strip()
-    resetSave = radio[radio.index("bool saveCredentials(const String &ssid, const String &pass) {"):]
-    assert resetSave.index("params.saveCredentials(ssid, pass)") < resetSave.index("if (saved) wifiCancelSetup()")
+    resetSave = radio[radio.index("bool resetWifiCredentials() {"):]
+    assert resetSave.index("params.saveCredentials({})") < resetSave.index("if (saved) wifiCancelSetup()")
     print("WiFi setup contracts passed")
 
 

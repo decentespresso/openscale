@@ -263,6 +263,11 @@ struct BleDecentCommandSink {
     remoteReplacePending(WSP_TIMER_ZERO, WSP_TIMER_START | WSP_TIMER_STOP);
   }
 
+  void startCalibration(uint8_t mode) {
+    remoteReplacePending(mode == 0 ? WSP_CALIBRATION_MANUAL : WSP_CALIBRATION_SMART,
+                         WSP_CALIBRATION);
+  }
+
   void wifiUpdate(const PullOtaTargetVersion &target) {
 #if HDS_FEATURE_PULL_OTA
     if (b_pullOtaRunning || b_ota) {

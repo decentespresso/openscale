@@ -108,7 +108,8 @@ class IdleOptimizationContractTests(unittest.TestCase):
     def test_websocket_control_path_avoids_string_copies(self):
         self.assertIn("#include <string_view>", WEBSOCKET)
         self.assertIn("memchr(msg.data(), ' ', msg.size())", WEBSOCKET)
-        self.assertIn("deserializeJson(doc, data, len)", WEBSOCKET)
+        self.assertIn("WebsocketJsonReader reader{frame}", WEBSOCKET)
+        self.assertIn("deserializeJson(doc, reader)", WEBSOCKET)
         self.assertIn("handleWebsocketRateCommand(client, data, len)", WEBSOCKET)
         self.assertNotIn("String lowerMsg", WEBSOCKET)
         self.assertNotIn("String msg((const char *)data, len)", WEBSOCKET)

@@ -80,7 +80,7 @@ def testCalibrationInputs():
         section("src/hds.ino", "const CalibrationRejectReason bootCalibrationReason", "#ifdef DEBUG"),
         "}",
         "void command(String inputString) {",
-        section("include/usbcomm.h", 'if (inputString.startsWith("cp "))', 'if (inputString.startsWith("v"))'),
+        section("include/usbcomm.h", 'if (inputString.startsWith("cp "))', 'if (inputString == "v")'),
         section("include/usbcomm.h", 'if (fuelGaugeLegacyHardware() && inputString.startsWith("vf "))', "#endif"),
         section("include/usbcomm.h", 'if (inputString == "bc" ||', 'if (inputString.startsWith("sot "))'),
         "}",

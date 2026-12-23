@@ -2109,10 +2109,10 @@ void setTrackingThreshold(float threshold) {
   Serial.println(threshold, 4);
 }
 
-void setTrackingUpdateInterval(float interval) {
+void setTrackingUpdateInterval(unsigned long interval) {
   TRACKING_UPDATE_INTERVAL = interval;
   Serial.print("Tracking update interval set to: ");
-  Serial.println(interval, 4);
+  Serial.println(interval);
 }
 
 

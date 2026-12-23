@@ -12,6 +12,7 @@
 #include <cstring>
 #include <string_view>
 #endif
+#include "decent_protocol.h"
 
 #if HDS_FEATURE_PULL_OTA
 void wifiUpdate();
@@ -61,18 +62,22 @@ float websocketFloatValue(std::string_view value) {
   }
   memcpy(text, value.data(), value.size());
   text[value.size()] = '\0';
-  return strtof(text, nullptr);
+  char *end = nullptr;
+  const float parsed = strtof(text, &end);
+  return end != text && end == text + value.size() ? parsed : 0;
 }
 
 unsigned long websocketUnsignedValue(std::string_view value) {
   value = websocketTrimView(value);
   char text[32];
-  if (value.empty() || value.size() >= sizeof(text)) {
+  if (value.empty() || value.size() >= sizeof(text) || value.front() == '-') {
     return 0;
   }
   memcpy(text, value.data(), value.size());
   text[value.size()] = '\0';
-  return strtoul(text, nullptr, 10);
+  char *end = nullptr;
+  const unsigned long parsed = strtoul(text, &end, 10);
+  return end != text && end == text + value.size() ? parsed : 0;
 }
 
 unsigned long websocketIntervalForRate(float hz) {
@@ -254,6 +259,7 @@ inline void remoteRestoreDeferredPendingLocked(uint32_t deferredMask,
       (wsPendingMask & (WSP_TIMER_START | WSP_TIMER_STOP | WSP_TIMER_ZERO)) == WSP_TIMER_STOP
           ? deferredMask & (WSP_TIMER_START | WSP_TIMER_ZERO) : 0;
   const uint32_t replacementGroups[] = {
+    WSP_CALIBRATION,
     WSP_DISPLAY_ON | WSP_DISPLAY_OFF,
     WSP_LOWPWR_ON | WSP_LOWPWR_OFF,
     WSP_SLEEP_ON | WSP_SLEEP_OFF,
@@ -375,6 +381,9 @@ void processWsPendingCmds() {
 #endif
     remoteFinishWifiUpdateDispatch();
     return;
+  }
+  if (mask & WSP_CALIBRATION) {
+    startDecentCalibration((mask & WSP_CALIBRATION_SMART) ? 1 : 0, "BLE");
   }
   const uint32_t sleepCommands = WSP_SLEEP_ON | WSP_SLEEP_OFF;
   if (mask & sleepCommands) {
@@ -912,12 +921,29 @@ static bool websocketHasEmbeddedNul(JsonString text) {
   return text.size() != 0 && memchr(text.c_str(), '\0', text.size()) != nullptr;
 }
 
+struct WebsocketJsonReader {
+  std::string_view remaining;
+
+  int read() {
+    if (remaining.empty()) return -1;
+    const auto value = static_cast<unsigned char>(remaining.front());
+    remaining.remove_prefix(1);
+    return value;
+  }
+
+  size_t readBytes(char *out, size_t count) {
+    const size_t consumed = remaining.copy(out, count);
+    remaining.remove_prefix(consumed);
+    return consumed;
+  }
+};
+
 bool handleWebsocketRateCommand(AsyncWebSocketClient *client, uint8_t *data, size_t len) {
-  std::string_view msg(reinterpret_cast<const char *>(data), len);
-  if (msg.find('\0') != std::string_view::npos) {
+  const std::string_view frame(reinterpret_cast<const char *>(data), len);
+  if (frame.find('\0') != std::string_view::npos) {
     return false;
   }
-  msg = websocketTrimView(msg);
+  const std::string_view msg = websocketTrimView(frame);
   if (msg.empty()) {
     return false;
   }
@@ -926,8 +952,9 @@ bool handleWebsocketRateCommand(AsyncWebSocketClient *client, uint8_t *data, siz
   }
 
   JsonDocument doc;
-  const DeserializationError error = deserializeJson(doc, data, len);
-  if (error) {
+  WebsocketJsonReader reader{frame};
+  const DeserializationError error = deserializeJson(doc, reader);
+  if (error || reader.remaining.find_first_not_of(" \t\r\n") != std::string_view::npos) {
     return false;
   }
   for (JsonPairConst field : doc.as<JsonObjectConst>()) {

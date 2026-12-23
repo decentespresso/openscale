@@ -463,7 +463,7 @@ int main() {
         "USB_TEXT_LENGTH": "size_t bufferedTextLength(",
         "USB_PROCESS": "void processUsbRxBuffer(",
         "USB_STREAM": "void onStream(",
-        "USB_SET": 'if (inputString.startsWith("set"))',
+        "USB_SET": 'if (inputString == "set")',
     }
     for marker, signature in usb_methods.items():
         source = source.replace(f"@{marker}@", block_after(usb, signature))

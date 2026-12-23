@@ -169,15 +169,16 @@ bool wifiPublishSetupStatus(bool force) {
     strcpy(status.ip, "0.0.0.0");
   }
   if (accessPoint) WiFi.softAPIP().toString().toCharArray(status.ip, sizeof(status.ip));
+  const WifiCredentials saved = params.readCredentials();
   if (status.connected) WiFi.SSID().toCharArray(status.ssid, sizeof(status.ssid));
-  else params.getSSID().toCharArray(status.ssid, sizeof(status.ssid));
+  else memcpy(status.ssid, saved.ssid, sizeof(status.ssid));
   status.phase = wifiSetupRuntime.change.phase;
   status.error = wifiSetupRuntime.change.error;
   status.operationId = wifiSetupRuntime.operationId;
   memcpy(status.requestedSsid, wifiSetupRuntime.requestedSsid, sizeof(status.requestedSsid));
   memcpy(status.testedIp, wifiSetupRuntime.testedIp, sizeof(status.testedIp));
   status.accessPoint = accessPoint;
-  status.credentialsSaved = params.hasCredentials();
+  status.credentialsSaved = saved.ssid[0] != 0;
   portENTER_CRITICAL(&wifiSetupMux);
   if (wifiPendingRequest.command != WifiSetupCommand::None) {
     status.phase = wifiSetupStatus.phase;
@@ -237,7 +238,8 @@ static void wifiExecuteSwitchAction(WifiSwitchAction action) {
                      keepAp ? WifiStationStart::KeepSetupAp : WifiStationStart::Connect);
     wifiSetupRuntime.change.startedAt = millis();
   } else if (action == WifiSwitchAction::Restore) {
-    wifiStartStation(params.getSSID().c_str(), params.getPass().c_str());
+    const WifiCredentials saved = params.readCredentials();
+    wifiStartStation(saved.ssid, saved.pass);
     wifiSetupRuntime.change.startedAt = millis();
   } else if (action == WifiSwitchAction::AccessPoint) {
     setupAP();
@@ -291,7 +293,7 @@ void wifiProcessSetup() {
     if (request.command == WifiSetupCommand::Scan) {
       wifiBeginScan();
     } else if (request.command == WifiSetupCommand::Reset) {
-      const bool saved = params.saveCredentials("", "");
+      const bool saved = params.saveCredentials({});
       wifiSetupRuntime.change.phase = saved ? WifiSwitchPhase::Succeeded : WifiSwitchPhase::Failed;
       wifiSetupRuntime.change.error = saved ? WifiSetupError::None : WifiSetupError::Storage;
       if (saved) {
@@ -312,13 +314,13 @@ void wifiProcessSetup() {
   wifiProcessScan();
   if (wifiSetupRuntime.change.busy()) {
     const bool returning = wifiSetupRuntime.change.phase == WifiSwitchPhase::Returning;
-    const char *expected = returning || wifiSetupRuntime.change.phase == WifiSwitchPhase::Restoring
-                               ? params.getSSID().c_str() : wifiSetupRuntime.candidate.ssid;
+    const WifiCredentials expected = returning || wifiSetupRuntime.change.phase == WifiSwitchPhase::Restoring
+                                          ? params.readCredentials() : wifiSetupRuntime.candidate;
     uint32_t connectionGeneration = 0;
     const bool connected = returning &&
                                (wifiSetupRuntime.change.returnToAp || !wifiSetupRuntime.change.hasPrevious)
                                ? (WiFi.getMode() & WIFI_AP) != 0
-                               : wifiFreshConnection(expected, connectionGeneration);
+                               : wifiFreshConnection(expected.ssid, connectionGeneration);
     WifiSwitchAction action = wifiSetupRuntime.change.tick(
         now, connected, wifiConnectionFailure(), connectionGeneration);
     if (!returning && wifiSetupRuntime.change.phase == WifiSwitchPhase::Returning) {
@@ -326,8 +328,7 @@ void wifiProcessSetup() {
                                           sizeof(wifiSetupRuntime.testedIp));
     }
     if (action == WifiSwitchAction::Save) {
-      const bool saved = params.saveCredentials(wifiSetupRuntime.candidate.ssid,
-                                               wifiSetupRuntime.candidate.pass);
+      const bool saved = params.saveCredentials(wifiSetupRuntime.candidate);
       action = wifiSetupRuntime.change.saved(now, saved);
     }
     wifiExecuteSwitchAction(action);

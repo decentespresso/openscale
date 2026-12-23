@@ -1,5 +1,6 @@
 #ifndef USBCOMM_H
 #define USBCOMM_H
+#include <limits.h>
 #include <stdlib.h>
 
 #include "ADS1232_ADC.h"
@@ -160,6 +161,10 @@ struct UsbDecentCommandSink {
     }
   }
 
+  void startCalibration(uint8_t mode) {
+    startDecentCalibration(mode, transportName());
+  }
+
   void reset() {
     ::reset();
   }
@@ -200,7 +205,7 @@ class MyUsbCallbacks {
 public:
   void (*setStableOutputThreshold)(float);
   void (*setTrackingThreshold)(float);
-  void (*setTrackingUpdateInterval)(float);
+  void (*setTrackingUpdateInterval)(unsigned long);
   void (*buttonSquare_Pressed)();
   void (*buttonCircle_Pressed)();
   void (*toggleTimer)();
@@ -336,13 +341,15 @@ public:
 
 
   void handleStringCommand(String inputString) {
+    if (inputString.c_str() == nullptr ||
+        memchr(inputString.c_str(), '\0', inputString.length()) != nullptr) return;
     inputString.trim();
     Serial.printf("handling %s\n", inputString.c_str());
     if (inputString.startsWith("welcome ")) {
       storagePutWelcome(inputString.substring(8));
     }
 #if defined(ACC_MPU6050) || defined(ACC_BMA400)
-    if (inputString.startsWith("gyro")) {
+    if (inputString == "gyro") {
       Serial.print("\tGyro:");
       Serial.println(gyro_z());
     }
@@ -362,7 +369,7 @@ public:
       INPUTCOFFEEPOUROVER = grams;
     }
 
-    if (inputString.startsWith("v")) {
+    if (inputString == "v") {
       Serial.print("Battery Voltage:");
       Serial.print(f_batteryVoltage);
 #ifndef ADS1115ADC
@@ -461,8 +468,16 @@ public:
     }
 
     if (inputString.startsWith("tui ")) {
+      const char *start = inputString.c_str() + 4;
+      char *end = nullptr;
+      const double interval = strtod(start, &end);
+      constexpr double maxExclusive = static_cast<double>(ULONG_MAX) + 1.0;
+      if (end == start || *end != '\0' || !(interval >= 0.0 && interval < maxExclusive)) {
+        Serial.println("Invalid tracking update interval");
+        return;
+      }
       if (setTrackingUpdateInterval != nullptr) {
-        setTrackingUpdateInterval(inputString.substring(4).toFloat());
+        setTrackingUpdateInterval(static_cast<unsigned long>(interval));
       }
     }
 
@@ -482,7 +497,7 @@ public:
       Serial.println(i_oled_contrast);
     }
 
-    if (inputString.startsWith("oledon")) {
+    if (inputString == "oledon") {
 #if HDS_ENABLE_ENERGY_MENU
       requestEnergyDisplay(true);
       applyEnergyDisplayCommand(true);
@@ -490,7 +505,7 @@ public:
       u8g2.setPowerSave(0);
 #endif
     }
-    if (inputString.startsWith("oledoff")) {
+    if (inputString == "oledoff") {
 #if HDS_ENABLE_ENERGY_MENU
       requestEnergyDisplay(false);
       applyEnergyDisplayCommand(false);
@@ -499,11 +514,11 @@ public:
 #endif
     }
 
-    if (inputString.startsWith("reset")) {
+    if (inputString == "reset") {
       reset();
     }
 
-    if (inputString.startsWith("cal0")) {
+    if (inputString == "cal0") {
       leaveMenu();
       i_cal_weight = 0;
       i_button_cal_status = 1;
@@ -511,7 +526,7 @@ public:
       i_calibration = 0;
     }
 
-    if (inputString.startsWith("cal1")) {
+    if (inputString == "cal1") {
       leaveMenu();
       i_cal_weight = 0;
       i_button_cal_status = 1;
@@ -519,7 +534,7 @@ public:
       i_calibration = 1;
     }
 
-    if (inputString.startsWith("tare")) {
+    if (inputString == "tare") {
       if ((b_menu || b_calibration || chargingUiActive()) && buttonCircle_Pressed != NULL) {
         buttonCircle_Pressed();
       } else {
@@ -527,7 +542,7 @@ public:
       }
     }
 
-    if (inputString.startsWith("set")) {
+    if (inputString == "set") {
       if ((b_menu || b_calibration || chargingUiActive()) && buttonSquare_Pressed != NULL) {
         buttonSquare_Pressed();
       } else if (toggleTimer != NULL) {
@@ -628,7 +643,7 @@ public:
     }
 
 #ifdef BUZZER
-    if (inputString.startsWith("beep")) {
+    if (inputString == "beep") {
       b_beep = !b_beep;
       storagePutInt(KEY_BEEP, b_beep);
     }

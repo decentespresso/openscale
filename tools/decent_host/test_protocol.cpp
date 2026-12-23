@@ -4,6 +4,7 @@
 
 struct TestSink {
   int tares = 0, displays = 0, timers = 0, resets = 0, debug = 0;
+  int calibration = -1;
   bool usb = false;
   const char *transportName() { return usb ? "USB" : "BLE"; }
   void requestTare() { ++tares; }
@@ -28,6 +29,7 @@ struct TestSink {
   void reset() { assert(false); }
   void sendGyro() { assert(false); }
   void sendVoltage() { assert(false); }
+  void startCalibration(uint8_t mode) { calibration = mode; }
 };
 
 static void checkUsbFrames() {
@@ -121,12 +123,15 @@ static void checkDispatch(bool usb) {
   assert(!b_menu);
   handleDecentBinaryCommand(sink, menu, 4);
   assert(b_menu);
-  byte calibration[] = {3, 0x1a, 1};
-  b_calibration = false;
+  byte calibration[] = {3, 0x1a, 2};
   handleDecentBinaryCommand(sink, calibration, 2);
-  assert(!b_calibration && b_menu);
   handleDecentBinaryCommand(sink, calibration, 3);
-  assert(b_calibration && !b_menu && i_calibration == 1);
+  assert(sink.calibration == -1 && b_menu);
+  for (uint8_t mode = 0; mode <= 1; ++mode) {
+    calibration[2] = mode;
+    handleDecentBinaryCommand(sink, calibration, sizeof(calibration));
+    assert(sink.calibration == mode && b_menu);
+  }
 }
 
 static void checkResponses() {

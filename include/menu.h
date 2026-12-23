@@ -570,7 +570,7 @@ void showStatus() {
 
 #if HDS_FEATURE_WIFI
 void resetWifi() {
-  const bool saved = saveCredentials("", "");
+  const bool saved = resetWifiCredentials();
   actionMessage = saved ? "WiFi Reset" : "WiFi Reset Failed";
   actionMessage2 = saved ? "Restart on exit" : "Storage error";
   menuActionMessageChanged();

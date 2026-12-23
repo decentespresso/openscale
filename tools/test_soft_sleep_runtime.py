@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     ble = (ROOT / "include/ble.h").read_text(encoding="utf-8")
     usb = (ROOT / "include/usbcomm.h").read_text(encoding="utf-8")
+    protocol = (ROOT / "include/decent_protocol.h").read_text(encoding="utf-8")
     ws = (ROOT / "include/websocket.h").read_text(encoding="utf-8")
     hds = (ROOT / "src/hds.ino").read_text(encoding="utf-8")
     parameter = (ROOT / "include/parameter.h").read_text(encoding="utf-8")
@@ -196,7 +197,47 @@ struct {
   }
 } buzzer;
 void bleBeep() { @BLE_BEEP@ }
+bool b_menu, b_calibration;
+int i_cal_weight, i_button_cal_status, i_calibration;
+void leaveMenu() { assert(!wsPendingMux && !b_ota); b_menu = false; }
+void startDecentCalibration(uint8_t mode, const char *transport) { @START_CALIBRATION@ }
+void bleCalibration(uint8_t mode) { @BLE_CALIBRATION@ }
+void usbCalibration(uint8_t mode) {
+  const auto transportName = [] { return "USB"; };
+  @USB_CALIBRATION@
+}
 void dispatch() { @DISPATCH@ }
+void testCalibrationHandoff() {
+  for (uint8_t mode = 0; mode <= 1; ++mode) {
+    b_menu = b_calibration = true;
+    i_cal_weight = i_button_cal_status = 3;
+    i_calibration = 1 - mode;
+    bleCalibration(1 - mode);
+    bleCalibration(mode);
+    assert(b_menu && b_calibration && i_cal_weight == 3 && i_button_cal_status == 3);
+    assert(i_calibration == 1 - mode);
+    dispatch();
+    assert(!b_menu && b_calibration && i_cal_weight == 0 && i_button_cal_status == 1);
+    assert(i_calibration == mode && wsPendingMask == 0);
+
+    b_menu = true;
+    i_cal_weight = i_button_cal_status = 3;
+    usbCalibration(1 - mode);
+    assert(!b_menu && b_calibration && i_cal_weight == 0 && i_button_cal_status == 1);
+    assert(i_calibration == 1 - mode && wsPendingMask == 0);
+  }
+  b_menu = true;
+  i_cal_weight = 3;
+  bleCalibration(0);
+  afterSnapshot = [] { bleCalibration(1); b_ota = true; };
+  dispatch();
+  assert(b_menu && i_cal_weight == 3 && wsPendingMask == WSP_CALIBRATION_SMART);
+  dispatch();
+  assert(b_menu && i_cal_weight == 3);
+  b_ota = false;
+  dispatch();
+  assert(!b_menu && i_cal_weight == 0 && i_calibration == 1 && wsPendingMask == 0);
+}
 int deferredTimerSource = 0, deferredTimerAction = 0;
 void queueTimerBeforeOtaPause() {
   queueTimerCommand(deferredTimerSource, deferredTimerAction);
@@ -315,6 +356,7 @@ void assertDisplay(bool enabled) {
 #endif
 }
 int main() {
+  testCalibrationHandoff();
   bleBeep();
   assert(buzzer.calls == 0);
   dispatch();
@@ -631,6 +673,9 @@ int main() {
         "WS_TIMER_ZERO": block_after(timerCommand, 'if (websocketEqualsIgnoreCase(action, "zero") ||'),
         "DISPATCH": block_after(ws, "void processWsPendingCmds()"),
         "BLE_BEEP": block_after(ble, "void buzzerBeep()"),
+        "START_CALIBRATION": block_after(protocol, "static inline void startDecentCalibration("),
+        "BLE_CALIBRATION": block_after(ble, "void startCalibration("),
+        "USB_CALIBRATION": block_after(usb, "void startCalibration("),
         "WIFI": block_after(loop, wifiGuard),
         "REQUEST_TARE": block_after(parameter, "void requestRemoteTare()"),
         "HAS_TARE": block_after(parameter, "bool hasRemoteTareRequest()"),
