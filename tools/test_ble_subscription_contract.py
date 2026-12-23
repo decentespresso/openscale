@@ -146,13 +146,18 @@ def main():
     assert_contains(gate, "bleHasLiveClient()", "portENTER_CRITICAL(&bleFff4Mux)")
     for name in OUTBOUND_FUNCTIONS:
         body = function_body(ble, name)
-        assert_contains(body, "if (!bleCanNotifyCurrent()) return;", "bleNotifyReadPacket(")
+        assert_contains(body, "bleCanNotifyCurrent(", "bleNotifyReadPacket(data, sizeof(data),")
     if ble.count("bleNotifyReadPacket(data,") != len(OUTBOUND_FUNCTIONS):
         raise AssertionError("outbound FFF4 notification bypasses the shared gate")
-    sender = function_body(ble, "bleNotifyReadPacket")
+    enqueue = function_body(ble, "bleNotifyReadPacket")
+    assert_contains(enqueue, "generation == bleFff4ConnectionGeneration", "bleFff4Queue.push(data, len)",
+                    "ble_npl_eventq_put(")
+    drain = function_body(ble, "drainBleFff4OnHost")
+    assert_contains(drain, "bleDirectNotifyRequired", "bleFff4Queue.pop(packet)", "bleSendOnHost(")
+    sender = function_body(ble, "bleSendOnHost")
     assert_contains(
         sender,
-        "bleDirectNotifyRequired",
+        "if (!directNotifyRequired)",
         "pReadCharacteristic->notify();",
         "ble_gatts_notify_custom(",
         "const int rc =",
@@ -161,7 +166,7 @@ def main():
     )
     if "getConnectedCount()" in sender:
         raise AssertionError("notification routing uses the framework counter as connection state")
-    if ble.count("pReadCharacteristic->notify();") != 1:
+    if ble.count("pReadCharacteristic->notify();") != 2 or "notify();" in enqueue.split("#else")[0]:
         raise AssertionError("outbound FFF4 notification bypasses the shared send path")
 
     subscribe = function_body(ble, "onSubscribe")
@@ -176,7 +181,7 @@ def main():
     )
     if subscribe.index("removePeerDevice(") > subscribe.index("adoptBleFff4ConnectionFromSubscription("):
         raise AssertionError("fallback adoption leaves the framework phantom peer installed")
-    assert_contains(ble, "pReadCharacteristic->setCallbacks(new Fff4Callbacks());")
+    assert_contains(ble, "static Fff4Callbacks readCallbacks;", "pReadCharacteristic->setCallbacks(&readCallbacks);")
 
     normal_connection = function_body(ble, "onConnect")
     assert_contains(normal_connection, "setBleFff4Connection(desc->conn_handle, 0xFFFF);")
@@ -204,7 +209,7 @@ def main():
     for name in ("displayOff", "displayOn"):
         body = function_body(ble, name)
         assert_contains(body, "queueBleStatusResponse();")
-        if "sendBleLedResponse();" in body:
+        if "sendBleLedResponse(" in body:
             raise AssertionError(f"{name} sends status from the BLE callback")
 
     pending = function_body(ble, "processBleStatusResponse")
@@ -213,13 +218,13 @@ def main():
         "if (bleStatusResponsesPending > 0)",
         "portENTER_CRITICAL(&bleFff4Mux)",
         "portEXIT_CRITICAL(&bleFff4Mux)",
-        "sendBleLedResponse();",
+        "sendBleLedResponse(connectionGeneration);",
         "now - bleStatusRequestAt >= BLE_STATUS_RESPONSE_TIMEOUT",
         "bleFff4ConnectionGeneration != connectionGeneration",
         "bleStatusResponsesPending",
         "pServer->disconnect(currentConnId, 0x13);",
     )
-    if pending.index("portEXIT_CRITICAL(&bleFff4Mux)") > pending.index("sendBleLedResponse();"):
+    if pending.index("portEXIT_CRITICAL(&bleFff4Mux)") > pending.index("sendBleLedResponse("):
         raise AssertionError("status notify runs while holding the FFF4 mailbox lock")
     if pending.rindex("portEXIT_CRITICAL(&bleFff4Mux)") > pending.index("pServer->disconnect(currentConnId, 0x13);"):
         raise AssertionError("BLE disconnect runs while holding the FFF4 mailbox lock")

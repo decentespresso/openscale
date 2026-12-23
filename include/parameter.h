@@ -13,6 +13,10 @@ IntegrationMode activeIntegration = IntegrationMode::None;
 IntegrationMode selectedIntegration = IntegrationMode::None;
 #include "app_prompt_state.h"
 #include "app_prompt_scroll.h"
+#if defined(CONFIG_NIMBLE_ENABLED)
+#include <nimble/nimble_npl.h>
+#include "ble_fff4_queue.h"
+#endif
 
 portMUX_TYPE appPromptMux = portMUX_INITIALIZER_UNLOCKED;
 volatile AppPromptState appPromptState;
@@ -152,6 +156,11 @@ volatile unsigned long bleStatusRequestAt = 0;
 volatile bool bleNotifyFailureLogged = false;
 volatile bool bleDirectNotifyRequired = false;
 volatile uint32_t bleFff4ConnectionGeneration = 0;
+#if defined(CONFIG_NIMBLE_ENABLED)
+volatile BleFff4Queue bleFff4Queue;
+ble_npl_event bleFff4Event{};
+#endif
+volatile bool bleGyroResponsePending = false;
 volatile std::atomic<bool> bleDisconnectWorkPending{false};
 portMUX_TYPE bleFff4Mux = portMUX_INITIALIZER_UNLOCKED;
 volatile bool b_usbweight_enabled = false;

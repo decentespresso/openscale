@@ -45,7 +45,22 @@ until reconnection. Neither USB nor WebSocket exposes this text command. See
 
 A live BLE connection does not imply an FFF4 notification subscription. A client becomes eligible for outbound FFF4 notifications only after its current connection handle subscribes to the characteristic.
 
-All outbound FFF4 paths pass through `bleCanNotifyCurrent()`. The shared gate checks the feature state, characteristic, live connection, and current subscription before touching the characteristic.
+All outbound FFF4 paths pass through `bleCanNotifyCurrent()`. On NimBLE the
+loop copies each packet into an eight-slot FIFO after checking the connection
+generation and subscription. Only the BLE host updates the characteristic and
+notifies it. The pinned framework modifies its subscriber vector on that task,
+before calling `onSubscribe`; locking just the application callback would not
+protect iteration from another task. A full FIFO leaves status, voltage and
+single debug requests pending. Live samples are best effort.
+
+GATT write buffers and connection descriptors are borrowed only during the
+callback. On disconnect, discard queued frames, the cached FFF4 value, debug
+mode and pending replies, even if the next connection reuses the same handle.
+Unsubscribing drops queued frames without ending the connection. At terminal
+shutdown, stop the NimBLE host before releasing its event and server objects.
+Arduino-ESP32 3.3.11 deletes the server before its own host stop; the pinned
+NimBLE implementation returns `BLE_HS_EALREADY` on a second stop. Recheck
+both behaviors when changing the framework pin.
 
 On iOS 9 the pinned arduino-esp32 framework can insert a peer before descriptor lookup, then skip both `onConnect` and its connection-count increment when that lookup fails. `onSubscribe` removes the uncounted peer before disconnect can underflow the framework counter, adopts the connection without clearing queued responses, and records that the connection requires direct NimBLE notifications. Normal connections continue through `BLECharacteristic::notify()`.
 
@@ -127,6 +142,8 @@ python tools/test_ads_debug_protocol.py
 python tools/test_decode_ads_debug.py
 python tools/test_soft_sleep_ads_wake.py
 python tools/test_ble_subscription_contract.py
+python tools/test_ble_lifetime.py
+python tools/test_ble_callback_order.py
 python tools/test_decent_ota_target_contract.py
 python tools/test_decent_weight_frame_contract.py
 pio run -e esp32s3

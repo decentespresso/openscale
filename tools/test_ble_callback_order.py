@@ -20,6 +20,8 @@ if __name__ == "__main__":
         uint32_t bleFff4ConnectionGeneration = 1;
         unsigned long bleStatusRequestAt = 0;
         std::atomic<uint16_t> bleStatusResponsesPending{0};
+        std::atomic<uint16_t> bleVoltageResponsesPending{0};
+        bool bleNotifyFailureLogged, bleDirectNotifyRequired, bleGyroResponsePending;
         bool bleHasLiveClient() {
           if (publishHeartbeat) {
             publishHeartbeat = false;
@@ -37,7 +39,10 @@ if __name__ == "__main__":
           template<class T> void print(const T &) { assert(!locked); }
           template<class T> void println(const T &) { assert(!locked); }
         } Serial;
-        void sendBleLedResponse() { assert(!locked); ++replies; }
+        void sendBleLedResponse(uint32_t generation) {
+          assert(!locked && generation == bleFff4ConnectionGeneration);
+          ++replies;
+        }
         void queueBleStatusResponse();
         void portENTER_CRITICAL(int *) {
           assert(!locked);
@@ -52,17 +57,22 @@ if __name__ == "__main__":
         """,
         section("include/ble.h", "const unsigned long HEARTBEAT_TIMEOUT", "enum DebugMode"),
         section("include/ble.h", "enum DebugMode", "unsigned long t_lastBleDebugNotify"),
+        section("include/ble.h", "static bool bleFff4RoomLocked(", "void setBleFff4Connection("),
         section("include/ble.h", "void disconnectBLE() {", "void bleShutdown() {"),
-        section("include/ble.h", "void queueBleStatusResponse() {", "static void bleNotifyReadPacket("),
+        section("include/ble.h", "void queueBleStatusResponse() {", "#if defined(CONFIG_NIMBLE_ENABLED)"),
         "void serviceHeartbeat() {",
         section("src/hds.ino", "  const unsigned long now = millis();\n  if (bleHasLiveClient()", "#ifdef HEARTBEATICON"),
         "}",
         r"""
         using byte = uint8_t;
         int debugReplies;
-        bool bleCanNotifyCurrent() { return true; }
+        bool bleCanNotifyCurrent(uint32_t *generation) {
+          *generation = bleFff4ConnectionGeneration;
+          return true;
+        }
         void buildAdsDebugPacket(byte *) {}
-        void bleNotifyReadPacket(byte *, size_t) {
+        void bleNotifyReadPacket(byte *, size_t, uint32_t generation) {
+          assert(!locked && generation == bleFff4ConnectionGeneration);
           if (++debugReplies == 1) bleDebugMode = DEBUG_SINGLE;
         }
         """,
@@ -112,6 +122,8 @@ if __name__ == "__main__":
           sendAdsDebugInfoBLE();
           sendAdsDebugInfoBLE();
           assert(debugReplies == 4 && bleDebugMode == DEBUG_CONTINUOUS);
+          resetBleFff4StateLocked(0xffff);
+          assert(bleDebugMode == DEBUG_OFF);
         }
         """,
     )

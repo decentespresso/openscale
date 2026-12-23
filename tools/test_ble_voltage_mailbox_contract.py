@@ -40,7 +40,7 @@ def main():
 
     sink = function_body(ble, "sendVoltage")
     assert_contains(sink, "queueBleVoltageResponse();")
-    if "sendBleVoltage();" in sink:
+    if "sendBleVoltage(" in sink:
         raise AssertionError("BLE callback sends the voltage notification directly")
 
     queue = function_body(ble, "queueBleVoltageResponse")
@@ -58,9 +58,9 @@ def main():
         "portENTER_CRITICAL(&bleFff4Mux)",
         "bleVoltageResponsesPending = bleVoltageResponsesPending - 1",
         "portEXIT_CRITICAL(&bleFff4Mux)",
-        "sendBleVoltage();",
+        "sendBleVoltage(connectionGeneration);",
     )
-    if process.index("portEXIT_CRITICAL(&bleFff4Mux)") > process.index("sendBleVoltage();"):
+    if process.index("portEXIT_CRITICAL(&bleFff4Mux)") > process.index("sendBleVoltage("):
         raise AssertionError("voltage notification runs while holding the mailbox lock")
 
     loop = function_body(hds, "loop")
