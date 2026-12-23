@@ -34,12 +34,17 @@ bool pullOtaVersionLooksStable(const String &version) {
   return pullOtaVersionIsStable(trimmed.c_str());
 }
 
-int pullOtaCompareVersions(const String &left, const String &right) {
+bool pullOtaTryCompareVersions(const String &left, const String &right, int &order) {
   String leftTrimmed = left;
   String rightTrimmed = right;
   leftTrimmed.trim();
   rightTrimmed.trim();
-  return pullOtaCompareVersionPrefixes(leftTrimmed.c_str(), rightTrimmed.c_str());
+  return pullOtaTryCompareVersionPrefixes(leftTrimmed.c_str(), rightTrimmed.c_str(), order);
+}
+
+int pullOtaCompareVersions(const String &left, const String &right) {
+  int order = 0;
+  return pullOtaTryCompareVersions(left, right, order) ? order : 0;
 }
 
 bool pullOtaUrlAllowed(const String &url) {
@@ -155,15 +160,12 @@ bool pullOtaManifestCompatible(const PullOtaManifest &manifest) {
 }
 
 bool pullOtaReleaseCanRunFromCurrent(const PullOtaManifest &manifest) {
-  if (pullOtaCompareVersions(manifest.version, HDS_OTA_MIN_INSTALL_VERSION) < 0) {
+  int order = 0;
+  if (!pullOtaTryCompareVersions(manifest.version, HDS_OTA_MIN_INSTALL_VERSION, order) || order < 0) {
     return false;
   }
-  String currentVersion = pullOtaCurrentVersion();
-  if (manifest.minFrom.length() > 0 &&
-      pullOtaCompareVersions(currentVersion, manifest.minFrom) < 0) {
-    return false;
-  }
-  return true;
+  return manifest.minFrom.length() == 0 ||
+         (pullOtaTryCompareVersions(pullOtaCurrentVersion(), manifest.minFrom, order) && order >= 0);
 }
 
 bool pullOtaParseManifestObject(
