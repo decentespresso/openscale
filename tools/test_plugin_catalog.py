@@ -243,7 +243,7 @@ def main():
     )
     assert customBuild.FIRMWARE_REFS == (
         "v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4", "main",
-        "v3.1.15", "v3.1.16", "v3.1.17", "v3.1.18",
+        "v3.1.15", "v3.1.16", "v3.1.17", "v3.1.18", "v3.1.19",
     )
     assert serviceCatalog["firmware_refs"] == list(customBuild.FIRMWARE_REFS)
     assert pageCatalog["firmware_refs"][0] == "v3.1.18"
@@ -254,6 +254,7 @@ def main():
     assert serviceCatalog["firmware"]["v3.1.17"]["custom_version"] == "3.1.17-custom"
     assert customBuild.customFirmwareVersion("v3.1.17", "") == "3.1.17-custom"
     assert serviceCatalog["firmware"]["v3.1.18"]["custom_version"] == "3.1.18-custom"
+    assert serviceCatalog["firmware"]["v3.1.19"]["custom_version"] == "3.1.19-custom"
     assert pageCatalog["custom_ota_signing_key_generation"] == 1
     assert serviceCatalog["custom_ota_signing_key_generation"] == 1
     assert all(
@@ -310,7 +311,7 @@ def main():
     pressensor = next(plugin for plugin in generatedCatalog["plugins"] if plugin["id"] == "pressensor")
     assert grinderFeature["name"] == "Grind by weight core"
     assert grinderFeature["hidden"] is True
-    bleGrinderRefs = ("main", "v3.1.18")
+    bleGrinderRefs = ("main", "v3.1.18", "v3.1.19")
     assert grinderFeature["requires_by_ref"] == {ref: [] for ref in bleGrinderRefs}
     assert serviceCatalog["features"]["grinder"] == {
         "firmware_refs": list(customBuild.FIRMWARE_REFS),
@@ -375,7 +376,7 @@ def main():
         assert all(not target.is_absolute() and ".." not in target.parts for _, target in configuration["assets"])
     with tempfile.TemporaryDirectory() as temporaryDirectory:
         root = Path(temporaryDirectory)
-        for ref in ("v3.1.15", "v3.1.16", "v3.1.17", "v3.1.18"):
+        for ref in ("v3.1.15", "v3.1.16", "v3.1.17", "v3.1.18", "v3.1.19"):
             for features, plugins in (
                 ([], []), (["wifi"], []), (["pull-ota"], []),
                 (["elegant-ota", "pull-ota"], ["default-web-apps"]),
@@ -412,12 +413,12 @@ def main():
         for macro, enabled in (("GRINDER", 1), ("WIFI", 0), ("MDNS", 0)):
             assert f"#define HDS_FEATURE_{macro} {enabled}" in generatedHeader
         integrations = ["grind-by-weight", "pressensor"]
-        for ref in ("main", "v3.1.16", "v3.1.17", "v3.1.18"):
+        for ref in ("main", "v3.1.16", "v3.1.17", "v3.1.18", "v3.1.19"):
             combined = customBuild.resolveConfiguration(writeConfig(root, [], integrations, ref))
             assert [plugin["id"] for plugin in combined["plugins"]] == integrations
             expected = ["grinder"] if ref in bleGrinderRefs else ["grinder", "mdns", "webserver", "wifi"]
             assert combined["features"] == expected
-        for ref in ("main", "v3.1.17", "v3.1.18"):
+        for ref in ("main", "v3.1.17", "v3.1.18", "v3.1.19"):
             plugins = [*integrations, "hds-drs", "default-web-apps"]
             combined = customBuild.resolveConfiguration(writeConfig(root, ["energy-menu"], plugins, ref))
             assert {plugin["id"] for plugin in combined["plugins"]} == set(plugins)
@@ -429,13 +430,14 @@ def main():
             assert {"index.html", "history.js", "recording.js", "recipes.js"} <= dashboard.keys()
             assert not {"bluetooth.js", "simulator.js"} & dashboard.keys()
             assert not any(name.endswith((".webp", ".woff2")) for name in dashboard)
-            assert (dashboard["index.html"].parent.name == "wifi") == (ref == "main")
-            assert ("wifi.js" in dashboard) == (ref == "main")
-            assert ("app.js" in dashboard) == (ref != "main")
+            modernDashboard = ref in ("main", "v3.1.19")
+            assert (dashboard["index.html"].parent.name == "wifi") == modernDashboard
+            assert ("wifi.js" in dashboard) == modernDashboard
+            assert ("app.js" in dashboard) != modernDashboard
             stage = root / "stage" / ref
             customBuild.stageAssets(combined, stage)
             scripts = {path.name for path in (stage / "apps" / "hds-drs").glob("*.js")}
-            if ref == "main":
+            if modernDashboard:
                 assert scripts == {"dashboard.js"}
                 bundle = (stage / "apps" / "hds-drs" / "dashboard.js").read_text(encoding="utf-8")
                 assert bundle.index("function wifiTransport") < bundle.index("transport = wifiTransport(")

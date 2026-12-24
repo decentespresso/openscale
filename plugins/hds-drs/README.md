@@ -4,14 +4,16 @@ SofronioDRS adds pour-over and espresso extraction screens to OpenScale and
 a WiFi dashboard at `/apps/hds-drs/`. You can use extraction on the scale with
 WiFi off.
 
-## On-scale WiFi dashboard (main)
+## On-scale WiFi dashboard (main and v3.1.19)
 
-The main custom build serves the 57-recipe dashboard at `/apps/hds-drs/`.
+Custom builds from `main` and `v3.1.19` serve the 57-recipe dashboard at `/apps/hds-drs/`.
 It uses the scale's same-origin `/snapshot` WebSocket and
 `/api/drs/brew-config`, not Web Bluetooth. It reconnects without replaying
 brew commands. Recipe profiles and system fonts replace the external photos
-and fonts. No simulator is installed on the scale. The main firmware has
-six presets. The classic dashboard is available on both older versions.
+and fonts. No simulator is installed on the scale. Both have six presets.
+References to `main` below also apply to `v3.1.19` unless noted.
+
+The classic dashboard is available on both older versions.
 `v3.1.18` has three on-scale presets. On `v3.1.17`, the browser editor
 and reference overlay work, but the scale cannot receive a guide.
 References below to tagged builds mean those two versions.
@@ -129,7 +131,7 @@ against the staged, compressed main filesystem, not the source directory.
 `preview_wifi.cjs <custom-data>` runs a loopback mock scale on port 8307
 at the firmware default of one weight reading every 500 ms.
 
-## External dashboard (main only)
+## External dashboard (main and v3.1.19)
 
 Run `node plugins/hds-drs/preview.cjs` and open
 [localhost:8306](http://localhost:8306/). The server binds to loopback and
@@ -265,7 +267,7 @@ show **Confirm Stop**. Confirm the grinder has stopped before retrying.
 
 ## Controls
 
-### Standalone brewing on `main`
+### Standalone brewing on `main` and `v3.1.19`
 
 Hold both buttons for half a second to open the quick menu on battery or
 USB. Tap Circle to move forward or hold it to go back one item. Tap
@@ -296,7 +298,7 @@ drawdown shows **BREW STOPPED** and leaves Last used unchanged.
 After drawdown, stop or lift the brewer. Tap Square on **BREW COMPLETE**
 to weigh the same recipe again without taring, or hold both for the menu.
 
-### `main` and `v3.1.18`
+### `main`, `v3.1.19` and `v3.1.18`
 
 - **Square, short:** Tare and wait for the first pour or espresso drop. Press
   again to cancel the wait or stop a running brew.
@@ -633,19 +635,19 @@ report the recipe `dose_g`, current `cue`, and optional `pace_g_s`.
 ## Compatibility
 
 - Requires `webserver`, `websocket`, and `littlefs`.
-- Supports `main`, `v3.1.18`, and `v3.1.17`. On these refs, it can share a build with
+- Supports `main`, `v3.1.19`, `v3.1.18`, and `v3.1.17`. On these refs, it can share a build with
   `pressensor`, `grind-by-weight`, `energy-menu`, and `default-web-apps`.
 - Dashboard-controlled OLED guidance requires a custom build with the
-  updated `main` or `v3.1.18` DRS patch. On `v3.1.17` the
+  updated `main`, `v3.1.19` or `v3.1.18` DRS patch. On `v3.1.17` the
   browser editor, history, and reference overlay still work; scale transfer
   is unavailable.
 - Older guided builds still accept basic recipes. Mixed step timing, cues,
   and independent pouring times require updated guided firmware. Earlier
   recipes remain readable on both the updated scale and dashboard.
 - Uses existing WiFi setup and standard Decent BLE and USB interfaces.
-  Only `main` supports the optional [DRS BLE API](BLE.md).
+  `main` and `v3.1.19` support the optional [DRS BLE API](BLE.md).
 - Stores dose defaults in the `hds-drs` NVS namespace. Guided firmware also
-  stores one explicitly saved custom recipe. `main` stores the startup
+  stores one explicitly saved custom recipe. `main` and `v3.1.19` store the startup
   option and last completed selection. Missing settings use pour-over mode and doses
   of 16 g and 18 g. DRS adds no required keys
   to the base settings store.

@@ -23,8 +23,9 @@ DEFAULT_FIRMWARE_VERSION_PATTERN = re.compile(
 )
 FIRMWARE_REFS = (
     "v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4", "main",
-    "v3.1.15", "v3.1.16", "v3.1.17", "v3.1.18",
+    "v3.1.15", "v3.1.16", "v3.1.17", "v3.1.18", "v3.1.19",
 )
+DRS_DASHBOARD_REFS = ("main", "v3.1.19")
 BROWSER_FIRMWARE_REFS = ("v3.1.18", "v3.1.17", "v3.1.16", "v3.1.15", "v3.1.14", "main")
 FEATURES = {
     "wifi": ("HDS_FEATURE_WIFI", ("webserver",), FIRMWARE_REFS),
@@ -37,7 +38,7 @@ FEATURES = {
     "grinder": ("HDS_FEATURE_GRINDER", ("wifi", "mdns"), FIRMWARE_REFS),
     "energy-menu": ("HDS_FEATURE_ENERGY_MENU", (), FIRMWARE_REFS),
 }
-FEATURE_REQUIRES_BY_REF = {"grinder": {"main": (), "v3.1.18": ()}}
+FEATURE_REQUIRES_BY_REF = {"grinder": {"main": (), "v3.1.18": (), "v3.1.19": ()}}
 FEATURE_PRESENTATION = {
     "wifi": (
         "WiFi",
@@ -652,7 +653,7 @@ def resolveConfiguration(configPath):
         manifest, pluginAssets, pluginPatches = pluginCatalog[pluginId]
         plugins.append(manifest)
         if pluginId == "hds-drs" and any(target.parts[2:] == ("wifi", "index.html") for _, target in pluginAssets):
-            classic = firmwareRef != "main"
+            classic = firmwareRef not in DRS_DASHBOARD_REFS
             shared = {"recording.js", "history.js", "trace-file.js", "recipes.js", "ghost.js",
                       "flow-practice.js"}
             for source, target in pluginAssets:
@@ -719,7 +720,7 @@ def stageAssets(configuration, stageDir):
     if stageDir.exists():
         shutil.rmtree(stageDir)
     stageDir.mkdir(parents=True)
-    bundled = configuration.get("firmware_ref") == "main" and stageDrsScripts(configuration["assets"], stageDir)
+    bundled = configuration.get("firmware_ref") in DRS_DASHBOARD_REFS and stageDrsScripts(configuration["assets"], stageDir)
     for source, target in configuration["assets"]:
         if bundled and target.parent == PurePosixPath("apps/hds-drs") and target.suffix == ".js":
             continue
