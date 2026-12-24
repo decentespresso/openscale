@@ -8,6 +8,8 @@
 #include <math.h>
 #include <string.h>
 
+#include "scale_sample.h"
+
 extern ADS1232_ADC scale;
 
 void sendUsbVoltage();
@@ -742,7 +744,7 @@ void buildAdsDebugPacket(byte data[41]) {
   data[24] = g_resetReasonCode;
   memset(&data[25], 0, 13);
 
-  data[38] = (info.dataOutOfRange ? 0x01 : 0x00) |
+  data[38] = (scaleLastConversionOutOfRange(info) ? 0x01 : 0x00) |
              (info.signalTimeout ? 0x02 : 0x00);
 
   data[39] = 0;

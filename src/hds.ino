@@ -576,7 +576,7 @@ void adsDebugCallback(const ADS1232DebugInfo& info) {
     Serial.print(" | Valid: "); Serial.print(info.validSamples);
     Serial.print(" | Read Index: "); Serial.println(info.readIndex);
 
-    Serial.print("Flags - OutOfRange: "); Serial.print(info.dataOutOfRange);
+    Serial.print("Flags - OutOfRange: "); Serial.print(scaleLastConversionOutOfRange(info));
     Serial.print(" | SignalTimeout: "); Serial.println(info.signalTimeout);
     Serial.println("==========================");
 
@@ -2361,6 +2361,7 @@ uint32_t energyDisplaySignature(unsigned long now) {
   signature = mixEnergyDisplaySignature(signature, b_adc_recovery_active | (b_heartBeatIcon << 1) |
                                                     (tareVisible << 2) | (shutdownWarningVisible << 3));
   signature = mixEnergyDisplaySignature(signature, i_adc_recovery_count);
+  if (b_adc_recovery_active) signature = mixEnergyDisplaySignature(signature, scaleRangeFaultActive());
   uint32_t connectionState = bleConnected | (b_ble_enabled << 1);
 #if HDS_FEATURE_WIFI
   connectionState |= b_wifiEnabled << 2;
@@ -2958,6 +2959,7 @@ void drawAdcRecovery() {
 }
 
 const char* getAdcRecoveryDisplayText() {
+  if (scaleRangeFaultActive()) return "ADC RANGE";
   return i_adc_recovery_count >= ADC_ERROR_RECOVERY_COUNT ? "ADC ERROR" : "ADC RECOVER";
 }
 

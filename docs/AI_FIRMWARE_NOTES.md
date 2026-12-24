@@ -194,7 +194,7 @@ for `completeScaleTare()` in the weighing loop. After an ADC reset, wait for a
 normal reading before broadcasting weight. See `tools/test_adc_sampling_runtime.py`
 and `tools/test_tare_freshness_runtime.py`.
 
-The USB ADS debug packet keeps its 41-byte framing and checksum. Byte 24 is the raw reset reason captured at boot. Bytes 25-37 are zero-filled because the current library does not precompute stats.
+The shared USB/BLE ADS debug packet keeps its 41-byte framing and checksum. Byte 24 is the raw reset reason captured at boot. Bytes 25-37 are zero-filled because the current library does not precompute stats. Byte 38 bit 0 describes the last raw conversion even after discarding its sample window, which clears the driver's range flag but retains the raw value. A recent signed 24-bit limit shows `ADC RANGE` instead of `ADC RECOVER`. A timeout takes precedence on screen and sets bit 1 independently. Neither condition is a valid zero or a reason to recalibrate.
 
 ## Scale-Top Taps
 

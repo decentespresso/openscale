@@ -49,6 +49,8 @@ int i_adc_recovery_count = 0;
 constexpr int ADC_ERROR_RECOVERY_COUNT = 2;
 int recoveryFrames = 0, pressensorCells = 0;
 const char *recoveryText = "";
+bool saturated = false;
+bool scaleRangeFaultActive() { return saturated; }
 const char *getAdcRecoveryDisplayText();
 enum { PRESSENSOR_SHOT_IDLE, PRESSENSOR_SHOT_RUNNING, PRESSENSOR_SHOT_DONE };
 struct { float liveBar = 9, flowEma = 1, peakBar = 9; int state = PRESSENSOR_SHOT_RUNNING; } pressensorShot;
@@ -240,6 +242,11 @@ int main() {
         assert(u8g2.frames == frames + 1 && recoveryFrames == recoveryBefore + 1);
         assert(pressensorCells == cellsBefore && !u8g2.frameOpen);
         assert(std::strcmp(recoveryText, count == 1 ? "ADC RECOVER" : "ADC ERROR") == 0);
+        saturated = true;
+        now += 100;
+        render();
+        assert(recoveryFrames == recoveryBefore + 2 && !std::strcmp(recoveryText, "ADC RANGE"));
+        saturated = false;
       }
       b_adc_recovery_active = false;
       now += 100;
