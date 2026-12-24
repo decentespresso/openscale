@@ -166,15 +166,11 @@ def testFirmwareIdentity():
 def main():
     testFirmwareIdentity()
     assertRejected(lambda: customBuild.safeRelativePath("plugins/naive-\u00e9.html", "test path"))
-    with patch.dict(os.environ, {}, clear=True):
+    with patch.object(os, "environ", {}):
         assert customRunner.pullRequestCommit() is None
-    with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "pull_request"}, clear=True):
+    with patch.object(os, "environ", {"GITHUB_EVENT_NAME": "pull_request"}):
         assertRejected(customRunner.pullRequestCommit)
-    with patch.dict(
-        os.environ,
-        {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_SHA": "1" * 40},
-        clear=True,
-    ):
+    with patch.object(os, "environ", {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_SHA": "1" * 40}):
         assert customRunner.pullRequestCommit() == "1" * 40
         assert customRunner.requestedSourceCommit(None, None) == "1" * 40
         assert customRunner.requestedSourceCommit(None, "esp32s3-pressensor") is None

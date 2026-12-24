@@ -18,6 +18,19 @@ def read(path):
     return (ROOT / path).read_text(encoding="utf-8")
 
 
+def checkConcurrency(workflow, prefix):
+    settings = workflow.split("\njobs:", 1)[0].partition("\nconcurrency:\n")[2]
+    assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in settings
+    if prefix == "custom-build":
+        assert "group: ${{ github.event_name == 'pull_request'" in settings
+        assert "&& format('custom-pr-{0}', github.event.pull_request.number)" in settings
+        assert ("|| format('custom-build-{0}', github.event_name == 'workflow_dispatch' "
+                "&& inputs.combination_hash || github.run_id) }}") in settings
+    else:
+        suffix = "${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}"
+        assert f"group: {prefix}-{suffix}" in settings
+
+
 def main():
     firmwareWorkflow = read(".github/workflows/nightly.yml")
     customWorkflow = read(".github/workflows/custom-build.yml")
@@ -28,6 +41,11 @@ def main():
     patch = patchPath.read_text(encoding="utf-8")
     manifest = json.loads(read("plugins/pressensor/plugin.json"))
     workerConfig = tomllib.loads(read("cloudflare/custom-build-worker/wrangler.toml"))
+
+    checkConcurrency(firmwareWorkflow, "firmware")
+    checkConcurrency(customWorkflow, "custom-build")
+    checkConcurrency(configuratorWorkflow, "configurator")
+    checkConcurrency(otaWorkflow, "ota-contracts")
 
     pythonContracts = firmwareWorkflow.split("\n  ai-documentation:\n", 1)[1].split(
         "\n  native-tests:\n", 1
@@ -44,6 +62,10 @@ def main():
     stockBuild = firmwareWorkflow.split("\n  build:\n", 1)[1].split("\n  energy-build:\n", 1)[0]
     energyBuild = firmwareWorkflow.split("\n  energy-build:\n", 1)[1]
     assert firmwareWorkflow.count("pio run -e esp32s3\n") == 1
+    assert "pio run -e esp32s3\n" not in customWorkflow
+    for check in ("python tools/check_about_layout.py", "python tools/check_app_text_layout.py"):
+        assert stockBuild.index("pio run -e esp32s3\n") < stockBuild.index(check)
+        assert check not in customWorkflow
     assert stockBuild.count("pio run -e esp32s3-no-grinder\n") == 1
     assert "pio run -e esp32s3-energy-menu" not in stockBuild
     assert energyBuild.count("pio run -e esp32s3-energy-menu") == 1
@@ -198,6 +220,8 @@ def main():
         {"plugin": "transitive", "firmware_ref": "v1.2.3"},
     ]
     compileCustom = customWorkflow.split("\n  compile_custom:\n", 1)[1].split("\n  build:\n", 1)[0]
+    assert "python tools/test_webapp_contract.py --buildfs" in compileCustom
+    assert "python tools/verify_changed_webapps.py" in compileCustom
     assert compileCustom.lstrip().startswith("if: github.event_name != 'workflow_dispatch' || inputs.commit != ''")
     candidateScript = compileCustom.split("python - <<'PY'\n", 1)[1].split("\n          PY", 1)[0]
     with tempfile.TemporaryDirectory(prefix="hds-candidate-configs-") as directory:

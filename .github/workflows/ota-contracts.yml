@@ -31,6 +31,10 @@ on:
       - "tools/verify_release_assets.py"
       - "tools/test_verify_release_assets.py"
 
+concurrency:
+  group: ota-contracts-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     if: github.event_name == 'pull_request'
@@ -60,10 +64,7 @@ jobs:
   public-key-header-platforms:
     strategy:
       matrix:
-        os: >-
-          ${{ fromJSON(github.event_name == 'pull_request'
-            && '["ubuntu-latest", "windows-latest"]'
-            || '["macos-latest"]') }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read

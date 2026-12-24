@@ -65,8 +65,10 @@ env:
   UV_CONSTRAINT: ${{ github.workspace }}/constraints-pioarduino.txt
 
 concurrency:
-  group: custom-build-${{ github.event_name == 'workflow_dispatch' && inputs.combination_hash || github.run_id }}
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request'
+    && format('custom-pr-{0}', github.event.pull_request.number)
+    || format('custom-build-{0}', github.event_name == 'workflow_dispatch' && inputs.combination_hash || github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   detect_plugins:
@@ -330,12 +332,6 @@ jobs:
           --config .pio.nosync/pr-ci-grinder.json
           --source-commit "$CANDIDATE_COMMIT"
           --builder-commit "$CANDIDATE_COMMIT"
-      - name: Build standard firmware
-        run: pio run -e esp32s3
-      - name: Check both About layouts
-        run: python tools/check_about_layout.py
-      - name: Check App Text in both rotations
-        run: python tools/check_app_text_layout.py
       - name: Build multi-webapp filesystem fixture
         run: python tools/test_webapp_contract.py --buildfs
       - name: Build changed webapp filesystems
