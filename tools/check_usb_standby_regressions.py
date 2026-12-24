@@ -101,6 +101,8 @@ int digitalRead(uint8_t pin) { return pins[pin]; }
 void pinMode(int, int) {}
 bool usbPowerKeepsAwake() { return true; }
 bool serviceEnergyButtonGesture(unsigned long) { return true; }
+void trackEnergyButtonInputs(unsigned long, uint8_t, uint8_t) {}
+void cancelPressDebounce() {}
 void power_off(int) {}
 void recordEnergyActivity() {}
 void invalidateMenuFrame() {}

@@ -266,6 +266,9 @@ void processWsPendingCmds() {
   if (wsPendingMask == 0) return;
   portENTER_CRITICAL(&wsPendingMux);
   uint32_t mask = b_ota ? (wsPendingMask & WSP_OTA_RESET) : wsPendingMask;
+#if HDS_ENABLE_ENERGY_MENU
+  mask = energyWsRunnableMask(mask);
+#endif
   uint8_t samplesInUse = pendingSamplesInUse;
   PullOtaTargetVersion otaTarget;
   otaTarget.major = pendingOtaTargetMajor;

@@ -16,6 +16,7 @@ void refreshEnergyIdleWakeForRuntimeState();
 bool setEnergyPerformanceCritical(bool required);
 void serviceEnergyPowerManagement();
 bool setEnergyIdleWakeEnabled(bool enabled);
+uint32_t energyWsRunnableMask(uint32_t pending);
 void waitForEnergyMainLoopWork();
 #endif
 
@@ -104,7 +105,6 @@ bool buttonChecksSuppressedUntilRelease() {
 constexpr unsigned long ENERGY_ADC_SIGNAL_TIMEOUT_MS = 301;
 constexpr unsigned long ENERGY_ADC_RECOVERY_START_MS = 1501;
 constexpr unsigned long ENERGY_ADC_RECOVERY_RETRY_MS = 5001;
-constexpr unsigned long ENERGY_DISPLAY_DEADLINE_MS = 500;
 constexpr unsigned long ENERGY_USB_FALLBACK_POLL_MS = 10;
 constexpr unsigned long ENERGY_BUTTON_RESPONSE_BOOST_MS = 50;
 
@@ -237,23 +237,11 @@ void refreshEnergyIdleWakeForRuntimeState() {
   Serial.println("[energy] Light Sleep disabled after wake source failure");
 }
 
-uint64_t serviceEnergyLightSleepWakeRestore() {
-  if (!energyIdle.wakePinsNeedRestore) return 0;
-  energyIdle.wakePinsNeedRestore = false;
+bool serviceEnergyLightSleepWakeRestore() {
+  if (!energyIdle.wakePinsNeedRestore.exchange(0)) return false;
   const uint64_t wakeMask = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1
                               ? esp_sleep_get_ext1_wakeup_status()
                               : 0;
-  energyIdle.lastLightSleepWakeMask = wakeMask;
-  if (energyLightSleepButtonWake(wakeMask)) {
-    const unsigned long wakeAt = millis();
-    energyIdle.buttonGestureActive = true;
-    energyIdle.lastButtonActivityAt = wakeAt;
-    energyIdle.lastLightSleepButtonWakeAt = wakeAt;
-    energyIdle.lastLightSleepButtonPollAt = 0;
-    energyIdle.lastLightSleepButtonEventAt = 0;
-    energyIdle.lightSleepButtonTracePending = true;
-    energyIdle.lightSleepButtonWakeCount++;
-  }
   const bool restored = restoreEnergyLightSleepWakePins(energyIdle.rtcWakeMask);
   pinMode(SCALE_DOUT, INPUT);
   pinMode(BUTTON_CIRCLE, INPUT_PULLUP);
@@ -261,11 +249,23 @@ uint64_t serviceEnergyLightSleepWakeRestore() {
 #ifdef USB_DET
   pinMode(USB_DET, INPUT_PULLUP);
 #endif
-  if (restored) return wakeMask;
-  setEnergyLightSleepEnabled(false);
-  clearEnergyLightSleepProfileSelection();
-  Serial.println("[energy] Light Sleep disabled after wake pin restore failure");
-  return 0;
+  if (!restored) {
+    setEnergyLightSleepEnabled(false);
+    clearEnergyLightSleepProfileSelection();
+    Serial.println("[energy] Light Sleep disabled after wake pin restore failure");
+    return false;
+  }
+  energyIdle.lastLightSleepWakeMask = wakeMask;
+  if (!energyLightSleepButtonWake(wakeMask) && !anyScaleButtonPressed()) return false;
+  const unsigned long wakeAt = millis();
+  energyIdle.buttonGestureActive = true;
+  energyIdle.lastButtonActivityAt = wakeAt;
+  energyIdle.lastLightSleepButtonWakeAt = wakeAt;
+  energyIdle.lastLightSleepButtonPollAt = 0;
+  energyIdle.lastLightSleepButtonEventAt = 0;
+  energyIdle.lightSleepButtonTracePending = true;
+  energyIdle.lightSleepButtonWakeCount++;
+  return true;
 }
 
 bool serviceEnergyButtonGesture(unsigned long now) {
@@ -287,13 +287,37 @@ bool energyResponsiveButtonBoostActive(unsigned long now) {
          now - energyIdle.lastButtonActivityAt <= ENERGY_BUTTON_RESPONSE_BOOST_MS;
 }
 
+bool energyButtonQualifying() {
+  return pressDebouncePending(millis(), config1.getDebounceDelay() + BUTTON_POLL_INTERVAL_MS);
+}
+
+bool energyPressNeedsEarlyPoll() {
+  if (b_ota || !energyPolicy.featureEnabled(EnergyFeature::LightSleep)) return false;
+  if (energyIdle.buttonGestureActive &&
+      !hdsIntervalElapsed(millis(), energyIdle.lastButtonPoll, BUTTON_POLL_INTERVAL_MS)) return false;
+  return (buttonCircle.getLastButtonState() == HIGH && buttonCircle.isPressedRaw()) ||
+         (buttonSquare.getLastButtonState() == HIGH && buttonSquare.isPressedRaw());
+}
+
+uint32_t energyWsRunnableMask(uint32_t pending) {
+  if (!pending || b_ota || (pending & (WSP_SLEEP_ON | WSP_SLEEP_OFF)) ||
+      !energyButtonQualifying()) return pending;
+  const uint32_t deferrable = WSP_DISPLAY_ON | WSP_DISPLAY_OFF | WSP_DISPLAY_RESTORE |
+    WSP_LOWPWR_ON | WSP_LOWPWR_OFF | WSP_SET_SAMPLES | WSP_BLE_GYRO;
+  return pending & ~deferrable;
+}
+
 bool energyMainLoopHasPendingWork() {
-  if ((!b_softSleep && digitalRead(SCALE_DOUT) == LOW) || wsPendingMask != 0 ||
-      bleStatusResponsesPending != 0 || bleVoltageResponsesPending != 0 ||
-      otaDisplayState != OTA_DISPLAY_NONE || b_powerOff) {
-    return true;
+  if (otaDisplayState != OTA_DISPLAY_NONE || b_powerOff) return true;
+  if (wsPendingMask != 0) {
+    portENTER_CRITICAL(&wsPendingMux);
+    const uint32_t pending = wsPendingMask;
+    portEXIT_CRITICAL(&wsPendingMux);
+    if (energyWsRunnableMask(pending)) return true;
   }
-  return !b_softSleep && hasRemoteTareRequest();
+  if (b_softSleep || b_usbLinked || chargingUiActive()) return false;
+  return digitalRead(SCALE_DOUT) == LOW ||
+         (!b_bootTare && !b_tareByButton && !scaleSignal.invalid && hasRemoteTareRequest());
 }
 
 bool energyMainLoopCanBlock() {
@@ -316,26 +340,28 @@ bool energyMainLoopCanBlock() {
 }
 
 unsigned long energyMainLoopWaitMs(unsigned long now) {
+  const bool weighing = !b_softSleep && !b_usbLinked && !chargingUiActive();
+  const bool timedOut = weighing && scale.getSignalTimeoutFlag();
   unsigned long waitMs = 200;
-  if (!b_softSleep && scale.getSignalTimeoutFlag()) {
+  if (timedOut) {
     const unsigned long dataWait = EnergyRuntimePolicy::timeUntil(
       now, energyIdle.lastScaleData, ENERGY_ADC_RECOVERY_START_MS);
     const unsigned long recoveryWait = EnergyRuntimePolicy::timeUntil(
       now, energyIdle.lastScaleRecovery, ENERGY_ADC_RECOVERY_RETRY_MS);
     waitMs = max(dataWait, recoveryWait);
-  } else if (!b_softSleep) {
+  } else if (weighing) {
     waitMs = EnergyRuntimePolicy::timeUntil(
       now, energyIdle.lastScaleData, ENERGY_ADC_SIGNAL_TIMEOUT_MS);
   }
 
-  if (!b_softSleep && energyIdle.scaleWakeFallback) {
+  if (weighing && energyIdle.scaleWakeFallback) {
     const float conversionMs = scale.getConversionTime();
     const unsigned long scalePollMs = isfinite(conversionMs) && conversionMs >= 1.0f
       ? static_cast<unsigned long>(ceilf(conversionMs))
       : ADS1232_DEFAULT_CONVERSION_MS;
-    waitMs = EnergyRuntimePolicy::earlier(
-      waitMs, EnergyRuntimePolicy::timeUntil(
-        now, energyIdle.lastScaleData, max(1UL, scalePollMs)));
+    const unsigned long pollWait = timedOut ? scalePollMs : EnergyRuntimePolicy::timeUntil(
+      now, energyIdle.lastScaleData, max(1UL, scalePollMs));
+    waitMs = EnergyRuntimePolicy::earlier(waitMs, pollWait);
   }
 
   if (energyIdle.circleButtonWakeFallback ||
@@ -359,18 +385,30 @@ unsigned long energyMainLoopWaitMs(unsigned long now) {
                                   || (b_wifiEnabled && websocketHasClients())
 #endif
                                   ;
-  if (!b_softSleep && weightOutputActive) {
+  if (weighing && !scaleSignal.invalid && !b_adc_recovery_active && weightOutputActive) {
     waitMs = EnergyRuntimePolicy::earlier(
       waitMs, EnergyRuntimePolicy::timeUntil(
         now, energyIdle.lastWeightTick, WEIGHT_BASE_INTERVAL_MS));
   }
 
-  if (stopWatch.isRunning()) {
-    waitMs = EnergyRuntimePolicy::earlier(waitMs, 1000);
+  if (weighing && !b_bootTare && !scaleSignal.invalid) {
+    if (b_tareByButton) {
+      waitMs = EnergyRuntimePolicy::earlier(waitMs,
+        EnergyRuntimePolicy::timeUntil(now, t_tareByButton, i_tareDelay + 1UL));
+    }
+    if (!tapDetectionGated) {
+      waitMs = EnergyRuntimePolicy::earlier(waitMs, tapDetector.nextWaitMs(now));
+    }
   }
-  if (!b_u8g2Sleep) {
-    waitMs = EnergyRuntimePolicy::earlier(waitMs, ENERGY_DISPLAY_DEADLINE_MS);
-    if (!b_softSleep && appPromptScrollState.visible && appPromptScrollState.textWidth > LCDWidth) {
+  if (weighing && !b_u8g2Sleep) {
+    if (energyRuntime.oledFrames.weighingFramePending) {
+      waitMs = EnergyRuntimePolicy::earlier(waitMs,
+        EnergyRuntimePolicy::timeUntil(now, t_oled_refresh, i_oled_print_interval));
+    }
+    if (stopWatch.isRunning() && !appPromptScrollState.visible) {
+      waitMs = EnergyRuntimePolicy::earlier(waitMs, 1000 - now % 1000);
+    }
+    if (appPromptScrollState.visible && appPromptScrollState.textWidth > LCDWidth) {
       const unsigned long scrollWait = appPromptScrollWaitMs(
         appPromptScrollState, appPromptScrollState.textWidth, LCDWidth, t_oled_refresh);
       waitMs = EnergyRuntimePolicy::earlier(
@@ -378,10 +416,12 @@ unsigned long energyMainLoopWaitMs(unsigned long now) {
     }
   }
   waitMs = EnergyRuntimePolicy::earlier(waitMs, 200);
-  if (!b_softSleep) {
+  waitMs = EnergyRuntimePolicy::earlier(waitMs, bleResponseWaitMs(now));
+  waitMs = EnergyRuntimePolicy::earlier(waitMs, fuelGaugeWaitMs(now));
+  if (!b_softSleep && fuelGaugeLegacyHardware()) {
     waitMs = EnergyRuntimePolicy::earlier(
       waitMs, EnergyRuntimePolicy::timeUntil(
-        now, t_batteryRefresh, i_batteryRefreshTareInterval));
+        now, t_batteryRefresh, i_batteryRefreshTareInterval + 1UL));
   }
 
 #if HDS_FEATURE_WIFI
@@ -411,7 +451,29 @@ void waitForEnergyMainLoopWork() {
   if (waitMs == 0) return;
   TickType_t waitTicks = pdMS_TO_TICKS(waitMs);
   if (waitTicks == 0) waitTicks = 1;
-  ulTaskNotifyTake(pdTRUE, waitTicks);
+  if (energyPowerManagement.setIdleWait(true)) {
+    ulTaskNotifyTake(pdTRUE, waitTicks);
+    if (energyPowerManagement.setIdleWait(false)) return;
+    serviceEnergyLightSleepWakeRestore();
+  }
+  setEnergyLightSleepEnabled(false);
+  clearEnergyLightSleepProfileSelection();
+  Serial.println("[energy] Light Sleep disabled after idle lock failure");
+}
+
+void trackEnergyButtonInputs(unsigned long now, uint8_t circle, uint8_t square) {
+  const unsigned long sampleAge = now - scaleSignal.lastSampleAt;
+  if (circle == square || !energyPolicy.featureEnabled(EnergyFeature::LightSleep) ||
+      b_menu || b_calibration || b_softSleep || b_usbLinked || chargingUiActive() ||
+      b_bootTare || b_bootFreshTarePending || b_weight_quick_zero || b_tareByButton ||
+      b_adc_recovery_active || scaleSignal.invalid || !isfinite(f_current_raw_value) ||
+      sampleAge > DEFAULT_SIGNAL_TIMEOUT_MS || (t_tareStatus && sampleAge >= now - t_tareStatus) ||
+      hasRemoteTareRequest()) {
+    cancelPressDebounce();
+    return;
+  }
+  trackPressDebounce(circle_press_data, circle == LOW && buttonCircle.getLastButtonState() == HIGH, now);
+  trackPressDebounce(square_press_data, square == LOW && buttonSquare.getLastButtonState() == HIGH, now);
 }
 #endif
 
@@ -420,7 +482,16 @@ bool serviceScaleButtonInputs(bool forcePoll) {
       && !buttonChecksSuppressedUntilRelease()
       && !handleMenuChord()
       ;
-  if (!buttonInputAllowed) return false;
+  if (!buttonInputAllowed) {
+#if HDS_ENABLE_ENERGY_MENU
+    cancelPressDebounce();
+    if (!b_ota) {
+      energyIdle.lastButtonPoll = millis();
+      serviceEnergyButtonGesture(energyIdle.lastButtonPoll);
+    }
+#endif
+    return false;
+  }
   const unsigned long buttonNow = millis();
 #if HDS_ENABLE_ENERGY_MENU
   const bool gestureWasActive = energyIdle.buttonGestureActive;
@@ -444,15 +515,19 @@ bool serviceScaleButtonInputs(bool forcePoll) {
   }
   const uint8_t previousCircleState = buttonCircle.getLastButtonState();
   const uint8_t previousSquareState = buttonSquare.getLastButtonState();
-#endif
-  buttonCircle.check();
-  buttonSquare.check();
-#if HDS_ENABLE_ENERGY_MENU
+  const uint8_t circle = config1.readButton(BUTTON_CIRCLE);
+  const uint8_t square = config1.readButton(BUTTON_SQUARE);
+  trackEnergyButtonInputs(buttonNow, circle, square);
+  buttonCircle.checkState(circle);
+  buttonSquare.checkState(square);
   if ((previousCircleState == LOW && buttonCircle.getLastButtonState() == HIGH) ||
       (previousSquareState == LOW && buttonSquare.getLastButtonState() == HIGH)) {
     energyIdle.lastButtonActivityAt = millis();
     energyIdle.buttonGestureActive = true;
   }
+#else
+  buttonCircle.check();
+  buttonSquare.check();
 #endif
   return true;
 }
@@ -1926,6 +2001,9 @@ bool wakeScaleFromSoftSleep(const char *context) {
 }
 
 bool refreshScaleDatasetAfterDiscontinuity(const char *context) {
+#if HDS_ENABLE_ENERGY_MENU
+  cancelPressDebounce();
+#endif
   if (scale.refreshDataSet()) {
     resetAdcRecoveryState();
     Serial.print(context);
@@ -2053,6 +2131,9 @@ bool processBootFreshTare() {
 }
 
 static void tareScaleFromDataset(bool userRequested) {
+#if HDS_ENABLE_ENERGY_MENU
+  cancelPressDebounce();
+#endif
 #if HDS_ENABLE_GRINDER
   grinderRuntimeNotifyTareRequested(userRequested);
 #endif
@@ -2467,21 +2548,25 @@ static void serviceMenuEditor() {
 }
 
 void loop() {
+#if HDS_ENABLE_ENERGY_MENU
+  const bool buttonWake = serviceEnergyLightSleepWakeRestore();
+  energyRuntime.oledFrames.weighingFramePending = false;
+  if (buttonWake || energyPressNeedsEarlyPoll()) {
+    setEnergyPerformanceCritical(true);
+    if (serviceScaleButtonInputs(true)) finishEnergyButtonWakeDebounce();
+  }
+#endif
   processAppPromptSession();
   if (!appTextScreenAvailable()) appPromptScrollState = {};
   static bool otaBleClientDisconnected = false;
   static bool otaTransportsStopped = false;
   processMenuInfoPageExit();
   if (!b_menu && menuInfoPageActive()) clearMenuInfoPage();
-#if HDS_ENABLE_ENERGY_MENU
-  const uint64_t lightSleepWakeMask = serviceEnergyLightSleepWakeRestore();
-  if (energyLightSleepButtonWake(lightSleepWakeMask)) {
-    setEnergyPerformanceCritical(true);
-    if (serviceScaleButtonInputs(true)) finishEnergyButtonWakeDebounce();
-  }
-#endif
   processWsPendingCmds();
   if (b_ota) {
+#if HDS_ENABLE_ENERGY_MENU
+    cancelPressDebounce();
+#endif
     if (b_softSleep) wakeScaleFromSoftSleep("OTA wake");
     fuelGaugeRequestQuiesce();
     serviceFuelGauge();
@@ -2691,7 +2776,37 @@ void loop() {
         g_timerRunning = stopWatch.isRunning();
         g_timerElapsed = (unsigned long)stopWatch.elapsed();
 
-        if (!b_adc_recovery_active) {
+        checkScaleSignalBeforeTare();
+        if (b_bootTare) {
+          processBootFreshTare();
+        } else if (b_tareByButton) {
+          if (millis() - t_tareByButton > i_tareDelay) {
+            bool tareDone = tareScaleWhenAdcReady("button tare", true);
+            b_tareByButton = false;
+            Serial.println(tareDone ? "Tare by button" : "Tare by button failed");
+          }
+        } else if (!scaleSignal.invalid && hasRemoteTareRequest()) {
+          uint8_t remoteTareRequests = consumeRemoteTareRequests();
+          bool tareDone = tareScaleWhenAdcReady("remote tare", true);
+          if (tareDone) {
+            Serial.print("Tare by remote command");
+            if (remoteTareRequests > 1) {
+              Serial.print(" (");
+              Serial.print(remoteTareRequests);
+              Serial.print(" requests)");
+            }
+            Serial.println();
+          } else {
+            Serial.println("Tare by remote command failed");
+          }
+        }
+#if HDS_ENABLE_GRINDER
+        const uint32_t priorWeightSequence = grinderFastWeightSequence;
+#endif
+        pureScale();
+        if (!scaleSignal.invalid) tapDetectTick();
+
+        if (!scaleSignal.invalid && !b_adc_recovery_active) {
 #if HDS_ENABLE_ENERGY_MENU
           unsigned long &t_weightTick = energyIdle.lastWeightTick;
 #else
@@ -2729,36 +2844,12 @@ void loop() {
             sendAdsDebugInfoBLE();
           }
         }
-        checkScaleSignalBeforeTare();
-        if (b_bootTare) {
-          processBootFreshTare();
-        } else if (b_tareByButton) {
-          if (millis() - t_tareByButton > i_tareDelay) {
-            bool tareDone = tareScaleWhenAdcReady("button tare", true);
-            b_tareByButton = false;
-            Serial.println(tareDone ? "Tare by button" : "Tare by button failed");
-          }
-        } else if (!scaleSignal.invalid && hasRemoteTareRequest()) {
-          uint8_t remoteTareRequests = consumeRemoteTareRequests();
-          bool tareDone = tareScaleWhenAdcReady("remote tare", true);
-          if (tareDone) {
-            Serial.print("Tare by remote command");
-            if (remoteTareRequests > 1) {
-              Serial.print(" (");
-              Serial.print(remoteTareRequests);
-              Serial.print(" requests)");
-            }
-            Serial.println();
-          } else {
-            Serial.println("Tare by remote command failed");
-          }
-        }
-#if HDS_ENABLE_GRINDER
-        const uint32_t priorWeightSequence = grinderFastWeightSequence;
+#if HDS_ENABLE_ENERGY_MENU
+        const bool deferOled = energyButtonQualifying();
+#else
+        constexpr bool deferOled = false;
 #endif
-        pureScale();
-        if (!scaleSignal.invalid) tapDetectTick();
-        updateOled();
+        if (!deferOled) updateOled();
 #if HDS_ENABLE_GRINDER
         grinderRuntimeTick(f_displayedValue, grinderFastWeightSequence != priorWeightSequence);
 #endif
@@ -2805,7 +2896,14 @@ void updateOled() {
   const int promptX = appPromptTextX(appPromptScrollState, promptWidth, LCDWidth, frameNow);
   const bool scrollMoved = showPrompt && promptX !=
     appPromptTextX(appPromptScrollState, promptWidth, LCDWidth, t_oled_refresh);
-  if (frameNow - t_oled_refresh >= i_oled_print_interval || promptChanged || scrollMoved) {
+  const bool frameDue = frameNow - t_oled_refresh >= i_oled_print_interval || promptChanged || scrollMoved;
+#if HDS_ENABLE_ENERGY_MENU
+  if (showStock && energyRuntime.displayMode != DisplayIdleMode::Off &&
+      energyPolicy.featureEnabled(EnergyFeature::LightSleep)) {
+    energyRuntime.oledFrames.trackWeighingFrame(stockWeight, showPrompt ? 0 : stopWatch.elapsed(), frameDue);
+  }
+#endif
+  if (frameDue) {
     t_oled_refresh = frameNow;
 
 #if HDS_ENABLE_ENERGY_MENU
