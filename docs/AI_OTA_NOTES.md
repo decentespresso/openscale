@@ -49,7 +49,10 @@ this decision.
 
 Official-to-custom and custom-to-custom assignments may share the running
 firmware's numeric version. Only the full combination identity determines
-whether the assigned custom build is already installed.
+whether the assigned custom build is already installed. Check the assigned
+target's signed `min_from` and the minimum install version before confirmation
+or installation, including unattended updates. Do not filter the installed
+build's rollback manifest as if it were a new target.
 
 Fleet build references, scale lists, bulk assignment, and deployment history stay in the
 Worker/browser. Firmware must not fetch a fleet build list, add fleet-sized collections, persist a

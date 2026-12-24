@@ -443,6 +443,10 @@ void customBuildRun(bool interactive = true) {
     pullOtaFail("Signature failed");
     return;
   }
+  if (!pullOtaReleaseCanRunFromCurrent(manifest)) {
+    pullOtaFail("Version unsupported");
+    return;
+  }
   if (interactive && !customBuildConfirmInstall(manifest, assignment.combinationHash)) return;
   const String rollbackCombinationHash = installedCombination;
   const bool rollbackFound = rollbackCombinationHash.length() > 0
