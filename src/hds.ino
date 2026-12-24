@@ -2763,6 +2763,23 @@ void loop() {
 }
 
 
+void updateOledOverlays(unsigned long now) {
+  if (b_shutdownFailBle && now - t_shutdownFailBle >= 3000) {
+    b_shutdownFailBle = false;
+  }
+  if (b_about && digitalRead(BUTTON_SQUARE) == LOW) {
+    b_about = false;
+  }
+}
+
+void updateOledChargingState() {
+#if defined(V7_4) || defined(V7_5) || defined(V8_0) || defined(V8_1)
+  b_is_charging = digitalRead(USB_DET) == LOW;
+#else
+  b_is_charging = digitalRead(BATTERY_CHARGING) == LOW;
+#endif
+}
+
 void chargingOLED(int perc, float voltage) {
   const unsigned long now = millis();
   if (now - t_oled_refresh >= 500) {
@@ -2777,11 +2794,13 @@ void chargingOLED(int perc, float voltage) {
 
 
 void updateOled() {
+  const unsigned long frameNow = millis();
+  const bool refreshDue = frameNow - t_oled_refresh >= i_oled_print_interval;
+  if (refreshDue) updateOledOverlays(frameNow);
   const AppPromptState promptFrame = snapshotAppPrompt();
   const float stockWeight = f_displayedValue;
   const bool showStock = !b_debug && !b_adc_recovery_active;
   const bool showPrompt = promptFrame.active && appTextScreenAvailable();
-  const unsigned long frameNow = millis();
   const bool promptChanged = showPrompt != appPromptScrollState.visible ||
     (showPrompt && promptFrame.displayGeneration != appPromptScrollState.generation);
   if (promptChanged) {
@@ -2796,8 +2815,9 @@ void updateOled() {
   const int promptX = appPromptTextX(appPromptScrollState, promptWidth, LCDWidth, frameNow);
   const bool scrollMoved = showPrompt && promptX !=
     appPromptTextX(appPromptScrollState, promptWidth, LCDWidth, t_oled_refresh);
-  if (frameNow - t_oled_refresh >= i_oled_print_interval || promptChanged || scrollMoved) {
+  if (refreshDue || promptChanged || scrollMoved) {
     t_oled_refresh = frameNow;
+    updateOledChargingState();
 
 #if HDS_ENABLE_ENERGY_MENU
     const bool oledRedraw = energyPolicy.featureEnabled(EnergyFeature::OledRedraw);
@@ -2862,7 +2882,7 @@ void updateOled() {
 }
 
 void drawShutdownFail() {
-  if (b_shutdownFailBle && millis() - t_shutdownFailBle < 3000 && millis() - t_menuExitTime > 1000) {
+  if (b_shutdownFailBle && t_oled_refresh - t_menuExitTime > 1000) {
     u8g2.setFont(FONT_S);
     u8g2.setDrawColor(0);
     u8g2.drawBox(0, 0, 128, 64);
@@ -2870,9 +2890,6 @@ void drawShutdownFail() {
     u8g2.drawStr(AC((char *)"Power off with app"), AM() - 25, (char *)"Power off with app");
     u8g2.drawStr(AC((char *)"(Or tap [] now"), AM(), (char *)"(Or tap [] now");
     u8g2.drawStr(AC((char *)"to force off)"), AM() + 25, (char *)"to force off)");
-  }
-  if (b_shutdownFailBle && millis() - t_shutdownFailBle >= 3000) {
-    b_shutdownFailBle = false;
   }
 }
 
@@ -2955,11 +2972,6 @@ void drawBatteryIcon(unsigned long now) {
 }
 
 void drawBattery(unsigned long now) {
-#if defined(V7_4) || defined(V7_5) || defined(V8_0) || defined(V8_1)
-  b_is_charging = digitalRead(USB_DET) == LOW;
-#else
-  b_is_charging = digitalRead(BATTERY_CHARGING) == LOW;
-#endif
   drawBatteryIcon(now);
 
 #if HDS_FEATURE_WIFI
@@ -2987,8 +2999,6 @@ void drawAbout() {
     u8g2.setDrawColor(1);
     u8g2.drawStr(AC(FIRMWARE_VER), AM() - 12, FIRMWARE_VER);
     u8g2.drawStr(AC(PCB_VER), AM() + 12, PCB_VER);
-    if (digitalRead(BUTTON_SQUARE) == LOW)
-      b_about = false;
   }
 }
 
@@ -3052,7 +3062,7 @@ void drawDebug() {
 }
 
 void drawTare() {
-  if (millis() - t_tareStatus < 500) {
+  if (t_oled_refresh - t_tareStatus < 500) {
     u8g2.drawBox(30, 62, 128 - 30 * 2, 2);
   }
 }

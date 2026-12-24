@@ -81,6 +81,7 @@ FUNCTIONS
 void checkFrame(unsigned long now, const unsigned char *expected, int wifiGlyphs) {
   u8g2.bitmap = nullptr;
   u8g2.glyphs = 0;
+  updateOledChargingState();
   drawBattery(now);
   assert(u8g2.bitmap == expected);
   assert(u8g2.glyphs == wifiGlyphs);
@@ -89,6 +90,14 @@ void checkFrame(unsigned long now, const unsigned char *expected, int wifiGlyphs
 #else
   assert(b_is_charging == batteryCharging);
 #endif
+  const bool controlState = b_is_charging;
+  usbConnected = !usbConnected;
+  batteryCharging = !batteryCharging;
+  u8g2.bitmap = nullptr;
+  drawBattery(now);
+  assert(b_is_charging == controlState);
+  usbConnected = !usbConnected;
+  batteryCharging = !batteryCharging;
 }
 
 void checkStandby(unsigned long now, const unsigned char *expected) {
@@ -223,6 +232,7 @@ def main():
     functions = "\n".join(extract_function(firmware, signature) for signature in (
         "uint32_t mixEnergyDisplaySignature(uint32_t signature, uint32_t value)",
         "uint32_t energyDisplaySignature(unsigned long now)",
+        "void updateOledChargingState()",
         "void drawBatteryIcon(unsigned long now)",
     ))
     battery_start = firmware.index("void drawBattery(unsigned long now)")

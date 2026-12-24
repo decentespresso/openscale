@@ -1696,7 +1696,7 @@ index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426
            bool tareDone = tareScaleWhenAdcReady("remote tare", true);
            if (tareDone) {
              Serial.print("Tare by remote command");
-@@ -2734,12 +2809,92 @@ void chargingOLED(int perc, float voltage) {
+@@ -2734,14 +2809,91 @@ void chargingOLED(int perc, float voltage) {
  }
  
  
@@ -1766,16 +1766,15 @@ index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426
 +#endif
 +
  void updateOled() {
+   const unsigned long frameNow = millis();
+   const bool refreshDue = frameNow - t_oled_refresh >= i_oled_print_interval;
+   if (refreshDue) updateOledOverlays(frameNow);
    const AppPromptState promptFrame = snapshotAppPrompt();
 -  const float stockWeight = f_displayedValue;
 -  const bool showStock = !b_debug && !b_adc_recovery_active;
 -  const bool showPrompt = promptFrame.active && appTextScreenAvailable();
-   const unsigned long frameNow = millis();
 +#if HDS_ENABLE_HDS_DRS
 +  const bool drsActive = hdsDrsIsActive();
-+  if (drsActive && b_shutdownFailBle && frameNow - t_shutdownFailBle >= 3000) {
-+    b_shutdownFailBle = false;
-+  }
 +  const float stockWeight = drsActive && b_extraction && drsExtractionWeight > OVER_WEIGHT
 +      ? drsExtractionWeight : f_displayedValue;
 +  const bool showPrompt = promptFrame.active && appTextScreenAvailable() &&
@@ -2037,7 +2036,7 @@ index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426
 +#endif
 +
  void drawShutdownFail() {
-   if (b_shutdownFailBle && millis() - t_shutdownFailBle < 3000 && millis() - t_menuExitTime > 1000) {
+   if (b_shutdownFailBle && t_oled_refresh - t_menuExitTime > 1000) {
      u8g2.setFont(FONT_S);
 diff --git a/tools/test_hds_drs_extraction.py b/tools/test_hds_drs_extraction.py
 new file mode 100644
@@ -2634,7 +2633,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d577350fbe0f0
 --- /dev/null
 +++ b/tools/test_hds_drs_oled.py
-@@ -0,0 +1,314 @@
+@@ -0,0 +1,318 @@
 +from pathlib import Path
 +import re
 +import shutil
@@ -2665,6 +2664,8 @@ index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d5773
 +constexpr int u8g2_font_open_iconic_www_1x_t = 4;
 +constexpr int WIFI_STA = 1, WIFI_AP = 2, WL_CONNECTED = 3;
 +constexpr int U8G2_R0 = 0, U8G2_R2 = 2, BATTERY_CHARGING = 3, LOW = 0;
++constexpr int BUTTON_SQUARE = 2;
++bool b_is_charging = false;
 +constexpr unsigned char image_battery_0[1] = {}, image_battery_1[1] = {}, image_battery_2[1] = {};
 +constexpr unsigned char image_battery_3[1] = {}, image_battery_4[1] = {};
 +constexpr unsigned char image_battery_charging[1] = {}, image_ble_enabled[1] = {};
@@ -2804,6 +2805,8 @@ index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d5773
 +        "static DrsContainerNotice drsContainerNoticeAt(unsigned long now)",
 +        "static uint32_t mixDrsOledValue(uint32_t signature, float value, int precision = i_decimal_precision)",
 +        "static uint32_t drsOledSignature(uint32_t signature, DrsContainerNotice containerNotice)",
++        "void updateOledOverlays(unsigned long now)",
++        "void updateOledChargingState()",
 +        "void updateOled()",
 +        "void drawDrsTimerText(char *text, size_t size)",
 +        "void drawDrsBattery(unsigned long now, int top)",

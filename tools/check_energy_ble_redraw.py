@@ -22,6 +22,7 @@ def main():
 #endif
 #define HDS_FEATURE_WIFI 1
 #define USB_DET 4
+#define V8_1
 constexpr int LOW = 0, HIGH = 1, BATTERY_CHARGING = 3;
 constexpr int BUTTON_CIRCLE = 1, BUTTON_SQUARE = 2;
 constexpr int WIFI_STA = 1, WL_CONNECTED = 3, U8G2_R0 = 0, U8G2_R2 = 2;
@@ -34,6 +35,7 @@ bool connected = false, b_ble_enabled = true, b_wifiEnabled = true;
 bool b_shutdownFailBle = false, b_screenFlipped = false, b_debug = false;
 bool b_about = false, b_timeOnTop = false, b_adc_recovery_active = false;
 bool b_heartBeatIcon = false;
+bool b_is_charging = false, usbConnected = false, squarePressed = false;
 bool b_menu = false, b_calibration = false, b_softSleep = false;
 bool b_ota = false, b_u8g2Sleep = false;
 int GPIO_power_on_with = -1;
@@ -87,7 +89,11 @@ struct {
   void drawCircle(int, int, int) {}
 } u8g2;
 unsigned long millis() { return now; }
-int digitalRead(int) { return HIGH; }
+int digitalRead(int pin) {
+  if (pin == USB_DET && usbConnected) return LOW;
+  if (pin == BUTTON_SQUARE && squarePressed) return LOW;
+  return HIGH;
+}
 bool bleHasLiveClient() { return connected; }
 long map(long x, long inMin, long inMax, long outMin, long outMax) {
   return (x - inMin) * (outMax - outMin) / (inMax - inMin) + outMin;
@@ -113,6 +119,8 @@ void drawDebug() {}
         "uint32_t energyDisplaySignature(unsigned long now)",
         "bool appTextScreenAvailable()",
         "void drawBle(unsigned long now)",
+        "void updateOledOverlays(unsigned long now)",
+        "void updateOledChargingState()",
         "void updateOled()",
         "const char* getAdcRecoveryDisplayText()",
     ):
@@ -189,6 +197,21 @@ void testPromptRedraw(bool redraw) {
 }
 
 int main() {
+  for (auto render : {updateOled, updatePressensorOled0}) {
+    now = t_shutdownFailBle = ~0UL - 1500;
+    t_oled_refresh = now - i_oled_print_interval;
+    b_shutdownFailBle = b_about = true;
+    render();
+    assert(b_about && b_shutdownFailBle && !b_is_charging);
+    usbConnected = squarePressed = true;
+    now += 2900;
+    render();
+    assert(!b_about && b_shutdownFailBle && b_is_charging);
+    usbConnected = squarePressed = false;
+    now += 100;
+    render();
+    assert(!b_shutdownFailBle && !b_is_charging);
+  }
   for (auto render : {updatePressensorOled0, updatePressensorOled1,
                       updatePressensorOled2, updatePressensorOled3}) {
     for (bool redraw : {false, true}) {

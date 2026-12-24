@@ -165,8 +165,10 @@ Check every persistent icon against both rotations and all connection states.
 `drawBatteryIcon(now)` selects the charging bolt from `BATTERY_CHARGING`, not
 USB presence. The weighing and charging screens share its battery buckets,
 first-reading guard and low-battery blink. `chargingOLED()` refreshes at 500 ms.
-Keep the legacy `b_is_charging` USB-control assignment in `drawBattery()` separate
-from this display decision; an icon change must not alter standby or wake guards.
+Keep the legacy `b_is_charging` USB-control assignment in `updateOledChargingState()`
+separate from this display decision. Update it before rendering, even if the frame
+is skipped. Resolve About dismissal and shutdown-warning expiry before choosing
+overlays, never from a draw helper that can run once per page.
 
 For a full-screen transient overlay:
 
