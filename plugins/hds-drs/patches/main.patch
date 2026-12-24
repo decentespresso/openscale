@@ -7974,3 +7974,16 @@ index a41867a740212403d2a244fddf6161e36a46bff1..547210f1fb62397f01af2a785e274ae3
      "menuConnections": "menuConnectionsBack",
      "menuDisplay": "menuDisplayBack",
      "menuGrinder": "menuGrinderBack",
+diff --git a/tools/test_usb_text_actions_contract.py b/tools/test_usb_text_actions_contract.py
+index b79dedf0692a39ba9a50a0e5def1ecb2d0d639ad..a41c7d80bcd96d074319d76db884f9f25a472f9e 100644
+--- a/tools/test_usb_text_actions_contract.py
++++ b/tools/test_usb_text_actions_contract.py
+@@ -36,7 +36,7 @@ def main():
+     if "b_menu || b_calibration || chargingUiActive()" not in timer:
+         raise AssertionError("USB text set lost non-weighing button behavior")
+ 
+-    if "usbCallbacks.toggleTimer = scaleTimer;" not in hds:
++    if "usbCallbacks.toggleTimer = scaleTimerLegacy;" not in hds:
+         raise AssertionError("USB timer callback is not wired")
+ 
+     wake = block_after(usb, 'if (inputString == "wakeinfo")')
