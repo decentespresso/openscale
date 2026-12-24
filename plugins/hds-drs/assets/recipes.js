@@ -54,7 +54,11 @@ function drsRecipeStepPace(step) {
 }
 
 const drsCoverIcons = ['cone', 'flat', 'robot', 'flair'];
-const drsCoverColors = ['mint', 'amber', 'blue', 'rose', 'iris'];
+const drsCoverThemes = {
+  mint: 'Finca', rose: 'Cherries', amber: 'Crema', blue: 'Ice',
+  plum: 'Grind', gold: 'Harvest', teal: 'Rain', iris: 'Bloom',
+};
+const drsCoverColors = Object.keys(drsCoverThemes);
 
 function drsRecipeCover(cover) {
   if (!drsCoverIcons.includes(cover?.icon) || !drsCoverColors.includes(cover?.color)) return null;

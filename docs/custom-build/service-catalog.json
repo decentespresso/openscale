@@ -511,7 +511,7 @@
         },
         {
           "target": "apps/hds-drs/recipes.js",
-          "sha256": "cdd168b695a590afd5a7c536468f80b2d3efdd9949e911920a9be66b44b171da"
+          "sha256": "ef3fdcb8cdcaeb0fd425fffd728e3b31ac0e89c861371abb64d53ca49a38a1aa"
         },
         {
           "target": "apps/hds-drs/recording.js",
@@ -571,7 +571,7 @@
         },
         {
           "target": "apps/hds-drs/wifi/icons.svg",
-          "sha256": "fb66f364832df4ea0ff2745e3f40f8c22dfbc054f18960c30e56045c0db73bb0"
+          "sha256": "8643320c750c7f7a8fa4077c1a01d52e882ee9011cb72bbab2d63e1b4ecd8d26"
         },
         {
           "target": "apps/hds-drs/wifi/index.html",
@@ -587,7 +587,7 @@
         },
         {
           "target": "apps/hds-drs/wifi/motion.css",
-          "sha256": "306978277acabdb22c3045d36c5d28d8708005bee987c8804e805cb19158535a"
+          "sha256": "a99189945dda264364babe0531882ad6dbcc120ee1efae1f823177a46fbe0d42"
         },
         {
           "target": "apps/hds-drs/wifi/motion.js",
@@ -595,7 +595,7 @@
         },
         {
           "target": "apps/hds-drs/wifi/profiles.js",
-          "sha256": "5f83bb1edd711c945fd5d03c9f28f114a7642f1fad66a852e44faeaa98d539f2"
+          "sha256": "92abef4dcb5b401137eb9e57363776ce34abd3773c44c137cbbd812e5c80d03f"
         },
         {
           "target": "apps/hds-drs/wifi/scaling.js",

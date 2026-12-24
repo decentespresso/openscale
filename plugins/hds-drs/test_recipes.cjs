@@ -83,9 +83,11 @@ const encoded = encodeDrsRecipeFile(timed);
 assert.equal(JSON.parse(encoded).format, drsRecipeFormat);
 assert.equal(drsRecipeFormat, 'openscale.drs-recipe/v2');
 assert.deepEqual(JSON.parse(JSON.stringify(readDrsRecipeFile(encoded))), timed);
-const styled = { ...timed, cover: { icon: 'robot', color: 'rose' } };
-assert.deepEqual(structuredClone(readDrsRecipeFile(encodeDrsRecipeFile(styled))), styled);
-assert.deepEqual(structuredClone(drsRecipeForScale(styled)), timed);
+for (const color of ['mint','rose','amber','blue','plum','gold','teal','iris']) {
+  const styled = { ...timed, cover: { icon: 'robot', color } };
+  assert.deepEqual(structuredClone(readDrsRecipeFile(encodeDrsRecipeFile(styled))), styled);
+  assert.deepEqual(structuredClone(drsRecipeForScale(styled)), timed);
+}
 assert.deepEqual(structuredClone(validateDrsRecipe({ ...timed, cover: { icon:'robot', color:'bad"class' } })), timed);
 assert.deepEqual(structuredClone(validateDrsRecipe({ ...timed, cover: { icon:'<script>', color:'mint' } })), timed);
 assert.deepEqual(structuredClone(readDrsRecipeFile(JSON.stringify({ format: drsLegacyRecipeFormat, recipe: timed }))), timed);

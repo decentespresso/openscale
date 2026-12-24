@@ -99,7 +99,8 @@ address. The bell shows the current status.
 
 ### Dashboard assets
 
-In the recipe editor, choose a device icon and color. They travel with
+In the recipe editor, choose a device icon and an illustrated cover:
+Finca, Cherries, Crema, Ice, Grind, Harvest, Rain or Bloom. Both travel with
 recipe JSON files and stay out of commands to the scale. The icon does
 not change the brew method. WiFi uses the illustrated cover. BLE uses
 the same cover when a photo is missing or unreadable. On photo cards,
