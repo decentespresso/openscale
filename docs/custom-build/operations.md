@@ -142,9 +142,9 @@ After the merge, verify hosted grinder-only builds from `main`, `v3.2.0` and `v3
 features. A grinder build from `v3.1.17` still includes Wi-Fi. To roll back the Worker, first
 restore the compatible builder and configurator catalogs.
 
-Check that `main` and `v3.2.0` ship the modern SofronioDRS dashboard bundle and
-that `v3.1.17` and `v3.1.18` retain the classic dashboard. Verify the matching
-release patches for both SofronioDRS and Pressensor against the actual tag.
+Check that `main` and `v3.2.0` build SofronioDRS without a patch and ship the
+modern dashboard when selected. Verify the Pressensor patch against the actual
+tag. Keep the DRS patches and classic dashboard for `v3.1.17` and `v3.1.18`.
 
 Before deploying lookup changes, verify the configured App can resolve `main` and every public
 stable tag with its existing repository-scoped token. GitHub permits public commit reads without

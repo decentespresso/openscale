@@ -30,7 +30,9 @@ for the standard firmware and matching filesystem.
 - WiFi setup and reconnection, BLE notifications, and USB command handling now work more reliably when connections change or the scale is busy.
 - [Weigh and Save](plugins/default-web-apps/assets/Weigh_Save/) adds each reading without rebuilding the history table. Install the matching app files to get this change.
 - [Browser app-file uploads](docs/wifi-ota.md) require confirmation on the scale. This manual path is unsigned. Use a trusted network and a matching `littlefs.bin`; signed WiFi updates remain the recommended path.
-- Optional custom builds improve Light Sleep button handling and add standalone brewing, recipe scaling, and guided pour-overs to SofronioDRS. Its WiFi dashboard has eight illustrated recipe covers. The BLE dashboard keeps its photos.
+- Standard firmware includes [SofronioDRS](plugins/hds-drs/README.md) for standalone brewing, recipe scaling and guided pour-overs. Select **SofronioDRS > Enable DRS** in the scale menu. The matching WiFi dashboard includes 57 recipes and eight illustrated covers. The external BLE dashboard keeps its photos.
+- A saturated load-cell signal shows **ADC RANGE**. The scale withholds invalid readings instead of taring or reporting a false weight.
+- Optional custom builds improve Light Sleep button handling.
 
 # New in 3.1.18
 
@@ -98,6 +100,10 @@ retain priority. Hold Circle while text is visible to block it until reconnectio
 See the [protocol and browser example](examples/ble-app-text/README.md).
 
 ## Combined Integrations
+
+Standard 3.2.0 includes SofronioDRS and Grind by Weight. Neither is active on
+a new scale. Updating preserves a saved selection. Custom builds can select
+each separately and can also add Pressensor. Only one can run at a time.
 
 Custom builds from `v3.1.16`, `v3.1.17`, `v3.1.18`, `v3.2.0`, and `main` can include both Pressensor
 and Grind by Weight. Their Enabled controls switch between them in the HDS menu

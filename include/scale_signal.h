@@ -3,6 +3,12 @@
 
 #include "scale_sample.h"
 
+static inline bool scaleRangeFaultActive() {
+  const auto info = scale.getDebugInfo();
+  return !info.signalTimeout && millis() - info.lastConversionTimestamp <= DEFAULT_SIGNAL_TIMEOUT_MS &&
+         scaleLastConversionOutOfRange(info);
+}
+
 static inline void discardScaleGestures() {
   circle_press_data = {};
   square_press_data = {};

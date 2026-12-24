@@ -59,10 +59,13 @@ def changedPluginMatrix(paths, pluginCatalog=None):
         pluginCatalog = customBuild.loadPluginCatalog()
     matrix = []
     for pluginId in affectedPluginIds(pluginCatalog, changedPluginIds(paths)):
-        _, _, patches = pluginCatalog[pluginId]
+        manifest, _, patches = pluginCatalog[pluginId]
+        refs = set(patches)
+        if pluginId == "hds-drs":
+            refs.update(set(manifest["firmware_refs"]).intersection(customBuild.DRS_BUILTIN_REFS))
         matrix.extend(
             {"plugin": pluginId, "firmware_ref": firmwareRef}
-            for firmwareRef in sorted(patches)
+            for firmwareRef in sorted(refs)
             if "-preview." not in firmwareRef
         )
     return matrix

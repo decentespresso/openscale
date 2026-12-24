@@ -157,7 +157,7 @@ def main():
     if "b_menu || b_calibration || chargingUiActive()" not in timer:
         raise AssertionError("USB text set lost non-weighing button behavior")
 
-    if "usbCallbacks.toggleTimer = scaleTimer;" not in hds:
+    if "usbCallbacks.toggleTimer = scaleTimerLegacy;" not in hds:
         raise AssertionError("USB timer callback is not wired")
 
     wake = block_after(usb, 'if (inputString == "wakeinfo")')
