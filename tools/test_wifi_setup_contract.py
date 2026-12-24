@@ -83,9 +83,11 @@ def main():
     assert save.index("wifiWriteCredentialRecord(preferences, record)") < save.index("credentials = record")
     assert "preferences.clear()" not in settings
     assert "return ssidRemoved && passRemoved && wifiLegacyCredentialsMatch" in settings
-    assert "!preferences.isKey(wifiSSIDKey) && !preferences.isKey(wifiPassKey)" in settings
+    assert "wifiCredentialKeyMissing(wifiSSIDKey) && wifiCredentialKeyMissing(wifiPassKey)" in settings
+    assert "nvs_find_key(handle, key, nullptr)" in settings
+    assert "return result == ESP_ERR_NVS_NOT_FOUND;" in settings
     assert "WiFiParams::prepareLegacyDowngrade()" in settings
-    assert 'preferences.remove("credentials") && !preferences.isKey("credentials")' in settings
+    assert 'preferences.remove("credentials") && wifiCredentialKeyMissing("credentials")' in settings
     for element in ("wifi-form", "wifi-networks", "wifi-scan-button", "show-password",
                     "wifi-scan-progress", "wifi-reset-dialog", "wifi-network-dialog", "wifi-network-target", "wifi-network-address", "wifi-check-result", "wifi-open-scale"):
         assert f'id="{element}"' in script

@@ -336,3 +336,55 @@ void testUnreadableLegacyPasswordIsNotEmpty() {
   params.init();
   assertPreviousCredentials();
 }
+
+void testCredentialReadErrorsBlockOta() {
+  seedCredentials(false);
+  params = {};
+  failedReadKey = "credentials";
+  params.init();
+  failedReadKey.clear();
+  assert(params.prepareLegacyDowngrade());
+  assert(strings.count("ssid") && strings.at("ssid") == "Old network");
+  assert(strings.count("pass") && strings.at("pass") == "old pass");
+  assert(!blobs.count("credentials"));
+  for (const char *key : {"credentials", "ssid", "pass"}) {
+    const bool legacy = strcmp(key, "credentials") != 0;
+    seedCredentials(legacy);
+    const auto previousBlobs = blobs;
+    const auto previousStrings = strings;
+    params = {};
+    failedReadKey = key;
+    if (legacy) failedPresenceKey = key;
+    params.init();
+    assert(!params.hasCredentials());
+    PullOtaManifest target, rollback;
+    target.version = "3.1.15";
+    rollback.version = "3.1.14";
+    resetOtaProbe();
+    assert(!pullOtaInstall(target, rollback));
+    assert(blobs == previousBlobs && strings == previousStrings && storageWrites == 0);
+    assert(otaError == "WiFi storage failed" && pendingStores == 0 && firmwareStreams == 0);
+    assert(!params.saveCredentials({1, "Other network", "new pass"}));
+    assert(!params.saveCredentials({}));
+    assert(blobs == previousBlobs && strings == previousStrings && storageWrites == 0);
+    failedReadKey.clear();
+    failedPresenceKey.clear();
+    params.init();
+    assertPreviousCredentials();
+  }
+  seedCredentials(true);
+  params = {};
+  failedLookupKey = "credentials";
+  params.init();
+  assert(!params.hasCredentials() && !params.prepareLegacyDowngrade() && storageWrites == 0);
+  failedLookupKey.clear();
+  params.init();
+  assertPreviousCredentials();
+  seedCredentials(false);
+  blobs.at("credentials")[0] = 2;
+  params = {};
+  params.init();
+  assert(!params.hasCredentials() && !params.prepareLegacyDowngrade());
+  assert(!params.saveCredentials({}) && storageWrites == 0);
+  assert(blobs.at("credentials")[0] == 2 && strings.at("ssid") == "Old network");
+}

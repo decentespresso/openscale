@@ -72,6 +72,7 @@ int failedWrites = 0;
 String failedWriteKey;
 String failedReadKey;
 String failedPresenceKey;
+#include "test_wifi_nvs.h"
 bool pretendWrite = false;
 struct PowerLoss {};
 int storageWrites = 0, interruptAfterWrite = 0;
@@ -87,7 +88,7 @@ struct Preferences {
   }
   size_t getBytesLength(const char *key) { return blobs.count(key) ? blobs.at(key).size() : 0; }
   size_t getBytes(const char *key, void *output, size_t capacity) {
-    if (!blobs.count(key) || blobs.at(key).size() > capacity) return 0;
+    if (failedReadKey == key || !blobs.count(key) || blobs.at(key).size() > capacity) return 0;
     const auto &data = blobs.at(key);
     memcpy(output, data.data(), data.size());
     return data.size();
@@ -766,6 +767,7 @@ int main() {
   testFailedHttpResetKeepsRecoveryTimer();
   testDhcpRecoveryInvalidatesStability();
   testUnreadableLegacyPasswordIsNotEmpty();
+  testCredentialReadErrorsBlockOta();
   testFreshProvisioningAndOpenNetwork();
 }
 '''.replace("@RESET@", reset).replace("@SAVE@", save).replace("@DEVICE@", device).replace("@INSTALL@", install) \
@@ -774,7 +776,7 @@ int main() {
     assert compiler, "g++ is required"
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
-        for name in ("Arduino.h", "Preferences.h", "WiFi.h", "esp_random.h", "esp_wifi.h"):
+        for name in ("Arduino.h", "Preferences.h", "WiFi.h", "esp_random.h", "esp_wifi.h", "nvs.h"):
             (root / name).write_text("", encoding="utf-8")
         (root / "hds_features.h").write_text("#define HDS_FEATURE_WIFI 1\n", encoding="utf-8")
         cpp, binary = root / "wifi.cpp", root / "wifi.exe"

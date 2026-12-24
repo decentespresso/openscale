@@ -71,6 +71,7 @@ Display status responses are deferred through a mailbox. The BLE callback queues
 Decent binary frames begin with model byte `0x03`. Checksums are XORs of the preceding bytes.
 
 - `0x0F` tare requires exactly seven bytes and a valid checksum. A BLE write is one command; USB resolves one frame at a time.
+- `0x1A` accepts manual (0) or smart (1) calibration. USB dispatches directly. BLE replaces the pending calibration mode under the command lock; only the main loop enters calibration. Keep calibration, beep and optional brewing masks disjoint, including across OTA deferral.
 - `0x0A`, `0x0B`, `0x25`, and `0x26` have legacy short-form compatibility in the USB length resolver. Do not make checksums universally mandatory without checking existing clients.
 - A short USB form is accepted after the receive timeout; a complete valid checksummed form takes precedence.
 - Weight, voltage, gyro, button and power-off responses calculate byte 6 from bytes 0 through 5.
@@ -130,6 +131,7 @@ Preserve response ownership: BLE replies notify `fff4`; USB replies use `Serial.
 - Keep BLE and USB response payloads identical when they use the same shared builder.
 - Do not add a WebSocket `type` field to weight snapshots; clients use its absence to identify legacy snapshot frames.
 - Keep the legacy WebSocket text `tare` command silent; JSON tare returns a status response.
+- Reject trailing non-whitespace after a WebSocket JSON command. USB text actions such as `tare`, `set`, `cal0` and `reset` match exact trimmed commands, not prefixes.
 - Treat `03 0A` as compatibility-sensitive because it covers display, power, low-power, heartbeat, soft-sleep, and the LED response.
 - Keep `0x1B` version bytes biased with `0x80`. An unbiased payload could hold `0x03`, which older firmware would read as the start of a command: a `3.10.2` target would decode to `03 0A 02`, the power-off command, and `3.11.x` would land on the timer opcode.
 
