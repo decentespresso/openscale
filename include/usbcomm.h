@@ -459,6 +459,7 @@ public:
       applyEnergyDisplayCommand(true);
 #else
       u8g2.setPowerSave(0);
+      b_u8g2Sleep = false;
 #endif
     }
     if (inputString.startsWith("oledoff")) {
@@ -467,6 +468,7 @@ public:
       applyEnergyDisplayCommand(false);
 #else
       u8g2.setPowerSave(1);
+      b_u8g2Sleep = true;
 #endif
     }
 

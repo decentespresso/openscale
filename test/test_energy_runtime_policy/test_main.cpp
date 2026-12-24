@@ -4,14 +4,6 @@
 void setUp() {}
 void tearDown() {}
 
-void testOledRedrawSkipsUnchangedFrames() {
-  OledFrameGate gate;
-  TEST_ASSERT_TRUE(gate.shouldRender(true, 1, 100));
-  TEST_ASSERT_FALSE(gate.shouldRender(true, 1, 200));
-  TEST_ASSERT_TRUE(gate.shouldRender(true, 2, 201));
-  TEST_ASSERT_TRUE(gate.shouldRender(false, 2, 202));
-}
-
 void testOledIdleTransitionsAndExplicitOffPrecedence() {
   TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(DisplayIdleMode::Active),
                           static_cast<uint8_t>(EnergyRuntimePolicy::displayMode(true, false, false, 29999)));
@@ -70,7 +62,6 @@ void testIdleDeadlineSelectsEarlierWork() {
 
 int main(int argc, char **argv) {
   UNITY_BEGIN();
-  RUN_TEST(testOledRedrawSkipsUnchangedFrames);
   RUN_TEST(testOledIdleTransitionsAndExplicitOffPrecedence);
   RUN_TEST(testCadenceRunsExactlyAtDeadlineAndAcrossRollover);
   RUN_TEST(testBatteryConfirmationUsesDistinctSamples);

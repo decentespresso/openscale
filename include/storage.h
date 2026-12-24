@@ -45,7 +45,7 @@ constexpr const char *KEY_ENERGY_POWER_CADENCE = "e_power_cad";
 constexpr const char *KEY_ENERGY_OLED_STATIC = "e_oled_static";
 
 constexpr const char *ENERGY_FEATURE_KEYS[] = {
-  "e_oled_redraw", "e_oled_idle", "e_light_sleep", "e_light_plus", "e_usb_sleep"
+  "e_oled_idle", "e_light_sleep", "e_light_plus", "e_usb_sleep"
 };
 static_assert(sizeof(ENERGY_FEATURE_KEYS) / sizeof(ENERGY_FEATURE_KEYS[0]) ==
               static_cast<size_t>(EnergyFeature::Count));

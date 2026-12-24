@@ -15,13 +15,12 @@ def main():
 #include <string>
 #include "app_prompt_state.h"
 #include "app_prompt_scroll.h"
-#include "energy_policy.h"
-#include "energy_runtime_policy.h"
 #ifndef HDS_ENABLE_ENERGY_MENU
 #define HDS_ENABLE_ENERGY_MENU 1
 #endif
 #define HDS_FEATURE_WIFI 1
 #define USB_DET 4
+#define V8_1
 constexpr int LOW = 0, HIGH = 1, BATTERY_CHARGING = 3;
 constexpr int BUTTON_CIRCLE = 1, BUTTON_SQUARE = 2;
 constexpr int WIFI_STA = 1, WL_CONNECTED = 3, U8G2_R0 = 0, U8G2_R2 = 2;
@@ -33,17 +32,15 @@ float showFullBatteryAboveVoltage = 4.2, f_displayedValue = 0;
 bool connected = false, b_ble_enabled = true, b_wifiEnabled = true;
 bool b_shutdownFailBle = false, b_screenFlipped = false, b_debug = false;
 bool b_about = false, b_timeOnTop = false, b_adc_recovery_active = false;
-bool b_heartBeatIcon = false;
+bool b_is_charging = false, usbConnected = false, squarePressed = false;
+struct { bool asleep = false; } oledTransport;
 bool b_menu = false, b_calibration = false, b_softSleep = false;
 bool b_ota = false, b_u8g2Sleep = false;
 int GPIO_power_on_with = -1;
 AppPromptState promptState;
 AppPromptScrollState appPromptScrollState;
 AppPromptState snapshotAppPrompt() { return promptState; }
-struct { uint32_t batterySampleSequence = 1; } powerCadence;
-int batteryPercent() { return 50; }
-unsigned long now = 0, t_tareStatus = 0, t_shutdownFailBle = 0;
-unsigned long t_oled_refresh = 0, i_oled_print_interval = 100;
+unsigned long now = 0, t_shutdownFailBle = 0, t_oled_refresh = 0, i_oled_print_interval = 100;
 int i_adc_recovery_count = 0;
 constexpr int ADC_ERROR_RECOVERY_COUNT = 2;
 int recoveryFrames = 0, pressensorCells = 0;
@@ -55,10 +52,7 @@ bool pressensorStreaming() { return true; }
 uint32_t pressensorShotElapsedMs() { return 1000; }
 const char *pressensorStatusText() { return "armed"; }
 const unsigned char image_ble_enabled[] = {1};
-EnergyPolicy energyPolicy;
-struct { DisplayIdleMode displayMode = DisplayIdleMode::Active; OledFrameGate oledFrames; } energyRuntime;
 struct { unsigned long elapsed() { return 0; } } stopWatch;
-struct { int getMode() { return WIFI_STA; } int status() { return WL_CONNECTED; } } WiFi;
 struct {
   bool icon = false;
   unsigned frames = 0;
@@ -87,11 +81,12 @@ struct {
   void drawCircle(int, int, int) {}
 } u8g2;
 unsigned long millis() { return now; }
-int digitalRead(int) { return HIGH; }
-bool bleHasLiveClient() { return connected; }
-long map(long x, long inMin, long inMax, long outMin, long outMax) {
-  return (x - inMin) * (outMax - outMin) / (inMax - inMin) + outMin;
+int digitalRead(int pin) {
+  if (pin == USB_DET && usbConnected) return LOW;
+  if (pin == BUTTON_SQUARE && squarePressed) return LOW;
+  return HIGH;
 }
+bool bleHasLiveClient() { return connected; }
 void drawAdcRecovery() { recoveryFrames++; recoveryText = getAdcRecoveryDisplayText(); }
 void drawPressensorCell(int, int, const char *, const char *) { pressensorCells++; }
 void drawPressensorSmall(int, int, const char *) {}
@@ -108,11 +103,10 @@ void drawAbout() {}
 void drawDebug() {}
 '''
     for signature in (
-        "uint32_t mixEnergyDisplaySignature(uint32_t signature, uint32_t value)",
-        "uint32_t mixEnergyDisplayText(uint32_t signature, const char *text)",
-        "uint32_t energyDisplaySignature(unsigned long now)",
         "bool appTextScreenAvailable()",
         "void drawBle(unsigned long now)",
+        "void updateOledOverlays(unsigned long now)",
+        "void updateOledChargingState()",
         "void updateOled()",
         "const char* getAdcRecoveryDisplayText()",
     ):
@@ -124,10 +118,7 @@ void drawDebug() {}
                           if line.startswith("+") and not line.startswith("+++"))
         source += f"void updatePressensorOled{index}() {{" + body(added, "void updatePressensorOled()") + "}\n"
     source += r'''
-void testPromptRedraw(bool redraw) {
-  const bool gatedRedraw = HDS_ENABLE_ENERGY_MENU && redraw;
-  energyRuntime.oledFrames.invalidate();
-  energyPolicy.settings.select(EnergyFeature::OledRedraw, redraw);
+void testPromptRedraw() {
   b_ble_enabled = connected = true;
   b_wifiEnabled = false;
   promptState = {};
@@ -170,7 +161,7 @@ void testPromptRedraw(bool redraw) {
     } else if (now - previousRefresh < i_oled_print_interval) {
       assert(u8g2.frames == previousFrames);
     }
-    if (elapsed == 900) assert(u8g2.frames == scrollFrames + (gatedRedraw ? 0 : 9));
+    if (elapsed == 900) assert(u8g2.frames == scrollFrames + 9);
     assert(u8g2.widthReads == widthReads);
     previousX = expectedX;
   }
@@ -189,67 +180,83 @@ void testPromptRedraw(bool redraw) {
 }
 
 int main() {
+  for (auto render : {updateOled, updatePressensorOled0}) {
+    now = t_shutdownFailBle = ~0UL - 1500;
+    t_oled_refresh = now - i_oled_print_interval;
+    b_shutdownFailBle = b_about = true;
+    render();
+    assert(b_about && b_shutdownFailBle && !b_is_charging);
+    usbConnected = squarePressed = true;
+    oledTransport.asleep = true;
+    const unsigned beforeOff = u8g2.frames;
+    now += 2900;
+    render();
+    assert(!b_about && b_shutdownFailBle && b_is_charging);
+    usbConnected = squarePressed = false;
+    now += 100;
+    render();
+    assert(!b_shutdownFailBle && !b_is_charging);
+    assert(u8g2.frames == beforeOff);
+    oledTransport.asleep = false;
+    b_u8g2Sleep = true;
+    now += 100;
+    render();
+    assert(u8g2.frames == beforeOff + 1);
+    b_u8g2Sleep = false;
+  }
   for (auto render : {updatePressensorOled0, updatePressensorOled1,
                       updatePressensorOled2, updatePressensorOled3}) {
-    for (bool redraw : {false, true}) {
-      energyPolicy.settings.select(EnergyFeature::OledRedraw, redraw);
-      energyRuntime.oledFrames.invalidate();
-      b_adc_recovery_active = false;
-      now += 1000;
-      const int cells = pressensorCells;
-      render();
-      assert(pressensorCells > cells);
-      for (int count : {1, 2}) {
-        b_adc_recovery_active = true;
-        i_adc_recovery_count = count;
-        now += 100;
-        const auto frames = u8g2.frames;
-        const int cellsBefore = pressensorCells, recoveryBefore = recoveryFrames;
-        render();
-        assert(u8g2.frames == frames + 1 && recoveryFrames == recoveryBefore + 1);
-        assert(pressensorCells == cellsBefore && !u8g2.frameOpen);
-        assert(std::strcmp(recoveryText, count == 1 ? "ADC RECOVER" : "ADC ERROR") == 0);
-      }
-      b_adc_recovery_active = false;
+    b_adc_recovery_active = false;
+    now += 1000;
+    const int cells = pressensorCells;
+    render();
+    assert(pressensorCells > cells);
+    for (int count : {1, 2}) {
+      b_adc_recovery_active = true;
+      i_adc_recovery_count = count;
       now += 100;
-      const int cellsBefore = pressensorCells;
+      const auto frames = u8g2.frames;
+      const int cellsBefore = pressensorCells, recoveryBefore = recoveryFrames;
       render();
-      assert(pressensorCells > cellsBefore);
+      assert(u8g2.frames == frames + 1 && recoveryFrames == recoveryBefore + 1);
+      assert(pressensorCells == cellsBefore && !u8g2.frameOpen);
+      assert(std::strcmp(recoveryText, count == 1 ? "ADC RECOVER" : "ADC ERROR") == 0);
     }
+    b_adc_recovery_active = false;
+    now += 100;
+    const int cellsBefore = pressensorCells;
+    render();
+    assert(pressensorCells > cellsBefore);
   }
-  for (bool redraw : {false, true}) {
-    for (unsigned cadence : {100, 200}) {
-      for (unsigned phase = 0; phase < 2000; phase += 137) {
-        energyRuntime.oledFrames.invalidate();
-        energyPolicy.settings.select(EnergyFeature::OledRedraw, redraw);
-        b_ble_enabled = true;
-        connected = true;
-        now = 10000 + phase;
-        t_oled_refresh = now - cadence;
-        updateOled();
-        assert(u8g2.icon);
-        const unsigned previousFrames = u8g2.frames;
-        connected = false;
+  for (unsigned cadence : {100, 200}) {
+    for (unsigned phase = 0; phase < 2000; phase += 137) {
+      b_ble_enabled = true;
+      connected = true;
+      now = 10000 + phase;
+      t_oled_refresh = now - cadence;
+      updateOled();
+      assert(u8g2.icon);
+      const unsigned previousFrames = u8g2.frames;
+      connected = false;
+      now += cadence;
+      updateOled();
+      assert(u8g2.frames == previousFrames + 1);
+      for (unsigned elapsed = 0; elapsed < 6000; elapsed += cadence) {
+        assert(u8g2.icon == bool((now / 1000) & 1));
         now += cadence;
         updateOled();
-        assert(u8g2.frames == previousFrames + 1);
-        for (unsigned elapsed = 0; elapsed < 6000; elapsed += cadence) {
-          assert(u8g2.icon == bool((now / 1000) & 1));
-          now += cadence;
-          updateOled();
-        }
-        connected = true;
-        now += cadence;
-        updateOled();
-        assert(u8g2.icon);
-        b_ble_enabled = false;
-        now += cadence;
-        updateOled();
-        assert(!u8g2.icon && u8g2.bitmapCalls == 0);
       }
+      connected = true;
+      now += cadence;
+      updateOled();
+      assert(u8g2.icon);
+      b_ble_enabled = false;
+      now += cadence;
+      updateOled();
+      assert(!u8g2.icon && u8g2.bitmapCalls == 0);
     }
   }
-  for (bool redraw : {false, true}) testPromptRedraw(redraw);
+  testPromptRedraw();
 }
 '''
     compiler = shutil.which("g++")

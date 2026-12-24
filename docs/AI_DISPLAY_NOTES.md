@@ -22,11 +22,11 @@ The default `V8_1` configuration selects hardware SPI and an SH1106-family 128x6
 
 A request that calls the panel “SSD1306” may be referring generically to the OLED. Do not change the constructor, bus, or pins for a layout-only request. Confirm the target PCB and controller before changing display hardware macros.
 
-The software-SPI constructor branches in `include/display.h` are not fully mutually exclusive. If that path is touched, first ensure preprocessing can instantiate exactly one global `u8g2` object.
+Software SPI selects the SH1106 constructor for SH1106/SH1116 and the SSD1306 constructor otherwise. Each board profile must instantiate exactly one global `u8g2` object.
 
 ## Rendering Ownership
 
-The constructors use U8g2 page-buffer mode. A complete frame owns this pattern:
+The constructors use a 1,024-byte U8g2 full buffer. A complete frame still owns this pattern:
 
 ```cpp
 u8g2.firstPage();
@@ -35,7 +35,8 @@ do {
 } while (u8g2.nextPage());
 ```
 
-The page body can execute more than once. It must be deterministic.
+The page body runs once with the full buffer. Keep it deterministic so a paged
+constructor can still be used for comparison or on a memory-constrained board.
 
 Do not perform these operations inside a page body:
 
@@ -51,6 +52,19 @@ Calculate a state snapshot before `firstPage()`, then render it inside the loop.
 Do not nest page loops. A helper called from `updateOled()` draws into the existing frame and must not call `firstPage()` or `nextPage()`.
 
 All `u8g2.*`, SPI, I2C, and display-power operations remain on the main loop task. AsyncTCP and WebSocket callbacks may update protected state or queue work, but must not render.
+
+Use `oledTransport.asleep` on the main task to skip rendering. It follows power
+commands accepted by the U8x8 driver, not the requested `b_u8g2Sleep` status.
+Wake makes the next weighing or charging frame due, restarts App Text scrolling
+and marks the current menu dirty. Never skip control work (including calibration
+or discovery) just because the display is asleep.
+
+All builds compare rendered pixels in `include/oled_transport.h`. For each
+128-byte row, U8x8 sends the span from the first changed tile to the last,
+using the original driver for addressing. No GUI-field signature is needed.
+Initialization, power or flip commands and unsupported writes invalidate the
+shadow. The first frame at least one second after the last repair sends all
+rows again, even if the image is unchanged.
 
 ## Main Weighing Frame
 
@@ -165,8 +179,10 @@ Check every persistent icon against both rotations and all connection states.
 `drawBatteryIcon(now)` selects the charging bolt from `BATTERY_CHARGING`, not
 USB presence. The weighing and charging screens share its battery buckets,
 first-reading guard and low-battery blink. `chargingOLED()` refreshes at 500 ms.
-Keep the legacy `b_is_charging` USB-control assignment in `drawBattery()` separate
-from this display decision; an icon change must not alter standby or wake guards.
+Keep the legacy `b_is_charging` USB-control assignment in `updateOledChargingState()`
+separate from this display decision. Update it before rendering, even if the frame
+is skipped. Resolve About dismissal and shutdown-warning expiry before choosing
+overlays, never from a draw helper that can run once per page.
 
 For a full-screen transient overlay:
 
@@ -299,6 +315,7 @@ Run:
 
 ```sh
 pio run -e esp32s3
+python tools/check_oled_transport.py
 ```
 
 When persistent settings change:

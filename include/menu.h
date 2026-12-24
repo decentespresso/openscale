@@ -271,7 +271,7 @@ const Menu *const powerMenu[] = { &menuPowerBack, &menuAutoSleep, &menuQuickBoot
                                   &menuWakeOnWeight,
 #endif
 #if HDS_ENABLE_ENERGY_MENU
-                                  &menuEnergyOledRedraw, &menuEnergyOledIdle,
+                                  &menuEnergyOledIdle,
                                   &menuEnergyLightSleep,
                                   &menuEnergyUsbSleepTest,
 #endif
@@ -326,7 +326,6 @@ int totalPages = currentMenuSize / linesPerPage + 1;
 void exitMenu() {
   invalidateMenuFrame();
   u8g2.setFont(FONT_M);
-  invalidateEnergyOledFrame();
   u8g2.firstPage();
   do {
     u8g2.drawStr(AC((char *)"Exit Menu"), AM(), (char *)"Exit Menu");
@@ -366,7 +365,6 @@ void toggleAppText() {
   const bool stored = saveAppTextEnabled(enabled);
   updateToggleLabel(menuAppTextLabel, appTextIsEnabled());
   showStoredAction("App Text", enabled, stored);
-  invalidateEnergyOledFrame();
 }
 
 #if HDS_ENABLE_GRINDER || HDS_ENABLE_PRESSENSOR
@@ -477,9 +475,6 @@ void showWifiStatus() {
   const char *nameLine2 =
     mdnsNameSplitOledLine1(wifiDeviceName(), nameLine1, sizeof(nameLine1));
 
-#if HDS_ENABLE_ENERGY_MENU
-  invalidateEnergyOledFrame();
-#endif
   u8g2.firstPage();
   do {
 
@@ -550,7 +545,6 @@ void showStatus() {
            grinderSettings.targetGrams);
 #endif
 
-  invalidateEnergyOledFrame();
   u8g2.firstPage();
   do {
     u8g2.setFont(u8g2_font_6x12_tr);
@@ -709,7 +703,6 @@ void grinderDrawPlugList(uint8_t selected) {
   const uint8_t total = grinderRuntime.discoveredCount + 1;
   const uint8_t rows = 6;
   uint8_t first = (selected / rows) * rows;
-  invalidateEnergyOledFrame();
   u8g2.firstPage();
   do {
     u8g2.setFont(u8g2_font_5x8_tr);
@@ -795,9 +788,9 @@ static inline float grinderClampDraft(float value, float minValue, float maxValu
 }
 
 static inline void grinderDrawNumberEditor(const char *title, float value, uint8_t selected, const char *unit) {
+  if (oledTransport.asleep) return;
   char valueLine[24];
   snprintf(valueLine, sizeof(valueLine), "%.1f%s Save", value, unit);
-  invalidateEnergyOledFrame();
   u8g2.firstPage();
   do {
     u8g2.setFont(u8g2_font_6x12_tr);
@@ -1044,7 +1037,6 @@ void calibrationShowFailure(CalibrationRejectReason reason) {
   const char *displayText = calibrationRejectReasonDisplayText(reason);
   Serial.print(F("Calibration failed: "));
   Serial.println(reasonText);
-  invalidateEnergyOledFrame();
   u8g2.firstPage();
   u8g2.setFont(FONT_S);
   do {
@@ -1062,7 +1054,6 @@ void calibrationShowFailure(CalibrationRejectReason reason) {
 
 void calibrationShowUsbWarning() {
   Serial.println(F("Calibration warning: USB connected"));
-  invalidateEnergyOledFrame();
   u8g2.firstPage();
   u8g2.setFont(FONT_S);
   do {
@@ -1241,7 +1232,7 @@ void calibration(int input) {
           b_calibrationZeroCaptured = false;
         }
         calibrationEnsureSampleWindow();
-        invalidateEnergyOledFrame();
+        if (oledTransport.asleep) return;
         u8g2.firstPage();
         do {
           if (b_screenFlipped)
@@ -1292,7 +1283,6 @@ void calibration(int input) {
       }
       if (input == 1) {
         calibrationEnsureSampleWindow();
-        invalidateEnergyOledFrame();
         u8g2.firstPage();
         u8g2.setFont(FONT_S);
         do {
@@ -1316,7 +1306,6 @@ void calibration(int input) {
         calibrationShowUsbWarning();
       }
       if (input == 0) {
-        invalidateEnergyOledFrame();
         u8g2.firstPage();
         u8g2.setFont(FONT_S);
         do {
@@ -1331,7 +1320,6 @@ void calibration(int input) {
 #endif
         delay(2000);
       }
-      invalidateEnergyOledFrame();
       u8g2.firstPage();
       u8g2.setFont(FONT_S);
       do {
@@ -1345,7 +1333,6 @@ void calibration(int input) {
       buzzer.off();
 #endif
       delay(1000);
-      invalidateEnergyOledFrame();
       u8g2.firstPage();
       u8g2.setFont(FONT_S);
       do {
@@ -1360,7 +1347,6 @@ void calibration(int input) {
 #endif
       delay(1000);
 
-      invalidateEnergyOledFrame();
       u8g2.firstPage();
       u8g2.setFont(FONT_S);
       do {
@@ -1375,7 +1361,6 @@ void calibration(int input) {
 #endif
       delay(1000);
 
-      invalidateEnergyOledFrame();
       u8g2.firstPage();
       u8g2.setFont(FONT_S);
       do {
@@ -1410,7 +1395,6 @@ void calibration(int input) {
       Serial.print(F(" valid="));
       Serial.println(calibrationZeroCapture.validSamples);
       Serial.println(F("0g calibration done"));
-      invalidateEnergyOledFrame();
       u8g2.firstPage();
       u8g2.setFont(FONT_S);
       do {
@@ -1434,7 +1418,6 @@ void calibration(int input) {
         snprintf(buffer, sizeof(buffer), "Place %s weight",
                  weights[i_cal_weight]);
 
-        invalidateEnergyOledFrame();
         u8g2.firstPage();
         u8g2.setFont(FONT_S);
         do {
@@ -1449,7 +1432,6 @@ void calibration(int input) {
 #endif
         delay(1000);
 
-        invalidateEnergyOledFrame();
         u8g2.firstPage();
         u8g2.setFont(FONT_S);
         do {
@@ -1464,7 +1446,6 @@ void calibration(int input) {
 #endif
         delay(1000);
 
-        invalidateEnergyOledFrame();
         u8g2.firstPage();
         u8g2.setFont(FONT_S);
         do {
@@ -1479,7 +1460,6 @@ void calibration(int input) {
 #endif
         delay(1000);
 
-        invalidateEnergyOledFrame();
         u8g2.firstPage();
         u8g2.setFont(FONT_S);
         do {
@@ -1543,7 +1523,6 @@ void calibration(int input) {
         Serial.print(F("New calibration value c: "));
         Serial.println(trim(c_calval));
 
-        invalidateEnergyOledFrame();
         u8g2.firstPage();
         u8g2.setFont(FONT_S);
         do {
@@ -1604,7 +1583,6 @@ void showAbout() {
 #endif
   b_showAbout = true;
   u8g2.setFont(FONT_S);
-  invalidateEnergyOledFrame();
   u8g2.firstPage();
   do {
     u8g2.setFont(FONT_S);
@@ -1625,7 +1603,6 @@ void showAbout() {
 
 void showLogo() {
   b_showLogo = true;
-  invalidateEnergyOledFrame();
   u8g2.firstPage();
 
   do {
@@ -1688,7 +1665,6 @@ void showLogo() {
 
 void enableDebug() {
   u8g2.setFont(FONT_M);
-  invalidateEnergyOledFrame();
   u8g2.firstPage();
   do {
     u8g2.drawStr(AC((char *)"Exit Menu"), AM(), (char *)"Exit Menu");
@@ -1898,6 +1874,7 @@ void showMenu() {
 #if HDS_ENABLE_GRINDER
   if (grinderRenderPlugSelection()) return;
 #endif
+  if (oledTransport.asleep) return;
   if (renderMenuInfoPage()) return;
   const unsigned long now = millis();
   if (!menuFrameNeedsRender(now)) return;
@@ -1910,7 +1887,6 @@ void showMenu() {
 
   u8g2.setFont(FONT_S);
   const int buttonIndicatorWidth = u8g2.getStrWidth(">");
-  invalidateEnergyOledFrame();
   u8g2.firstPage();
   do {
     if (actionMessageVisible) {

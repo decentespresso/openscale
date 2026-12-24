@@ -86,7 +86,7 @@ void buttonCircle_DoubleClicked() {}
 void buttonSquare_DoubleClicked() {}
 void buttonCircle_LongPressed();
 void buttonSquare_LongPressed();
-void chargingOLED(int, float) { ++chargingFrames; }
+void chargingOLED() { ++chargingFrames; }
 int batteryPercent() { return 50; }
 bool refreshScaleDatasetAfterDiscontinuity(const char*) { return true; }
 bool tareScaleWhenAdcReady(const char*) { return true; }

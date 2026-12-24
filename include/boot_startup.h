@@ -8,6 +8,7 @@
 #endif
 
 void initializeBootDisplay() {
+  installOledTransport();
   u8g2.begin();
   b_u8g2Sleep = false;
   u8g2.enableUTF8Print();
@@ -22,7 +23,6 @@ void renderBootLogo() {
   else
     u8g2.setDisplayRotation(U8G2_R2);
 
-  invalidateEnergyOledFrame();
   u8g2.firstPage();
   do {
     u8g2.setFont(u8g2_font_logisoso22_tf);

@@ -86,9 +86,6 @@ void processOtaDisplayUpdate() {
     wifiReleaseExternalOperation();
   }
 
-#if HDS_ENABLE_ENERGY_MENU
-  invalidateEnergyOledFrame();
-#endif
   u8g2.firstPage();
   u8g2.setFont(FONT_S);
   if (b_screenFlipped)

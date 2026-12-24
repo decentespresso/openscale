@@ -12,36 +12,35 @@
 #if defined(ESP8266) || defined(ESP32) || defined(AVR) || defined(ARDUINO_ARCH_RP2040)
 #ifdef HW_I2C
 #ifdef SSD1306
-U8G2_SSD1306_128X64_NONAME_1_HW_I2C u8g2(U8G2_R0, OLED_RST);
+U8G2_SSD1306_128X64_NONAME_F_HW_I2C u8g2(U8G2_R0, OLED_RST);
 #endif
 #ifdef SSD1312
-U8G2_SSD1312_128X64_NONAME_1_HW_I2C u8g2(U8G2_R0, OLED_RST);
+U8G2_SSD1312_128X64_NONAME_F_HW_I2C u8g2(U8G2_R0, OLED_RST);
 #endif
 #if defined(SH1106) || defined(SH1116)
-U8G2_SH1106_128X64_NONAME_1_HW_I2C u8g2(U8G2_R0, OLED_RST);
+U8G2_SH1106_128X64_NONAME_F_HW_I2C u8g2(U8G2_R0, OLED_RST);
 #endif
 #endif
 #ifdef HW_SPI
 #ifdef SSD1306
-U8G2_SSD1306_128X64_NONAME_1_4W_HW_SPI u8g2(U8G2_R0, OLED_CS, OLED_DC, OLED_RST);
+U8G2_SSD1306_128X64_NONAME_F_4W_HW_SPI u8g2(U8G2_R0, OLED_CS, OLED_DC, OLED_RST);
 #endif
 #if defined(SH1106) || defined(SH1116)
-U8G2_SH1106_128X64_NONAME_1_4W_HW_SPI u8g2(U8G2_R0, OLED_CS, OLED_DC, OLED_RST);
+U8G2_SH1106_128X64_NONAME_F_4W_HW_SPI u8g2(U8G2_R0, OLED_CS, OLED_DC, OLED_RST);
 #endif
 #endif
 #ifdef SW_SPI
 #if defined(SH1106) || defined(SH1116)
-U8G2_SH1106_128X64_NONAME_1_4W_SW_SPI u8g2(U8G2_R0, OLED_SCLK, OLED_SDIN, OLED_CS, OLED_DC, OLED_RST);
+U8G2_SH1106_128X64_NONAME_F_4W_SW_SPI u8g2(U8G2_R0, OLED_SCLK, OLED_SDIN, OLED_CS, OLED_DC, OLED_RST);
+#else
+U8G2_SSD1306_128X64_NONAME_F_4W_SW_SPI u8g2(U8G2_R0, OLED_SCLK, OLED_SDIN, OLED_CS, OLED_DC, OLED_RST);
 #endif
 #endif
 #ifdef SW_SPI_OLD
-U8G2_SSD1306_128X64_NONAME_1_4W_SW_SPI u8g2(U8G2_R0, 13, 11, 10, 9, 8);
-#endif
-#ifdef SW_SPI
-U8G2_SSD1306_128X64_NONAME_1_4W_SW_SPI u8g2(U8G2_R0, OLED_SCLK, OLED_SDIN, OLED_CS, OLED_DC, OLED_RST);
+U8G2_SSD1306_128X64_NONAME_F_4W_SW_SPI u8g2(U8G2_R0, 13, 11, 10, 9, 8);
 #endif
 #ifdef SW_I2C
-U8G2_SSD1306_128X64_NONAME_1_SW_I2C u8g2(U8G2_R0, OLED_SCL, OLED_SDA, U8X8_PIN_NONE);
+U8G2_SSD1306_128X64_NONAME_F_SW_I2C u8g2(U8G2_R0, OLED_SCL, OLED_SDA, U8X8_PIN_NONE);
 #endif
 #endif
 #define FONT_L u8g2_font_logisoso24_tf
@@ -93,10 +92,27 @@ static inline void formatFloatSafe(char* buffer, size_t len, float value, int pr
 }
 
 
+inline void invalidateMenuFrame();
+
+inline uint8_t handleOledMessage(u8x8_t *display, uint8_t message, uint8_t value, void *data) {
+  const bool wasAsleep = oledTransport.asleep;
+  const uint8_t handled = oledTransport.send(display, message, value, data);
+  if (wasAsleep && !oledTransport.asleep) {
+    t_oled_refresh = millis() - OLED_CHARGING_INTERVAL_MS;
+    appPromptScrollState = {};
+    invalidateMenuFrame();
+  }
+  return handled;
+}
+
+inline void installOledTransport() {
+  auto *display = u8g2.getU8x8();
+  if (display->display_cb == handleOledMessage) return;
+  oledTransport.driver = display->display_cb;
+  display->display_cb = handleOledMessage;
+}
+
 void refreshOLED(char* input) {
-#if HDS_ENABLE_ENERGY_MENU
-  invalidateEnergyOledFrame();
-#endif
   u8g2.firstPage();
   u8g2.setFont(FONT_M);
   do {
@@ -105,9 +121,6 @@ void refreshOLED(char* input) {
 }
 
 void refreshOLED(char* input, const uint8_t* font) {
-#if HDS_ENABLE_ENERGY_MENU
-  invalidateEnergyOledFrame();
-#endif
   u8g2.firstPage();
   u8g2.setFont(font);
   do {
@@ -116,9 +129,6 @@ void refreshOLED(char* input, const uint8_t* font) {
 }
 
 void refreshOLED(char* input1, char* input2) {
-#if HDS_ENABLE_ENERGY_MENU
-  invalidateEnergyOledFrame();
-#endif
   u8g2.firstPage();
   u8g2.setFont(FONT_M);
   do {
@@ -128,9 +138,6 @@ void refreshOLED(char* input1, char* input2) {
 }
 
 void refreshOLED(char* input1, char* input2, const uint8_t* font) {
-#if HDS_ENABLE_ENERGY_MENU
-  invalidateEnergyOledFrame();
-#endif
   u8g2.firstPage();
   u8g2.setFont(font);
   do {
@@ -140,9 +147,6 @@ void refreshOLED(char* input1, char* input2, const uint8_t* font) {
 }
 
 void refreshOLED(int input0, char* input1, char* input2) {
-#if HDS_ENABLE_ENERGY_MENU
-  invalidateEnergyOledFrame();
-#endif
   u8g2.firstPage();
   u8g2.setFont(FONT_M);
   do {
@@ -153,9 +157,6 @@ void refreshOLED(int input0, char* input1, char* input2) {
 }
 
 void refreshOLED(char* input1, char* input2, char* input3) {
-#if HDS_ENABLE_ENERGY_MENU
-  invalidateEnergyOledFrame();
-#endif
   u8g2.firstPage();
   u8g2.setFont(FONT_S);
   do {
@@ -166,9 +167,6 @@ void refreshOLED(char* input1, char* input2, char* input3) {
 }
 
 void refreshOLED(char* input1, char* input2, char* input3, const uint8_t* font) {
-#if HDS_ENABLE_ENERGY_MENU
-  invalidateEnergyOledFrame();
-#endif
   u8g2.firstPage();
   u8g2.setFont(font);
   do {

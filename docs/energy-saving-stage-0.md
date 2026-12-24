@@ -2,9 +2,11 @@
 
 The Energy Saving menu is compiled by `HDS_ENABLE_ENERGY_MENU=1`. The dedicated `esp32s3-energy-menu` environment and custom builds selecting `energy-menu` use the PM-capable environment.
 
-The menu contains `Back`, `OLED Redraw`, `OLED Idle`, `Light Sleep`, and `USB Sleep Test`. All settings are persistent and each setting defaults to off. The `Light Sleep` row toggles between `o` (off) and `x` (on). Enabling it selects the aggressive Light Sleep+ implementation; there is no separate `+` menu state. The responsive implementation remains in code. Previously saved responsive settings remain effective until Light Sleep is toggled off and on.
+The menu contains `Back`, `OLED Idle`, `Light Sleep`, and `USB Sleep Test`. All settings are persistent and each setting defaults to off. The `Light Sleep` row toggles between `o` (off) and `x` (on). Enabling it selects the aggressive Light Sleep+ implementation; there is no separate `+` menu state. The responsive implementation remains in code. Previously saved responsive settings remain effective until Light Sleep is toggled off and on.
 
-Energy schema version 10 preserves the four visible settings and adds the hidden `LightSleepPlus` profile bit. Devices upgrading directly from schemas 5 through 9 with Light Sleep enabled migrate to Light Sleep+ so the previously selected power behavior is preserved. Schema 5 introduced `e_light_sleep`; schemas 5 through 9 used aggressive semantics. An existing profile bit is preserved. Invalid or missing Boolean values use their safe defaults, and the migration writes its marker only after all writes and removals succeed.
+All builds automatically skip unchanged OLED rows and send only the changed span of other rows between periodic full refreshes. This replaces the optional redraw signature. `OLED Idle` still controls dimming and automatic display sleep independently.
+
+Energy schema version 10 preserves the three visible settings and the hidden `LightSleepPlus` profile bit. Devices upgrading directly from schemas 5 through 9 with Light Sleep enabled migrate to Light Sleep+ so the previously selected power behavior is preserved. Schema 5 introduced `e_light_sleep`; schemas 5 through 9 used aggressive semantics. An existing profile bit is preserved. Invalid or missing Boolean values use their safe defaults, and the migration writes its marker only after all writes and removals succeed.
 
 Power cadence is always active in stock and Energy Menu builds. Auto-off evaluation runs once per second, charging checks run every 200 ms, and low-battery shutdown requires two distinct battery samples.
 

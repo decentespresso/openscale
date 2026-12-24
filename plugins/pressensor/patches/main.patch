@@ -203,7 +203,7 @@ index b3c0569..916909c 100644
 +  const uint8_t total = pressensorScanListCount() + 1;
 +  const uint8_t rows = 4;
 +  const uint8_t first = (selected / rows) * rows;
-+  invalidateEnergyOledFrame();
++  if (oledTransport.asleep) return;
 +  u8g2.firstPage();
 +  do {
 +    u8g2.setFont(u8g2_font_5x8_tr);
@@ -380,13 +380,14 @@ index b3c0569..916909c 100644
  #endif
      }
      currentIndex = 0;
-@@ -1863,6 +2076,9 @@ void showMenu() {
+@@ -1863,7 +2076,10 @@ void showMenu() {
  #if HDS_ENABLE_GRINDER
    if (grinderRenderPlugSelection()) return;
  #endif
 +#if HDS_ENABLE_PRESSENSOR
 +  if (pressensorRenderSensorSelection()) return;
 +#endif
+   if (oledTransport.asleep) return;
    if (renderMenuInfoPage()) return;
    const unsigned long now = millis();
    if (!menuFrameNeedsRender(now)) return;
@@ -1627,7 +1628,7 @@ index 6c2390f..db7841a 100644
  #if HDS_ENABLE_GRINDER
          grinderRuntimeTick(f_displayedValue, grinderFastWeightSequence != priorWeightSequence);
  #endif
-@@ -2899,6 +2918,123 @@ void drawGrinder() {
+@@ -2899,6 +2918,127 @@ void drawGrinder() {
  }
  #endif
 
@@ -1664,10 +1665,14 @@ index 6c2390f..db7841a 100644
 +    updateOled();
 +    return;
 +  }
-+  if (millis() - t_oled_refresh < i_oled_print_interval) {
++  const unsigned long now = millis();
++  if (now - t_oled_refresh < i_oled_print_interval) {
 +    return;
 +  }
-+  t_oled_refresh = millis();
++  t_oled_refresh = now;
++  updateOledOverlays(now);
++  updateOledChargingState();
++  if (oledTransport.asleep) return;
 +
 +  const float bar = pressensorShot.liveBar;
 +  const float weight = f_displayedValue;

@@ -78,6 +78,8 @@ operation rather than preventing weighing.
 
 Energy-menu settings use `energy_schema` and `ENERGY_FEATURE_KEYS` in `include/storage.h`, independently of the base settings schema. Missing or invalid booleans receive validated defaults.
 
+The retired `e_oled_redraw` key is neither read nor overwritten. Pixel filtering is automatic. Remaining settings keep their named keys, not a persisted bitmap, so this does not change the stored schema.
+
 App Text stores only its local opt-in. Its text, cancellation, and BLE session
 remain in protected RAM. Missing or invalid `app_text` receives the Off default;
 the menu saves before applying a runtime change.

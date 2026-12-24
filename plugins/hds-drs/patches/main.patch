@@ -904,7 +904,7 @@ index bd5b6ea0b74d2716a68532a308fdc2032d76eccf..d7e8962e6cefdf36ff337c17c63aeead
    &menuPower,
  #if HDS_ENABLE_GRINDER
 @@ -364,7 +413,7 @@ void toggleAppText() {
-   invalidateEnergyOledFrame();
+   showStoredAction("App Text", enabled, stored);
  }
  
 -#if HDS_ENABLE_GRINDER || HDS_ENABLE_PRESSENSOR
@@ -930,14 +930,13 @@ index bd5b6ea0b74d2716a68532a308fdc2032d76eccf..d7e8962e6cefdf36ff337c17c63aeead
  #if HDS_ENABLE_GRINDER
    grinderFlushSettingsIfDirty();
    grinderSettings.enabled = false;
-@@ -410,6 +470,10 @@ void toggleIntegration(IntegrationMode mode) {
+@@ -410,6 +470,9 @@ void toggleIntegration(IntegrationMode mode) {
    pressensorSettings.enabled = next == IntegrationMode::Pressensor;
    pressensorShot.pressureReady = true;
    if (pressensorSettings.enabled) pressensorApplyLinkTarget();
 +#endif
 +#if HDS_ENABLE_HDS_DRS
 +  hdsDrsRefreshSnapshots();
-+  invalidateEnergyOledFrame();
  #endif
    refreshMenuRows();
    showStoredAction("Integration", next != IntegrationMode::None, true);
@@ -1696,7 +1695,7 @@ index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426
            bool tareDone = tareScaleWhenAdcReady("remote tare", true);
            if (tareDone) {
              Serial.print("Tare by remote command");
-@@ -2734,12 +2809,92 @@ void chargingOLED(int perc, float voltage) {
+@@ -2734,19 +2809,50 @@ void chargingOLED() {
  }
  
  
@@ -1706,9 +1705,6 @@ index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426
 +static DrsContainerNotice drsContainerNoticeAt(unsigned long now);
 +static void drawDrsContainerNotice(DrsContainerNotice notice);
 +static void drawDrsOledPage(unsigned long now, DrsContainerNotice containerNotice);
-+#if HDS_ENABLE_ENERGY_MENU
-+static uint32_t drsOledSignature(uint32_t signature, DrsContainerNotice containerNotice);
-+#endif
 +
 +static DrsContainerNotice drsContainerNoticeAt(unsigned long now) {
 +  if (drsContainerCapture) return DrsContainerNotice::Capture;
@@ -1720,62 +1716,23 @@ index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426
 +  }
 +  return DrsContainerNotice::None;
 +}
-+
-+#if HDS_ENABLE_ENERGY_MENU
-+static uint32_t mixDrsOledValue(uint32_t signature, float value, int precision = i_decimal_precision) {
-+  char text[16];
-+  formatFloatSafe(text, sizeof(text), value, precision);
-+  return mixEnergyDisplayText(signature, text);
-+}
-+
-+static uint32_t drsOledSignature(uint32_t signature, DrsContainerNotice containerNotice) {
-+  if (containerNotice != DrsContainerNotice::None) {
-+    signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(containerNotice) + 2);
-+    if (containerNotice == DrsContainerNotice::Capture) {
-+      return mixDrsOledValue(signature, f_displayedValue);
-+    }
-+    if (containerNotice == DrsContainerNotice::Saved) {
-+      return mixDrsOledValue(signature, drsContainerWeight);
-+    }
-+    return signature;
-+  }
-+  signature = mixEnergyDisplaySignature(signature, b_extraction ? 2 : 1);
-+  signature = mixEnergyDisplaySignature(signature, drsBrewMode);
-+  if (b_extraction) {
-+    signature = mixEnergyDisplaySignature(signature, drsBrewResult.valid);
-+    if (drsBrewResult.valid) {
-+      signature = mixDrsOledValue(signature, drsBrewResult.weight);
-+      signature = mixDrsOledValue(signature, drsBrewResult.ratio);
-+      signature = mixDrsOledValue(signature, drsBrewResult.averageFlow, 2);
-+      signature = mixDrsOledValue(signature, drsBrewResult.peakFlow, 2);
-+      return mixEnergyDisplaySignature(signature, drsBrewResult.seconds);
-+    }
-+    signature = mixDrsOledValue(signature, drsExtractionWeight);
-+    signature = mixDrsOledValue(signature, f_flow_rate);
-+    signature = mixDrsOledValue(signature, f_weight_dose);
-+    signature = mixDrsOledValue(signature, hdsDrsBrewRatio());
-+    signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(hdsDrsTargetState()));
-+    signature = mixEnergyDisplaySignature(signature, drsBrewMode && drsBrewCapture.hasDrink);
-+    return mixEnergyDisplaySignature(signature, t_extraction_first_drop);
-+  }
-+  const bool containerApplies = hdsDrsContainerApplies(f_displayedValue);
-+  signature = mixEnergyDisplaySignature(signature, containerApplies);
-+  return containerApplies ? mixDrsOledValue(signature, hdsDrsPureWeight(f_displayedValue)) : signature;
-+}
-+#endif
 +#endif
 +
  void updateOled() {
+   const unsigned long frameNow = millis();
+   const bool refreshDue = frameNow - t_oled_refresh >= i_oled_print_interval;
+   if (refreshDue) {
+     updateOledOverlays(frameNow);
+     updateOledChargingState();
+     t_oled_refresh = frameNow;
+   }
+   if (oledTransport.asleep) return;
    const AppPromptState promptFrame = snapshotAppPrompt();
 -  const float stockWeight = f_displayedValue;
 -  const bool showStock = !b_debug && !b_adc_recovery_active;
 -  const bool showPrompt = promptFrame.active && appTextScreenAvailable();
-   const unsigned long frameNow = millis();
 +#if HDS_ENABLE_HDS_DRS
 +  const bool drsActive = hdsDrsIsActive();
-+  if (drsActive && b_shutdownFailBle && frameNow - t_shutdownFailBle >= 3000) {
-+    b_shutdownFailBle = false;
-+  }
 +  const float stockWeight = drsActive && b_extraction && drsExtractionWeight > OVER_WEIGHT
 +      ? drsExtractionWeight : f_displayedValue;
 +  const bool showPrompt = promptFrame.active && appTextScreenAvailable() &&
@@ -1792,17 +1749,6 @@ index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426
    const bool promptChanged = showPrompt != appPromptScrollState.visible ||
      (showPrompt && promptFrame.displayGeneration != appPromptScrollState.generation);
    if (promptChanged) {
-@@ -2767,6 +2922,10 @@ void updateOled() {
-         signature = mixEnergyDisplayText(signature, promptFrame.text);
-         signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(promptX));
-       }
-+#if HDS_ENABLE_HDS_DRS
-+      signature = mixEnergyDisplaySignature(signature, showDrs | ((stockWeight > OVER_WEIGHT) << 1));
-+      if (showDrs) signature = drsOledSignature(signature, containerNotice);
-+#endif
-       if (!energyRuntime.oledFrames.shouldRender(
-             true, signature, frameNow, 1000)) {
-         return;
 @@ -2782,30 +2941,35 @@ void updateOled() {
          u8g2.setDisplayRotation(U8G2_R2);
        u8g2.setFontMode(1);
@@ -2037,7 +1983,7 @@ index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426
 +#endif
 +
  void drawShutdownFail() {
-   if (b_shutdownFailBle && millis() - t_shutdownFailBle < 3000 && millis() - t_menuExitTime > 1000) {
+   if (b_shutdownFailBle && t_oled_refresh - t_menuExitTime > 1000) {
      u8g2.setFont(FONT_S);
 diff --git a/tools/test_hds_drs_extraction.py b/tools/test_hds_drs_extraction.py
 new file mode 100644
@@ -2500,7 +2446,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..61f1228361e91cafb00cb9c8ecb30cda8f950d04
 --- /dev/null
 +++ b/tools/test_hds_drs_handoff.py
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,127 @@
 +import os
 +from pathlib import Path
 +import shutil
@@ -2536,7 +2482,6 @@ index 0000000000000000000000000000000000000000..61f1228361e91cafb00cb9c8ecb30cda
 +float hdsDrsDefaultDose() { return 18.0f; }
 +void hdsDrsTimerReset() { timerRunning = false; }
 +void hdsDrsRefreshSnapshots() { ++snapshotUpdates; }
-+void invalidateEnergyOledFrame() {}
 +'''
 +    for signature in ("inline bool hdsDrsIsActive()", "inline void hdsDrsExitExtraction()",
 +                      "inline void hdsDrsCancelContainerCapture()"):
@@ -2634,7 +2579,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d577350fbe0f0
 --- /dev/null
 +++ b/tools/test_hds_drs_oled.py
-@@ -0,0 +1,314 @@
+@@ -0,0 +1,309 @@
 +from pathlib import Path
 +import re
 +import shutil
@@ -2665,6 +2610,9 @@ index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d5773
 +constexpr int u8g2_font_open_iconic_www_1x_t = 4;
 +constexpr int WIFI_STA = 1, WIFI_AP = 2, WL_CONNECTED = 3;
 +constexpr int U8G2_R0 = 0, U8G2_R2 = 2, BATTERY_CHARGING = 3, LOW = 0;
++constexpr int BUTTON_SQUARE = 2;
++bool b_is_charging = false;
++struct { bool asleep = false; } oledTransport;
 +constexpr unsigned char image_battery_0[1] = {}, image_battery_1[1] = {}, image_battery_2[1] = {};
 +constexpr unsigned char image_battery_3[1] = {}, image_battery_4[1] = {};
 +constexpr unsigned char image_battery_charging[1] = {}, image_ble_enabled[1] = {};
@@ -2688,8 +2636,6 @@ index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d5773
 +struct { bool hasDrink = false; } drsBrewCapture;
 +struct { unsigned long elapsed() { return 0; } } stopWatch;
 +struct { unsigned batterySampleSequence = 0; } powerCadence;
-+EnergyPolicy energyPolicy;
-+struct { DisplayIdleMode displayMode = DisplayIdleMode::Active; OledFrameGate oledFrames; } energyRuntime;
 +AppPromptState promptState;
 +AppPromptScrollState appPromptScrollState;
 +struct {
@@ -2773,10 +2719,6 @@ index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d5773
 +DrsTargetState hdsDrsTargetState() { return targetState; }
 +AppPromptState snapshotAppPrompt() { return promptState; }
 +bool appTextScreenAvailable() { return !b_shutdownFailBle && !b_adc_recovery_active; }
-+uint32_t energyDisplaySignature(unsigned long) {
-+  return static_cast<uint32_t>(f_displayedValue * 10) + (b_shutdownFailBle ? 1 : 0) +
-+         (b_adc_recovery_active ? 2 : 0);
-+}
 +using WeighingFrame = float;
 +float prepareWeighingFrame(float value, unsigned long, bool) { return value; }
 +void drawWeight(float value, int = -1) { u8g2.drawStr(0, 0, value > OVER_WEIGHT ? "Over Weight" : "Stock"); }
@@ -2799,11 +2741,9 @@ index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d5773
 +    formatter = "static inline void formatFloatSafe(char* buffer, size_t len, float value, int precision)"
 +    source += formatter + " {" + body(display, formatter) + "}\n"
 +    for signature in (
-+        "uint32_t mixEnergyDisplaySignature(uint32_t signature, uint32_t value)",
-+        "uint32_t mixEnergyDisplayText(uint32_t signature, const char *text)",
 +        "static DrsContainerNotice drsContainerNoticeAt(unsigned long now)",
-+        "static uint32_t mixDrsOledValue(uint32_t signature, float value, int precision = i_decimal_precision)",
-+        "static uint32_t drsOledSignature(uint32_t signature, DrsContainerNotice containerNotice)",
++        "void updateOledOverlays(unsigned long now)",
++        "void updateOledChargingState()",
 +        "void updateOled()",
 +        "void drawDrsTimerText(char *text, size_t size)",
 +        "void drawDrsBattery(unsigned long now, int top)",
@@ -2820,13 +2760,13 @@ index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d5773
 +        source += signature + " {" + body(FIRMWARE, signature) + "}\n"
 +    source += r'''
 +int main() {
-+  energyPolicy.settings.select(EnergyFeature::OledRedraw, true);
 +  updateOled();
 +  assert(u8g2.has("Pour over") && u8g2.has("12.0"));
 +  unsigned frames = u8g2.frames;
 +  now += 100;
 +  updateOled();
-+  assert(u8g2.frames == frames);
++  assert(u8g2.frames == frames + 1 && u8g2.has("12.0"));
++  frames = u8g2.frames;
 +  b_extraction = true;
 +  drsExtractionWeight = 9.5f;
 +  now += 100;
@@ -2884,7 +2824,7 @@ index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d5773
 +  f_flow_rate = 10.0f;
 +  now += 100;
 +  updateOled();
-+  assert(u8g2.frames == frames && u8g2.has("36.0g"));
++  assert(u8g2.frames == frames + 1 && u8g2.has("36.0g") && !u8g2.has("-59.0"));
 +  drsBrewResult = {1499.9f, 40.0f, 1.23f, 2.34f, 5999, true};
 +  now += 100;
 +  updateOled();
@@ -2905,12 +2845,12 @@ index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d5773
 +  now += 100;
 +  updateOled();
 +  assert(u8g2.has("Power off with app") && !u8g2.has("Scale prompt"));
-+  energyRuntime.displayMode = DisplayIdleMode::Off;
++  oledTransport.asleep = true;
 +  frames = u8g2.frames;
 +  now += 3000;
 +  updateOled();
 +  assert(!b_shutdownFailBle && u8g2.frames == frames);
-+  energyRuntime.displayMode = DisplayIdleMode::Active;
++  oledTransport.asleep = false;
 +  promptState.active = false;
 +  b_extraction = false;
 +  drsContainerCapture = true;
@@ -2944,7 +2884,7 @@ index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d5773
 +        subprocess.run([compiler, "-std=c++17", "-I" + str(ROOT / "include"), str(cpp), "-o", str(binary)],
 +                       check=True)
 +        subprocess.run([str(binary)], check=True)
-+    print("DRS OLED priority, result hold, target warning, energy redraw, and container save feedback passed")
++    print("DRS OLED priority, result hold, target warning, display sleep, and container save feedback passed")
 +
 +
 +if __name__ == "__main__":

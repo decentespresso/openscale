@@ -58,12 +58,12 @@ class EnergyLightSleepContractTests(unittest.TestCase):
 
     def test_feature_count_and_menu_order(self):
         self.assertEqual(
-            ["OledRedraw", "OledIdle", "LightSleep", "LightSleepPlus", "UsbSleepTest"],
+            ["OledIdle", "LightSleep", "LightSleepPlus", "UsbSleepTest"],
             re.findall(r"^  (\w+),$", POLICY, re.MULTILINE),
         )
         self.assertEqual(
             [
-                "OLED Redraw o", "OLED Idle o", "Light Sleep o", "USB Sleep Test o",
+                "OLED Idle o", "Light Sleep o", "USB Sleep Test o",
             ],
             re.findall(r'char menuEnergy\w+Label\[\] = "([^"]+)";', MENU),
         )
@@ -71,12 +71,17 @@ class EnergyLightSleepContractTests(unittest.TestCase):
         self.assertNotIn("ACC Rail Off", MENU)
         self.assertNotIn("Power Cadence", MENU)
         self.assertNotIn("OLED Static", MENU)
+        self.assertNotIn("OLED Redraw", MENU)
         self.assertNotIn("SerialQuiet", POLICY + FIRMWARE + SHUTDOWN + WIFI_SETUP)
         self.assertNotIn("Serial Quiet", MENU)
         self.assertIn("static_cast<size_t>(EnergyFeature::Count)", MENU)
 
     def test_storage_migration_preserves_retained_features(self):
         self.assertIn("ENERGY_SCHEMA_VERSION = 10", STORAGE)
+        self.assertEqual(
+            ["e_oled_idle", "e_light_sleep", "e_light_plus", "e_usb_sleep"],
+            re.findall(r'"([^"]+)"', body(STORAGE, "constexpr const char *ENERGY_FEATURE_KEYS[]")),
+        )
         self.assertIn('"e_light_sleep"', STORAGE)
         self.assertIn('"e_light_plus"', STORAGE)
         self.assertIn('"e_usb_sleep"', STORAGE)
@@ -316,19 +321,9 @@ class EnergyLightSleepContractTests(unittest.TestCase):
         self.assertIn("notifyEnergyMainLoop()", body(BLE, "void queueBleStatusResponse()"))
         self.assertIn("notifyEnergyMainLoop()", body(BLE, "void queueBleVoltageResponse()"))
 
-    def test_oled_redraw_signature_matches_rendering(self):
-        signature = body(FIRMWARE, "uint32_t energyDisplaySignature(unsigned long now)")
-        self.assertIn("stopWatch.elapsed()", signature)
-        self.assertNotIn("stopWatch.elapsed() / 1000", signature)
-        self.assertIn("const int percent = batteryPercent();", signature)
-        self.assertIn("EnergyRuntimePolicy::batteryDisplayBucket(percent)", signature)
-        self.assertNotIn("static_cast<uint32_t>(percent)", signature)
-        self.assertIn("WiFi.getMode()", signature)
-        self.assertIn("f_displayedValue > OVER_WEIGHT", signature)
-        self.assertIn("f_displayedValue <= -1000.0f", signature)
-        self.assertIn("const bool bleConnected = bleHasLiveClient()", signature)
-        self.assertNotIn("deviceConnected", signature)
-
+    def test_oled_rendering_is_independent_of_energy_settings(self):
+        self.assertNotIn("energyDisplaySignature", FIRMWARE)
+        self.assertIn("installOledTransport();", BOOT_STARTUP)
         draw_ble = body(FIRMWARE, "void drawBle(unsigned long now)")
         self.assertIn("(now / 1000) & 1", draw_ble)
         draw_battery = body(FIRMWARE, "void drawBattery(unsigned long now)")
@@ -338,18 +333,16 @@ class EnergyLightSleepContractTests(unittest.TestCase):
         self.assertIn("(now / 500) & 1", draw_battery_icon)
         self.assertIn("EnergyRuntimePolicy::batteryDisplayBucket", draw_battery_icon)
         self.assertIn("digitalRead(BATTERY_CHARGING) == LOW", draw_battery_icon)
-        self.assertIn("digitalRead(BATTERY_CHARGING) == LOW", signature)
-        self.assertNotIn("USB_DET", signature)
         self.assertNotIn("b_drawBle", FIRMWARE)
         self.assertNotIn("t_ble_box", FIRMWARE)
         self.assertNotIn("b_showBatteryIcon", FIRMWARE + PARAMETER)
         self.assertNotIn("t_batteryIcon", FIRMWARE + PARAMETER)
 
         update = body(FIRMWARE, "void updateOled()")
-        self.assertIn("energyDisplaySignature(frameNow)", update)
+        self.assertNotIn("energyPolicy", update)
         self.assertIn("drawBattery(frameNow)", update)
         self.assertIn("drawBle(frameNow)", update)
-        self.assertIn("energyRuntime.displayMode == DisplayIdleMode::Off", update)
+        self.assertLess(update.index("if (oledTransport.asleep) return;"), update.index("u8g2.firstPage()"))
         self.assertNotIn("EnergyFeature::OledStatic", update)
 
     def test_oled_boot_state_and_idle_policy(self):
