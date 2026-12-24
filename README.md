@@ -20,13 +20,14 @@ To build and flash the scale from your computer, make sure you have the `pio` co
 After this, one can simply use `$pio run -t upload` and platformio will build and flash the firmware to the connected Esp32s3 chip.
 
 
-# Planned for 3.1.19 (unreleased)
+# Planned for 3.2.0 (unreleased)
 
 - The scale checks fresh weight readings before taring or sending data. Calibration and saved settings are better protected when storage reads or writes fail.
+- [Grind by Weight](plugins/grind-by-weight/README.md) adds an adjustable maximum grind rate. For Bluetooth control, install [Tasmota Auto Doser v2.0.1](https://github.com/decentespresso/tasmota-auto-doser/releases/tag/v2.0.1) on the plug, not the scale. Test with a lamp before connecting the grinder.
 - WiFi setup and reconnection, BLE notifications, and USB command handling now work more reliably when connections change or the scale is busy.
 - [Weigh and Save](plugins/default-web-apps/assets/Weigh_Save/) adds each reading without rebuilding the history table. Install the matching app files to get this change.
 - [Browser app-file uploads](docs/wifi-ota.md) require confirmation on the scale. This manual path is unsigned. Use a trusted network and a matching `littlefs.bin`; signed WiFi updates remain the recommended path.
-- Optional custom builds improve Light Sleep button handling and add standalone brewing, recipe scaling, and guided pour-overs to SofronioDRS.
+- Optional custom builds improve Light Sleep button handling and add standalone brewing, recipe scaling, and guided pour-overs to SofronioDRS. Its WiFi dashboard has eight illustrated recipe covers. The BLE dashboard keeps its photos.
 
 # New in 3.1.18
 
@@ -130,7 +131,7 @@ Development builds require confirmation and are for testing. Download a build
 for USB installation or assign it to linked scales for signed WiFi installation.
 
 Custom builds from the `v3.1.18` release tag use `3.1.18-custom`; builds
-from this version of `main` use `3.1.19-main-custom`. Older tags keep their
+from this version of `main` use `3.2.0-main-custom`. Older tags keep their
 own version numbers. Firmware 3.1.15 does not include App Text or the
 combined Pressensor and Grind by Weight integration.
 

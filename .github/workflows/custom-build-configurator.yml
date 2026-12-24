@@ -45,8 +45,8 @@ jobs:
           if ! git show-ref --verify --quiet refs/tags/v3.1.18; then
             git tag v3.1.18 HEAD
           fi
-          if ! git show-ref --verify --quiet refs/tags/v3.1.19; then
-            git tag v3.1.19 HEAD
+          if ! git show-ref --verify --quiet refs/tags/v3.2.0; then
+            git tag v3.2.0 HEAD
           fi
       - uses: actions/setup-python@v7
         with:

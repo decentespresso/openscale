@@ -48,6 +48,15 @@ async function test(data) {
       assert.equal(await el('#covers .recipe').count(),defaultCount);
       assert.equal(await el('img').count(),0);
       assert.equal(await el('#covers .curve').count(),defaultCount-1);
+      const themes = ['Finca','Cherries','Crema','Ice','Grind','Harvest','Rain','Bloom'];
+      const art = await el('#covers .recipe').evaluateAll(cards => cards.map(card => ({
+        name:card.querySelector('strong').textContent,
+        scene:card.querySelector('.scene svg:last-child use').getAttribute('href'),
+        coffee:getComputedStyle(card.querySelector('.brewer .ink')).fill,
+      })));
+      assert.deepEqual(new Set(art.map(card=>card.scene)),new Set(themes.map(name=>'icons.svg#'+name.toLowerCase())));
+      assert.equal(art.find(card=>card.name==='Switch Hybrid').scene,'icons.svg#rain');
+      assert(art.every(card=>card.coffee==='rgb(152, 69, 35)'));
       for(const width of [1440,390,320]) {
         await page.setViewportSize({width,height:width===1440?900:width===320?568:844});
         for (const i of [0,5,pourCount-1,pourCount,defaultCount-2,defaultCount-1]) {
@@ -90,16 +99,23 @@ async function test(data) {
       await click('#new');
       assert.equal(await el('#photo').count(),0);
       assert.equal(await el('.choices .brewer').count(),4);
-      assert.equal(await el('.choices span').count(),5);
+      const covers = el('.choices input[name=color]');
+      assert.deepEqual(await covers.evaluateAll(list=>list.map(input=>input.getAttribute('aria-label'))),themes);
+      const scenes = el('.choices .scene svg:last-child');
+      assert.equal(await scenes.count(),themes.length);
+      assert(await scenes.evaluateAll(list=>list.every(svg=>svg.getBBox().width>0)));
       await el('#name').fill('My cover');
       await el('.choices .flat input').check();
-      await el('.choices .iris input').check();
+      await el('.choices .teal input').check();
+      await el('#brewer').fill('Hario V60');
+      assert(await el('.choices .flat input').isChecked());
+      assert(await el('.choices .teal input').isChecked());
       await shot('cover-picker');
       await click('#editForm .primary:not(#add)');
-      await wait('.preparation .art.iris .curve');
-      assert.deepEqual(await page.evaluate(async ()=>(await drsBrowserRecipes.read())[0].cover),{icon:'flat',color:'iris'});
+      await wait('.preparation .art.teal .curve');
+      assert.deepEqual(await page.evaluate(async ()=>(await drsBrowserRecipes.read())[0].cover),{icon:'flat',color:'teal'});
       await click('#back');
-      await wait('.recipe[aria-current=true] .art.iris .brewer');
+      await wait('.recipe[aria-current=true] .art.teal .brewer');
       assert.deepEqual(scale.commands,[]);
       console.log(defaultCount+' profiles, responsive layout, filters and gzip requests passed');
       await page.setViewportSize({width:1440,height:900});
@@ -191,7 +207,7 @@ async function test(data) {
       assert.equal(await picker.inputValue(),'');
       await picker.selectOption({label:'My cover \u00b7 Mine'});
       assert.equal(await el('#pourRecipe option').count(),pourCount+2);
-      await wait('.preparation .art.iris .brewer');
+      await wait('.preparation .art.teal .brewer');
       await picker.selectOption({label:'Switch on Ice'});
       assert.equal(await el('.ice').textContent(),'150 g ice after brewing \u00b7 140 g hot water');
       await picker.selectOption({label:'Pulsar Low Bed'});

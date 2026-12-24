@@ -122,7 +122,7 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 .openRecipe { width:100%; text-align:left; height:100%; padding:0; overflow:hidden; color:var(--ink) }
 .grid .openRecipe { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr auto; align-items:start; gap:10px }
 .result .art { position:relative; aspect-ratio:3/2; border-radius:6px 6px 0 0; align-items:center }
-.result .plot { height:72%; margin-top:10% }
+.result .plot { width:68%; height:53%; margin:0 0 auto 4% }
 .result .plot .axis,.result .untimed .trace { display:none }
 .result .untimed .brewer { width:100% }
 .resultName { display:grid; gap:3px; overflow-wrap:anywhere; min-width:0 }
@@ -136,7 +136,7 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 .list .result { display:flex; align-items:center; border-bottom:1px solid var(--line); gap:20px }
 .list .openRecipe { flex:1; justify-content:start; background:none; border:0; padding-block:10px; gap:16px }
 .list .art { width:90px; flex:none; border-radius:6px }
-.list .plot { margin-top:0; height:100% }
+.list .plot { width:60%; height:68% }
 .list .trace { display:none }
 .list .plot .brewer { width:100% }
 .list .amounts { margin-left:auto }
@@ -176,13 +176,14 @@ dialog::backdrop { backdrop-filter:blur(4px) }
   .list .result { gap:2px }
   .list .resultName strong { font-size:17px }
   .list .resultName > span,.list .amounts { font-size:13px }
-  .grid .plot { height:60%; margin-top:17% }
+  .grid .plot { width:64% }
 }
 @media(max-width:370px) {
   .grid .amounts { font-size:12px; flex-wrap:wrap; gap:4px 6px }
   .amounts svg { width:14px }
 }
 .recipe {
+  container-type:inline-size;
   --overlap:23%;
   --scale:calc(1 - var(--depth) * .24 + max(0,var(--depth) - .5) * .06);
   --fade:clamp(0,3 - 2 * var(--depth),1);
@@ -210,7 +211,34 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 .amber { --tone:#ffb664 }
 .blue { --tone:#6ac9ff }
 .rose { --tone:#fa939b }
+.plum { --tone:#e5a0dd }
+.gold { --tone:#ffda74 }
+.teal { --tone:#68d6de }
 .iris { --tone:#ac9af9 }
+.scene { display:block; position:absolute; inset:0; overflow:hidden; border-radius:inherit; pointer-events:none }
+.scene svg { position:absolute; inset:0; width:100%; height:100%; stroke:none; stroke-linejoin:miter; stroke-linecap:butt }
+.scene svg:last-child { inset:auto 2% 4% auto; width:22%; height:44% }
+.mint > .scene { background:linear-gradient(#0e2830,#23504b 43%,#ffc078 55%) }
+.mint > .scene svg:last-child { right:11%; bottom:39.5%; width:17%; height:14% }
+.rose > .scene { background:linear-gradient(#231f3c,#66384f 43%,#ffae79 56%) }
+.amber > .scene { background:linear-gradient(#fff4d8,#ffdaa2 51%,#e59650 52%,#c57233 56%,#7d371f 57%,#552721 62%,#29161a) }
+.amber > .scene svg:last-child { right:1%; bottom:2%; width:24%; height:47% }
+.blue > .scene {
+  background:linear-gradient(122deg,transparent 58%,#b0efff0d 58% 62%,transparent 62% 69%,#a2edff14 69% 86%,transparent 86%),
+    linear-gradient(15deg,#0b2031,#17506a 66%,#24677b);
+}
+.blue > .scene svg:last-child { height:48% }
+.plum > .scene { background:linear-gradient(170deg,#201936,#563965 51%,#352339 82%,#2a192a) }
+.gold > .scene {
+  background:repeating-linear-gradient(45deg,#ffcf7507 0 1px,transparent 1px 5px),
+    repeating-linear-gradient(-45deg,#ffcf7507 0 1px,transparent 1px 5px),linear-gradient(145deg,#241e21,#643520 63%,#9b592d);
+}
+.teal > .scene { background:linear-gradient(#122542,#245879 41%,#54a4b4 60%) }
+.teal > .scene svg:first-child { top:11%; height:89% }
+.iris > .scene { background:linear-gradient(155deg,#302040,#664870 49%,#3b204c 81%,#211635) }
+:is(.rose,.teal,.iris) > .scene svg:last-child { inset:auto 0 0 auto; width:25%; height:45% }
+.recipe .art:not(.mint) .scene svg:last-child,.recipe .brewer { opacity:clamp(0,1 - var(--offset) * 2,1) }
+.hasPhoto .scene { display:none }
 .art,#coverPicker,.facts .trace {
   --graph:color-mix(in srgb,var(--tone) 65%,var(--ink));
 }
@@ -221,12 +249,24 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 }
 :root[data-dark=false] :is(.art,#coverPicker,.facts .trace) { --graph:color-mix(in srgb,var(--tone) 39%,var(--ink)) }
 .recipe[data-slot=center] .art:not(.hasPhoto) { border:2px solid var(--graph) }
-.plot { display:flex; align-items:center; gap:7%; width:88%; margin:0 auto; height:62% }
+.plot {
+  --graph:#fff8e4; --point:#ffca81;
+  position:relative; display:flex; align-items:center; gap:7%; width:88%; margin:0 auto; height:54%;
+}
+.amber .plot { --graph:#442227; --point:#b04824 }
+.teal .plot { --point:#8ee9dc }
+.rose .plot { --point:#ffab8c }
+.plot .curve { stroke-width:2 }
+.plot .curve .grid,.plot .curve circle:not(:last-child) { display:none }
+.plot .curve polygon { fill-opacity:.12 }
+.blue .plot .curve polygon { fill:#92e7ff; fill-opacity:.38; mask:linear-gradient(black,transparent) }
 .plot .brewer { width:32%; height:82% }
 .brewer { stroke:var(--graph); stroke-width:3.3 }
 .brewer .body,.curve polygon { stroke:none; fill:var(--graph); fill-opacity:.15 }
 .brewer .body { stroke:var(--graph) }
-.brewer .ink,.curve circle { fill:var(--graph); stroke:none }
+.brewer .ink { fill:#984523; stroke:none }
+.brewer .surface { stroke:#efa454; stroke-width:2.4 }
+.curve circle { fill:var(--point,var(--graph)); stroke:none }
 .brewer .drop { stroke-width:4; stroke-dasharray:3 6 }
 .trace { width:61%; height:65%; display:flex; flex-direction:column; gap:6px; justify-content:center }
 .curve { flex:1; min-height:0; width:100%; stroke:var(--graph); stroke-width:3 }
@@ -236,10 +276,18 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 .axis { display:flex; justify-content:space-between; color:var(--graph); font-size:14px }
 .untimed .axis { display:grid; gap:4px; font-size:20px }
 .untimed .axis b:last-child { font-size:30px }
-.art.detail { position:relative; border-radius:8px; height:210px }
-.art.detail .plot { height:100% }
-.art:not(.hasPhoto) + .caption { color:var(--ink) }
-.art:not(.hasPhoto) + .caption small { color:var(--muted) }
+.art.detail { position:relative; overflow:hidden; border-radius:8px; height:210px }
+.art.detail .plot { width:68%; height:100%; margin-left:5% }
+.detail:not(.mint) .scene svg:last-child { bottom:16%; height:68% }
+.detail:is(.mint,.rose,.teal,.amber) .plot { width:88%; height:72%; margin:0 auto }
+.detail:is(.mint,.rose,.teal,.amber) .scene { height:134% }
+.detail:is(.rose,.teal,.amber) .scene svg:last-child { bottom:25%; height:28% }
+.art:not(.hasPhoto) + .caption { color:#fff8e4; grid-template-columns:minmax(0,1fr) }
+.recipe[data-slot=center] .art:not(.hasPhoto) + .caption > * { max-width:76% }
+.art:not(.hasPhoto) + .caption small { color:#ffce86 }
+.art.rose:not(.hasPhoto) + .caption small { color:#ffab8c }
+.art:is(.blue,.teal):not(.hasPhoto) + .caption small { color:#97e3ff }
+.art.iris:not(.hasPhoto) + .caption small { color:#e3c7ff }
 .picture { display:none }
 .art.hasPhoto { border:0; overflow:hidden; background:var(--bg) }
 .recipe[data-slot=center] .hasPhoto { inset:3px; border-radius:6px }
@@ -276,8 +324,21 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 .choices label:has(.brewer) { width:54px; border:1px solid var(--line); border-radius:7px; background:var(--surface) }
 .choices label:has(.brewer):not(:has(:checked)) { --graph:var(--muted) }
 .choices label:has(.brewer):has(:checked) { border:2px solid var(--graph); background:color-mix(in srgb,var(--tone) 12%,var(--surface)) }
-.choices span { width:30px; height:30px; border-radius:50%; background:var(--tone) }
-.choices :checked + span { outline:2px solid var(--ink); outline-offset:3px }
+.choices:has(.scene) { display:grid; grid-template-columns:repeat(8,1fr); gap:8px }
+.choices label:has(.scene) { width:auto; min-width:58px; height:74px; gap:4px; font-size:12px }
+.choices .scene { position:relative; width:100%; height:50px; border-radius:6px }
+.choices label .scene svg:last-child { width:66%; height:77%; right:17%; bottom:12% }
+.choices .mint .scene svg:last-child { width:74%; height:45%; right:13%; bottom:36% }
+.choices .scene + svg {
+  position:absolute; top:-3px; right:-3px; display:none; width:18px; height:18px; padding:2px;
+  background:var(--tone); color:#101415; stroke-width:3; border-radius:50%; pointer-events:none;
+}
+.choices :checked + .scene { outline:2px solid var(--ink); outline-offset:1px }
+.choices :checked + .scene + svg { display:block }
+.choices label:has(:checked) { color:var(--ink) }
+@media(max-width:600px) {
+  .choices:has(.scene) { grid-template-columns:repeat(4,1fr) }
+}
 .choices label:has(:focus-visible) { outline:2px solid var(--blue); outline-offset:1px; border-radius:7px }
 .caption {
   --align:clamp(0%,var(--offset) * 100%,100%);
@@ -430,7 +491,6 @@ dialog::backdrop { backdrop-filter:blur(4px) }
   .deck { --card:56% }
   .recipe { --overlap:36% }
   .axis { font-size:13px }
-  .plot { height:58% }
   .caption > * { max-width:calc(100% - min(1,var(--depth)) * 34%) }
   .caption strong { font-size:30px }
   #totals { gap:12px }
@@ -487,7 +547,8 @@ dialog::backdrop { backdrop-filter:blur(4px) }
   .deck { --card:77%; margin-inline:-16px }
   #covers { height:clamp(215px,33dvh,320px) }
   .recipe { --overlap:39.5% }
-  .caption { --align:0%; opacity:clamp(0,2 - var(--depth) * 2,1) }
+  .caption { --align:0% }
+  .caption,.recipe .plot { opacity:clamp(0,2 - var(--depth) * 2,1) }
   .caption > * { max-width:100% }
   .caption strong { font-size:25px }
   .caption small { font-size:13px }
@@ -546,7 +607,6 @@ dialog::backdrop { backdrop-filter:blur(4px) }
   .hasPhoto + .caption small { font-size:11px }
   .selection { gap:8px; padding:8px 0 }
   .axis { font-size:11px }
-  .plot { height:55% }
   .art.detail:not(.hasPhoto) { height:134px }
   #totals b { font-size:18px }
   .paging { padding:0 }
@@ -555,6 +615,15 @@ dialog::backdrop { backdrop-filter:blur(4px) }
   #vessel { flex-basis:48px }
   #guidance { gap:5px; padding:6px }
   .stage { gap:1px }
+}
+@container (min-width:400px) and (max-width:478px) {
+  .art:not(.hasPhoto) + .caption strong { font-size:29px }
+}
+@container (max-width:298px) {
+  .art:not(.hasPhoto) + .caption strong { font-size:20px }
+}
+@container (max-width:270px) {
+  .art:not(.hasPhoto) + .caption strong { font-size:18px }
 }
 @media(prefers-reduced-motion:reduce) {
   *,*::before,*::after { animation:none!important; transition:none!important }

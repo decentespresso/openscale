@@ -89,8 +89,8 @@ the energy-menu build and `build\normal-core` for the normal build, setting
 The builder derives tagged versions from the tag rather than the source header. `v3.1.14` produces `3.1.14-custom`; `v3.1.14-preview.3` produces `3.1.14-preview.3-custom`. Custom preview builds have their own signed manifests and combination hashes. The non-custom preview.3 release has no signed rollback manifest; official preview.4 has signed firmware/LittleFS recovery assets.
 
 A complete stable release advances the base version in `include/config.h` before
-freezing its candidate. The `3.1.19` candidate requires `3.1.19-main-custom` for
-main custom builds; `3.1.19-custom` remains gated on the real release tag.
+freezing its candidate. The `3.2.0` candidate requires `3.2.0-main-custom` for
+main custom builds; `3.2.0-custom` remains gated on the real release tag.
 Tagging does not update the header. Keep workflow version injection and regenerate
 affected catalogs after the base-version edit. See the completion requirements in
 `docs/AI_RELEASE_NOTES.md`; do not leave the old main version as the finished

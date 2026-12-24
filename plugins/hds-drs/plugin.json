@@ -2,10 +2,10 @@
   "schema": 2,
   "id": "hds-drs",
   "name": "SofronioDRS",
-  "description": "Adds extraction, shot comparison, pour-over targets and flow practice, with standalone brewing on main and v3.1.19.",
-  "tooltip": "Record and compare brews at /apps/hds-drs/. Main and v3.1.19 offer six scale presets, recipe scaling and WiFi or BLE guidance. Older builds retain the classic dashboard.",
+  "description": "Adds extraction, shot comparison, pour-over targets and flow practice, with standalone brewing on main and v3.2.0.",
+  "tooltip": "Record and compare brews at /apps/hds-drs/. Main and v3.2.0 offer six scale presets, recipe scaling and WiFi or BLE guidance. Older builds retain the classic dashboard.",
   "version": "0.1.0",
-  "firmware_refs": ["main", "v3.1.17", "v3.1.18", "v3.1.19"],
+  "firmware_refs": ["main", "v3.1.17", "v3.1.18", "v3.2.0"],
   "requires": ["webserver", "websocket", "littlefs"],
   "depends_on": [],
   "recommends": {"features": [], "plugins": []},
@@ -14,7 +14,7 @@
     "main": "patches/main.patch",
     "v3.1.17": "patches/v3.1.17.patch",
     "v3.1.18": "patches/v3.1.18.patch",
-    "v3.1.19": "patches/v3.1.19.patch"
+    "v3.2.0": "patches/v3.2.0.patch"
   },
   "budget": {
     "firmware_flash_bytes": 65536,
