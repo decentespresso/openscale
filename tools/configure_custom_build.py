@@ -26,7 +26,7 @@ FIRMWARE_REFS = (
     "v3.1.15", "v3.1.16", "v3.1.17", "v3.1.18", "v3.1.19",
 )
 DRS_DASHBOARD_REFS = ("main", "v3.1.19")
-BROWSER_FIRMWARE_REFS = ("v3.1.18", "v3.1.17", "v3.1.16", "v3.1.15", "v3.1.14", "main")
+BROWSER_FIRMWARE_REFS = ("v3.1.19", "v3.1.18", "v3.1.17", "v3.1.16", "v3.1.15", "v3.1.14", "main")
 FEATURES = {
     "wifi": ("HDS_FEATURE_WIFI", ("webserver",), FIRMWARE_REFS),
     "mdns": ("HDS_FEATURE_MDNS", ("wifi",), FIRMWARE_REFS),
