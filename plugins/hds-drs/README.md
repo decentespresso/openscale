@@ -99,7 +99,8 @@ address. The bell shows the current status.
 
 ### Dashboard assets
 
-In the recipe editor, choose a device icon and color. They travel with
+In the recipe editor, choose a device icon and an illustrated cover:
+Finca, Cherries, Crema, Ice, Grind, Harvest, Rain or Bloom. Both travel with
 recipe JSON files and stay out of commands to the scale. The icon does
 not change the brew method. WiFi uses the illustrated cover. BLE uses
 the same cover when a photo is missing or unreadable. On photo cards,
@@ -112,10 +113,10 @@ and 3,096 more static RAM bytes than the same build with WiFi, web server,
 WebSocket and LittleFS but no plugin. The firmware image grew by 57,328
 bytes. The plugin budgets are 64 KiB of flash and 3.5 KiB of static RAM.
 
-The main DRS-only test image with launcher and gzip siblings used 106
-non-erased 4 KiB blocks (424 KiB). An earlier test used all 112 blocks of
-the 448 KiB estimate. The default apps alone used 100 blocks (400 KiB);
-both together used 204 (816 KiB). Recheck the actual images after changes.
+With illustrated covers, the main DRS-only filesystem test used 112
+non-erased 4 KiB blocks (448 KiB), including the launcher and gzip copies.
+That fills the plugin estimate. The default apps alone used 100 blocks
+(400 KiB); both together used 210 (840 KiB). Recheck after changes.
 These estimates do not change the partition layout or measure runtime heap.
 
 After editing shared dashboard sources in `external/`, run
