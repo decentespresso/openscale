@@ -11,7 +11,7 @@ PROGRAM = r"""
 #include <cassert>
 #include <climits>
 #include <cstring>
-#include "u8g2.h"
+#include "U8g2lib.h"
 
 unsigned long now, t_oled_refresh;
 unsigned long millis() { return now; }
@@ -21,10 +21,14 @@ OledTransport oledTransport;
 constexpr unsigned long OLED_CHARGING_INTERVAL_MS = 500;
 bool menuDirty, appPromptScrollState;
 void invalidateMenuFrame() { menuDirty = true; }
-struct {
-  u8g2_t ctx;
-  u8x8_t *getU8x8() { return u8g2_GetU8x8(&ctx); }
-} u8g2;
+#define ESP32
+#define HW_SPI
+#define SH1106
+constexpr int OLED_CS = 18, OLED_DC = 16, OLED_RST = 17;
+void u8x8_SetPin_4Wire_HW_SPI(u8x8_t *, uint8_t cs, uint8_t dc, uint8_t reset) {
+  assert(cs == OLED_CS && dc == OLED_DC && reset == OLED_RST);
+}
+CONSTRUCTOR
 
 WIRING
 
@@ -61,15 +65,19 @@ uint8_t capture(u8x8_t *display, uint8_t message, uint8_t count, void *data) {
 
 uint8_t noIo(u8x8_t *, uint8_t, uint8_t, void *) { return 1; }
 uint8_t reject(u8x8_t *, uint8_t, uint8_t, void *) { return 0; }
+extern "C" uint8_t u8x8_gpio_and_delay_arduino(u8x8_t *, uint8_t, uint8_t, void *) { return 1; }
+extern "C" uint8_t u8x8_byte_arduino_hw_spi(u8x8_t *display, uint8_t msg, uint8_t n, void *data) {
+  return capture(display, msg, n, data);
+}
 
 int render(int iconX = -1, int iconY = 0) {
-  auto *ctx = &u8g2.ctx;
+  auto *ctx = u8g2.getU8g2();
   Image expected{};
   bytes = 0;
   recording = true;
   const int pageSize = u8g2_GetBufferTileHeight(ctx) * 128;
   int filled = 0;
-  u8g2_FirstPage(ctx);
+  u8g2.firstPage();
   do {
     u8g2_SetFont(ctx, u8g2_font_6x10_tr);
     u8g2_DrawStr(ctx, 32, 32, "18.4 g");
@@ -77,7 +85,7 @@ int render(int iconX = -1, int iconY = 0) {
     assert(filled + pageSize <= 1024);
     memcpy(expected.data() + filled, u8g2_GetBufferPtr(ctx), pageSize);
     filled += pageSize;
-  } while (u8g2_NextPage(ctx));
+  } while (u8g2.nextPage());
   recording = false;
   assert(filled == 1024);
   if (!oledTransport.asleep) assert(panel == expected);
@@ -85,11 +93,15 @@ int render(int iconX = -1, int iconY = 0) {
 }
 
 int main() {
+  installOledTransport();
+  assert(u8g2.begin() && u8g2.getBufferTileHeight() == 8);
+  assert(render() == 1056);
+  const auto fullFrame = panel;
   for (auto setup : {u8g2_Setup_sh1106_128x64_noname_1, u8g2_Setup_sh1106_128x64_noname_f,
                      u8g2_Setup_ssd1306_128x64_noname_f, u8g2_Setup_ssd1312_128x64_noname_f}) {
     for (auto rotation : {U8G2_R0, U8G2_R2}) {
       now = ULONG_MAX - 500;
-      auto *ctx = &u8g2.ctx;
+      auto *ctx = u8g2.getU8g2();
       setup(ctx, rotation, capture, noIo);
       installOledTransport();
       installOledTransport();
@@ -97,6 +109,7 @@ int main() {
       u8g2_SetPowerSave(ctx, 0);
       panel.fill(0x55);
       assert(render() == 1056);
+      if (rotation == U8G2_R0) assert(panel == fullFrame);
       int idle = 0;
       for (int tick = 0; tick < 600; ++tick) {
         now += 100;
@@ -153,13 +166,15 @@ def main():
     if not (library / "u8g2.h").is_file():
         raise SystemExit("Build esp32s3 first or supply the U8g2 src/clib path")
     wiring = section("include/display.h", "inline uint8_t handleOledMessage(", "void refreshOLED(")
+    constructors = section("include/display.h", "#if defined(ESP8266)", "#define FONT_L ")
+    program = PROGRAM.replace("CONSTRUCTOR", constructors).replace("WIRING", wiring)
     with tempfile.TemporaryDirectory(prefix="oled-transport-") as directory:
         executable = Path(directory) / "check.exe"
         subprocess.run([
-            "g++", "-Os", "-I.", "-I..", "-I" + str(ROOT / "include"),
+            "g++", "-Os", "-DU8X8_USE_PINS", "-I.", "-I..", "-I" + str(ROOT / "include"),
             "-x", "c++", "-", "-x", "c", *sorted(p.name for p in library.glob("*.c")),
             "-o", str(executable),
-        ], cwd=library, input=PROGRAM.replace("WIRING", wiring), text=True, check=True)
+        ], cwd=library, input=program, text=True, check=True)
         subprocess.run([executable], check=True)
     print("OLED pixel spans, SPI images, power, repair and clock rollover passed")
 

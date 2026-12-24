@@ -22,11 +22,11 @@ The default `V8_1` configuration selects hardware SPI and an SH1106-family 128x6
 
 A request that calls the panel “SSD1306” may be referring generically to the OLED. Do not change the constructor, bus, or pins for a layout-only request. Confirm the target PCB and controller before changing display hardware macros.
 
-The software-SPI constructor branches in `include/display.h` are not fully mutually exclusive. If that path is touched, first ensure preprocessing can instantiate exactly one global `u8g2` object.
+Software SPI selects the SH1106 constructor for SH1106/SH1116 and the SSD1306 constructor otherwise. Each board profile must instantiate exactly one global `u8g2` object.
 
 ## Rendering Ownership
 
-The constructors use U8g2 page-buffer mode. A complete frame owns this pattern:
+The constructors use a 1,024-byte U8g2 full buffer. A complete frame still owns this pattern:
 
 ```cpp
 u8g2.firstPage();
@@ -35,7 +35,8 @@ do {
 } while (u8g2.nextPage());
 ```
 
-The page body can execute more than once. It must be deterministic.
+The page body runs once with the full buffer. Keep it deterministic so a paged
+constructor can still be used for comparison or on a memory-constrained board.
 
 Do not perform these operations inside a page body:
 
