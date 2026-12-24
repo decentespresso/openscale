@@ -66,8 +66,7 @@ struct {
   String SSID() { ++ssidReads; return "Network"; }
 } WiFi;
 struct {
-  String getSSID() const { return "Network"; }
-  bool hasCredentials() const { return true; }
+  WifiCredentials readCredentials() const { return {1, "Network"}; }
 } params;
 const char *wifiDeviceName() { return "hds"; }
 #if HDS_FEATURE_MDNS

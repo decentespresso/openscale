@@ -204,7 +204,10 @@ def checkResponses():
         #include <cassert>
         #include <initializer_list>
         #include "energy_runtime_policy.h"
+        #include "ble_fff4_queue.h"
         #define HDS_ENABLE_ENERGY_MENU 1
+        #define CONFIG_NIMBLE_ENABLED 1
+        BleFff4Queue bleFff4Queue;
         int bleFff4Mux, responses, disconnects, notifications;
         void portENTER_CRITICAL(int *lock) { assert(!*lock); *lock = 1; }
         void portEXIT_CRITICAL(int *lock) { assert(*lock); *lock = 0; }
@@ -219,6 +222,7 @@ def checkResponses():
         struct ble_gap_conn_desc { int role; uint16_t conn_handle; };
         using BLECharacteristic = int;
         struct {
+          uint16_t getConnId() { return 4; }
           void removePeerDevice(int, bool) {}
           void disconnect(int connection, int) {
             assert(!bleFff4Mux && connection == connId);
@@ -230,12 +234,17 @@ def checkResponses():
           template<typename ...A> void print(A...) {}
           template<typename ...A> void println(A...) {}
         } Serial;
-        void sendBleLedResponse() { assert(!bleFff4Mux); ++responses; }
+        void sendBleLedResponse(uint32_t generation) {
+          assert(!bleFff4Mux && generation == bleFff4ConnectionGeneration);
+          ++responses;
+        }
         void syncAppPromptConnection(int) {}
         bool bleHasLiveClient() { return connId != 0xFFFF; }
         void notifyEnergyMainLoop() { assert(!bleFff4Mux); ++notifications; }
         """,
         section("include/ble.h", "const unsigned long BLE_STATUS_RESPONSE_TIMEOUT", "unsigned long t_lastDisconnectAttempt"),
+        function(BLE, "static bool bleFff4RoomLocked()"),
+        function(BLE, "static bool bleUncountedPeerOnHost(uint16_t handle)"),
         function(BLE, "void adoptBleFff4ConnectionFromSubscription(uint16_t connectionHandle)"),
         function(BLE, "void onSubscribe(BLECharacteristic *pCharacteristic, ble_gap_conn_desc *desc, uint16_t subValue)"),
         function(BLE, "void queueBleStatusResponse()"),
@@ -255,8 +264,15 @@ def checkResponses():
             ble_gap_conn_desc client{BLE_GAP_ROLE_SLAVE, 4};
             onSubscribe(nullptr, &client, 1);
             assert(notifications == 2 && bleResponseWaitMs(now) == 0);
+            bleFff4Queue.count = BleFff4Queue::capacity;
+            processBleStatusResponse();
+            assert(!responses && bleStatusResponsesPending == 1);
+            bleFff4Queue.clear();
             processBleStatusResponse();
             assert(responses == 1 && !disconnects && bleResponseWaitMs(now) == UINT32_MAX);
+            bleFff4Queue.count = 1;
+            onSubscribe(nullptr, &client, 0);
+            assert(!bleFff4Queue.count && bleFff4SubscriptionHandle == 0xffff);
           }
           bleFff4SubscriptionHandle = 0xFFFF;
           queueBleStatusResponse();

@@ -14,6 +14,8 @@ def checkOutput(energy):
     header = r"""
     #include <cassert>
     #include <algorithm>
+    #include <atomic>
+    #include "decent_protocol_frame.h"
     #include "energy_runtime_policy.h"
     #define HDS_FEATURE_WEBSOCKET 1
     using std::max;
@@ -23,7 +25,6 @@ def checkOutput(energy):
     bool b_tareByButton, remoteTare;
     unsigned long t_tareByButton, i_tareDelay;
     struct { unsigned long lastScaleData, lastScaleRecovery, lastWeightTick; } energyIdle;
-    struct { bool invalid; } scaleSignal;
     int ble, ws, tares;
     float receivedBle, receivedWs;
     void checkScaleSignalBeforeTare() {}
@@ -41,9 +42,10 @@ def checkOutput(energy):
     void sendUsbWeight() {}
     bool websocketHasClients() { return true; }
     bool wsBroadcastHeapOk() { return heapOk; }
-    bool bleCanNotifyCurrent() { return true; }
-    void bleNotifyReadPacket(byte *data, size_t length) {
-      assert(length == 7 && data[1] == 0xCE);
+    bool bleCanNotifyCurrent(uint32_t *generation) { *generation = 42; return true; }
+    void bleNotifyReadPacket(const byte *data, size_t length, uint32_t generation) {
+      assert(generation == 42 && length == 7 && data[1] == 0xCE);
+      assert(data[6] == decentPacketChecksum({data, length}));
       receivedBle = int16_t((data[2] << 8) | data[3]) / 10.0f;
       ++ble;
     }
@@ -56,12 +58,11 @@ def checkOutput(energy):
       }
     } websocket;
     """
-    header += section("include/parameter.h", "volatile bool b_usbweight_enabled", "volatile bool b_websocketEventsEnabled").replace(
+    header += section("include/parameter.h", "volatile bool b_usbweight_enabled", "volatile std::atomic<bool> b_websocketEventsEnabled").replace(
         "const unsigned long WEIGHT_BASE_INTERVAL_MS = 100;", "")
     for source, signature in (
-        (protocol, "static inline uint8_t decentXor(const uint8_t *data, size_t len)"),
         (protocol, "static inline void encodeWeight(float weight, byte &byte1, byte &byte2)"),
-        (protocol, "static inline void buildWeightPacket(byte data[7])"),
+        (protocol, "static inline void buildWeightPacket(byte (&data)[7])"),
         (BLE, "void sendBleWeight()"),
         (WEBSOCKET, "void sendWebsocketWeightAll(float grams, unsigned long ms)"),
     ):
@@ -111,7 +112,7 @@ def checkOutput(energy):
     }
     """
     runCpp(replaySource(test, header).replace(
-        "#define HDS_ENABLE_ENERGY_MENU 0", f"#define HDS_ENABLE_ENERGY_MENU {energy}"))
+        "#define HDS_ENABLE_ENERGY_MENU 0", f"#define HDS_ENABLE_ENERGY_MENU {energy}"), standard="c++20")
 
 
 if __name__ == "__main__":

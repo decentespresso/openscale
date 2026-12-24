@@ -15,6 +15,7 @@ static_assert(sizeof(WifiCredentials) == 99, "WiFi credential record size");
 
 inline bool wifiReadCodePoint(const char *text, size_t length, size_t &offset,
                               uint32_t &value) {
+  if (text == nullptr || offset >= length) return false;
   const uint8_t first = static_cast<uint8_t>(text[offset++]);
   if (first < 0x80) {
     value = first;
@@ -23,7 +24,7 @@ inline bool wifiReadCodePoint(const char *text, size_t length, size_t &offset,
   const unsigned count = first >= 0xc2 && first <= 0xdf ? 1 :
                          first >= 0xe0 && first <= 0xef ? 2 :
                          first >= 0xf0 && first <= 0xf4 ? 3 : 0;
-  if (count == 0 || offset + count > length) return false;
+  if (count == 0 || count > length - offset) return false;
   value = first & (0x7f >> (count + 1));
   for (unsigned index = 0; index < count; ++index) {
     const uint8_t next = static_cast<uint8_t>(text[offset++]);

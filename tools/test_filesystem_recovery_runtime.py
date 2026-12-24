@@ -26,7 +26,8 @@ def main():
     assert "filesystemRecoveryLoad();" in function_body(rollback, "const char *hdsOtaRollbackBegin(")
     assert "filesystemRecoveryActive.load()" in function_body(custom, "bool customBuildCheckIn(")
     assert "assignment.combinationHash == installedCombination && !filesystemRecoveryActive.load()" in custom
-    assert "currentCompare != 0 || currentIsPrerelease || currentIsCustom || filesystemRecoveryActive.load()" in ota
+    manifest = (ROOT / "include/pull_ota_manifest.h").read_text(encoding="utf-8")
+    assert "currentCompare != 0 || currentIsPrerelease || currentIsCustom || filesystemRecoveryActive.load()" in manifest
     assert "if (filesystemRecoveryActive.load())" in setup
     assert web.index('server.serveStatic("/", LittleFS, "/")') < web.index('server.on("/", HTTP_GET')
     assert "return webFilesystemReady.load() && !filesystemRecoveryActive.load();" in web
@@ -69,7 +70,12 @@ def main():
 #include <string>
 #include <vector>
 #define CONFIG_APP_ROLLBACK_ENABLE 1
-using String = std::string;
+struct String : std::string {
+  using std::string::string;
+  String(const std::string &value) : std::string(value) {}
+  void trim() {}
+  void toLowerCase() {}
+};
 volatile std::atomic<bool> filesystemRecoveryActive{false}, webFilesystemReady{true};
 std::map<String, uint8_t> nvs;
 std::map<String, String> strings;
@@ -96,6 +102,14 @@ int nvs_get_u8(nvs_handle_t handle, const char *key, uint8_t *out) {
 }
 void nvs_close(nvs_handle_t) {}
 const int HDS_OTA_FORWARD_RECOVERY_VERSION = 1;
+const uint32_t HDS_OTA_FS_PARTITION_SIZE = 1, HDS_OTA_FS_SCHEMA = 1;
+const char *HDS_OTA_FS_PARTITION_LABEL = "spiffs";
+struct Interrupted {};
+int writesLeft = -1;
+void beforeWrite() {
+  if (writesLeft == 0) throw Interrupted{};
+  if (writesLeft > 0) --writesLeft;
+}
 bool pullOtaShaLooksValid(const String &value) {
   return value.size() == 64 && value.find_first_not_of("0123456789abcdef") == String::npos;
 }
@@ -106,15 +120,22 @@ struct Preferences {
     const auto found = nvs.find(name + key);
     return found == nvs.end() ? fallback : found->second;
   }
-  int putBool(const char *key, bool value) { nvs[name + key] = value; return 1; }
+  int putBool(const char *key, bool value) { beforeWrite(); nvs[name + key] = value; return 1; }
+  bool isKey(const char *key) { return strings.count(name + key); }
+  bool remove(const char *key) { beforeWrite(); return strings.erase(name + key); }
   String getString(const char *key, const String &fallback) {
     const auto found = strings.find(name + key);
     return found == strings.end() ? fallback : found->second;
   }
-  size_t putString(const char *key, const String &value) { strings[name + key] = value; return value.size(); }
-  int putUInt(const char *key, uint32_t value) { numbers[name + key] = value; return 4; }
-  int putUChar(const char *key, uint8_t value) { numbers[name + key] = value; return 1; }
+  uint32_t getUInt(const char *key, uint32_t fallback) {
+    return numbers.count(name + key) ? numbers.at(name + key) : fallback;
+  }
+  uint8_t getUChar(const char *key, uint8_t fallback) { return getUInt(key, fallback); }
+  size_t putString(const char *key, const String &value) { beforeWrite(); strings[name + key] = value; return value.size(); }
+  int putUInt(const char *key, uint32_t value) { beforeWrite(); numbers[name + key] = value; return 4; }
+  int putUChar(const char *key, uint8_t value) { beforeWrite(); numbers[name + key] = value; return 1; }
   bool clear() {
+    beforeWrite();
     for (auto it = nvs.begin(); it != nvs.end();) {
       if (it->first.rfind(name, 0) == 0) it = nvs.erase(it); else ++it;
     }
@@ -153,18 +174,34 @@ struct PullOtaManifest {
   uint32_t fsPartitionSize = 1, fsSchema = 1;
 };
 struct PullOtaPendingLittleFs {
+  bool present = false;
   bool restore = false, restoreAttempted = false, filesystemDirty = false;
   bool forwardRecovery = false;
   uint8_t targetAttempts = 0;
   String combinationHash, rollbackCombinationHash, installCombinationHash;
-  PullOtaAsset rollbackAsset;
+  PullOtaAsset asset, rollbackAsset;
+  String version;
   String rollbackVersion = "3.1.14", fsPartitionLabel = "spiffs";
   uint32_t fsPartitionSize = 1, fsSchema = 1;
 };
 PullOtaPendingLittleFs saved;
 bool verified = false, succeeds = false, activateOk = true, pending = true;
 int attempts = 0;
-bool pullOtaLoadPendingLittleFs(PullOtaPendingLittleFs &out) { out = saved; return pending; }
+bool loadFromNvs(PullOtaPendingLittleFs &out);
+bool useNvs = false;
+bool pullOtaLoadPendingLittleFs(PullOtaPendingLittleFs &out) {
+  if (useNvs) return loadFromNvs(out);
+  out = saved;
+  return pending;
+}
+bool pullOtaUrlAllowed(const String &url) { return url == "official"; }
+bool pullOtaCustomLittleFsUrlAllowed(const String &url, const String &id) { return url == id + "/littlefs.bin"; }
+bool pullOtaVersionIsRelease(const char *version) { return *version != 0; }
+bool pullOtaIdentityMatches(const String &version, const String &id) {
+  return id == runningCombination && (!id.empty() || version == "3.1.15");
+}
+int esp_ota_get_running_partition() { return 1; }
+bool pullOtaPartitionShaMatches(const PullOtaAsset &, int) { return true; }
 bool pullOtaVerifyPendingLittleFs(const PullOtaPendingLittleFs &) { return verified; }
 bool pullOtaBeginRollbackLittleFsAttempt() { return true; }
 bool pullOtaBeginTargetLittleFsAttempt(uint8_t) { return true; }
@@ -184,6 +221,7 @@ void delay(int) {}
 unsigned long millis() { return 0; }
 void remoteQueueOtaResetAt(unsigned long) { events.push_back("restart"); }
 void reset() {
+  writesLeft = -1; useNvs = false;
   pauseReady = true;
   filesystemRecoveryActive.store(false); webFilesystemReady.store(true);
   nvs.clear(); strings.clear(); numbers.clear(); events.clear(); saved = {};
@@ -204,9 +242,61 @@ void reset() {
         (ota, "bool pullOtaResumePendingLittleFs()"),
     ):
         source += declaration + " {" + function_body(text, declaration + " {") + "}\n"
+    source += "bool loadFromNvs(PullOtaPendingLittleFs &pending) {" + function_body(
+        ota, "bool pullOtaLoadPendingLittleFs(") + "}\n"
     source += r'''
+void checkRollbackInterruption(const String &targetId, const String &previousId) {
+  PullOtaManifest target, previous;
+  target.littlefs.url = targetId.empty() ? String("official") : String(targetId + "/littlefs.bin");
+  previous.littlefs.url = previousId.empty() ? String("official") : String(previousId + "/littlefs.bin");
+  previous.littlefs.sha256 = String(64, 'd');
+  previous.version = "3.1.15";
+  for (int cut = 0; cut < 20; ++cut) {
+    reset();
+    useNvs = true;
+    assert(pullOtaStorePendingLittleFs(target, previous, targetId, previousId));
+    nvs["ota_fsfs_dirty"] = true;
+    PullOtaPendingLittleFs value;
+    value.combinationHash = targetId;
+    value.rollbackAsset = previous.littlefs;
+    value.rollbackVersion = previous.version;
+    value.rollbackCombinationHash = previousId;
+    writesLeft = cut;
+    bool complete = false;
+    try { complete = activateRollback(value); } catch (const Interrupted &) {}
+    writesLeft = -1;
+    assert(nvs.at("ota_fspending") && nvs.at("ota_fsfs_dirty"));
+    runningCombination = previousId;
+    PullOtaPendingLittleFs restore;
+    assert(pullOtaLoadPendingLittleFs(restore));
+    assert(restore.restore && !restore.restoreAttempted && restore.filesystemDirty);
+    assert(restore.asset.url == previous.littlefs.url && restore.asset.sha256 == previous.littlefs.sha256);
+    assert(restore.version == previous.version && restore.combinationHash == previousId);
+    assert(restore.installCombinationHash == targetId);
+    if (complete) {
+      assert(nvs.at("ota_fsrestore") && strings.at("ota_fssha") == previous.littlefs.sha256);
+      assert(strings["ota_fscombo"] == previousId);
+      nvs["ota_fsrestore_try"] = true;
+      assert(pullOtaLoadPendingLittleFs(restore) && restore.restoreAttempted);
+      nvs.erase("ota_fsrb_stage");
+      nvs.erase("ota_fsfs_dirty");
+      nvs.erase("ota_fsrestore_try");
+      assert(pullOtaLoadPendingLittleFs(restore) && restore.restore && restore.restoreAttempted);
+      assert(restore.filesystemDirty && restore.asset.url == previous.littlefs.url);
+      runningCombination = String(64, 'f');
+      assert(!pullOtaLoadPendingLittleFs(restore) && filesystemRecoveryActive.load());
+      assert(nvs.at("ota_fspaused") && !webFilesystemReady.load());
+      return;
+    }
+  }
+  assert(false);
+}
 int main() {
   const String buildA(64, 'a'), buildB(64, 'b');
+  checkRollbackInterruption(buildB, buildA);
+  checkRollbackInterruption(buildB, "");
+  checkRollbackInterruption("", buildA);
+  checkRollbackInterruption("", "");
   reset();
   filesystemRecoveryLoad();
   assert(!filesystemRecoveryActive.load());
@@ -214,9 +304,23 @@ int main() {
   filesystemRecoveryLoad();
   assert(filesystemRecoveryActive.load());
   reset();
+  nvs["ota_fspending"] = 2;
+  assert(!loadFromNvs(saved) && filesystemRecoveryActive.load());
+  reset();
   storageOk = false;
   filesystemRecoveryLoad();
   assert(filesystemRecoveryActive.load());
+  filesystemRecoveryActive.store(false);
+  assert(!loadFromNvs(saved) && filesystemRecoveryActive.load());
+  reset();
+  PullOtaManifest target, previous;
+  target.littlefs.url = buildA + "/littlefs.bin";
+  previous.littlefs.url = "official";
+  assert(pullOtaStorePendingLittleFs(target, previous, buildA, ""));
+  assert(loadFromNvs(saved) && !saved.filesystemDirty && saved.targetAttempts == 0);
+  nvs.erase("ota_fsfs_dirty");
+  numbers.erase("ota_fstarget_try");
+  assert(loadFromNvs(saved) && saved.filesystemDirty && saved.targetAttempts == 2);
   reset();
   pauseReady = false;
   assert(!pullOtaResumePendingLittleFs() && attempts == 0);

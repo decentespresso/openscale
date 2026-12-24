@@ -1,6 +1,7 @@
 #ifndef DECLARE_H
 #define DECLARE_H
 #include "config.h"
+#include <atomic>
 
 #ifdef ADS1232ADC
 #include <ADS1232_ADC.h>
@@ -18,7 +19,7 @@ BLEService *pService = NULL;
 BLEAdvertising *pAdvertising = NULL;
 BLECharacteristic *pReadCharacteristic = NULL;
 BLECharacteristic *pWriteCharacteristic = NULL;
-volatile bool deviceConnected = false;
+volatile std::atomic<bool> deviceConnected{false};
 
 const byte modelByte = 0x03;
 

@@ -19,7 +19,6 @@ HARNESS = r"""
 #define HDS_ENABLE_GRINDER 1
 constexpr const char *STORAGE_NAMESPACE = "hds";
 constexpr const char *KEY_STORAGE_SCHEMA = "schema";
-constexpr const char *KEY_BAT_RESEAL = "bat_reseal";
 constexpr const char *KEY_APP_TEXT = "app_text";
 constexpr uint16_t STORAGE_SCHEMA_VERSION = 1;
 constexpr int ESP_OK = 0;
@@ -38,13 +37,16 @@ int shutdownHolds = 0, wifiStops = 0, events = 0, cleanupEvent = 0, holdEvent = 
 struct {
   bool opened = false;
   bool begin(const char *, bool) { opened = namespaceAvailable; return opened; }
-  uint16_t getUShort(const char *, uint16_t) { return STORAGE_SCHEMA_VERSION; }
   size_t putUShort(const char *, uint16_t) { return 2; }
   bool isKey(const char *) { return opened && storedMarkerPresent; }
   uint8_t getUChar(const char *, uint8_t fallback) {
     return opened && storedMarkerPresent && storedMarkerTyped ? storedMarkerValue : fallback;
   }
 } settingsPreferences;
+bool storageReadSchema(uint16_t &schema) {
+  schema = STORAGE_SCHEMA_VERSION;
+  return true;
+}
 bool storageEnsureDefaults() {
   return defaultsWritable;
 }

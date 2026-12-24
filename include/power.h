@@ -104,14 +104,18 @@ bool usbPowerKeepsAwake() {
 #endif
 }
 
-bool cancelUsbPoweredShutdown() {
-  if (!usbPowerKeepsAwake()) return false;
+void cancelScaleShutdown() {
   b_powerOff = false;
 #if HDS_ENABLE_GRINDER
   if (!b_menu && !b_calibration && !chargingUiActive()) {
     grinderResumeAfterCancelledShutdown();
   }
 #endif
+}
+
+bool cancelUsbPoweredShutdown() {
+  if (!usbPowerKeepsAwake()) return false;
+  cancelScaleShutdown();
   return true;
 }
 
@@ -158,21 +162,23 @@ void ADS_init() {
 
 #ifdef ESP32
 
-int i_wakeupPin;
-void configureWakePinForDeepSleep(gpio_num_t pin) {
-  rtc_gpio_hold_dis(pin);
-  rtc_gpio_init(pin);
-  rtc_gpio_set_direction(pin, RTC_GPIO_MODE_INPUT_ONLY);
-  rtc_gpio_pullup_en(pin);
-  rtc_gpio_pulldown_dis(pin);
+int i_wakeupPin = -1;
+bool configureWakePinForDeepSleep(gpio_num_t pin) {
+  return rtc_gpio_hold_dis(pin) == ESP_OK &&
+         rtc_gpio_init(pin) == ESP_OK &&
+         rtc_gpio_set_direction(pin, RTC_GPIO_MODE_INPUT_ONLY) == ESP_OK &&
+         rtc_gpio_pullup_en(pin) == ESP_OK &&
+         rtc_gpio_pulldown_dis(pin) == ESP_OK;
 }
 
-void configureWakePinsForDeepSleep() {
-  configureWakePinForDeepSleep((gpio_num_t)BUTTON_CIRCLE);
-  configureWakePinForDeepSleep((gpio_num_t)BUTTON_SQUARE);
-  configureWakePinForDeepSleep((gpio_num_t)BATTERY_CHARGING);
+bool configureWakePinsForDeepSleep() {
+  if (!configureWakePinForDeepSleep((gpio_num_t)BUTTON_CIRCLE) ||
+      !configureWakePinForDeepSleep((gpio_num_t)BUTTON_SQUARE) ||
+      !configureWakePinForDeepSleep((gpio_num_t)BATTERY_CHARGING)) return false;
 #ifdef USB_DET
-  configureWakePinForDeepSleep((gpio_num_t)USB_DET);
+  return configureWakePinForDeepSleep((gpio_num_t)USB_DET);
+#else
+  return true;
 #endif
 }
 
@@ -215,64 +221,30 @@ void print_wakeup_reason() {
     Serial.print("Raw bitmask value returned: ");
     Serial.println(GPIO_reason);
 
-    Serial.print("GPIO that triggered the wake up calculated using log method: ");
-    i_wakeupPin = log(GPIO_reason) / log(2);
-    Serial.println(i_wakeupPin);
-
-    Serial.print("GPIO that triggered the wake up using built in definitions: ");
-    const uint64_t wakePins = GPIO_reason & PIN_BITMASK;
-    switch (wakePins) {
+    if (GPIO_reason & BUTTON_PIN_BITMASK(BUTTON_SQUARE)) {
+      i_wakeupPin = BUTTON_SQUARE;
+    } else if (GPIO_reason & BUTTON_PIN_BITMASK(BUTTON_CIRCLE)) {
+      i_wakeupPin = BUTTON_CIRCLE;
+    } else if (GPIO_reason & BUTTON_PIN_BITMASK(BATTERY_CHARGING)) {
+      i_wakeupPin = BATTERY_CHARGING;
 #ifdef USB_DET
-      case 0:
-        if (GPIO_reason & BUTTON_PIN_BITMASK(USB_DET)) {
-          GPIO_power_on_with = BATTERY_CHARGING;
-          Serial.println("USB attached");
-        }
-        break;
+    } else if (GPIO_reason & BUTTON_PIN_BITMASK(USB_DET)) {
+      i_wakeupPin = USB_DET;
+      GPIO_power_on_with = BATTERY_CHARGING;
+      Serial.println("USB attached");
+      return;
 #endif
-      case BUTTON_PIN_BITMASK(BATTERY_CHARGING):
-        GPIO_power_on_with = BATTERY_CHARGING;
-        Serial.println("Only GPIO " + String(BATTERY_CHARGING));
-        break;
-      case BUTTON_PIN_BITMASK(BUTTON_SQUARE):
-        GPIO_power_on_with = BUTTON_SQUARE;
-        Serial.println("Only GPIO " + String(BUTTON_SQUARE));
-        break;
-      case BUTTON_PIN_BITMASK(BUTTON_CIRCLE):
-        GPIO_power_on_with = BUTTON_CIRCLE;
-        Serial.println("Only GPIO " + String(BUTTON_CIRCLE));
-        break;
-      case BUTTON_PIN_BITMASK(BATTERY_CHARGING) | BUTTON_PIN_BITMASK(BUTTON_SQUARE):
-        GPIO_power_on_with = BUTTON_SQUARE;
-        Serial.println("Both GPIO " + String(BATTERY_CHARGING) + " + " + String(BUTTON_SQUARE));
-        break;
-      case BUTTON_PIN_BITMASK(BATTERY_CHARGING) | BUTTON_PIN_BITMASK(BUTTON_CIRCLE):
-        GPIO_power_on_with = BUTTON_CIRCLE;
-        Serial.println("Both GPIO " + String(BATTERY_CHARGING) + " + " + String(BUTTON_CIRCLE));
-        break;
-      case BUTTON_PIN_BITMASK(BUTTON_SQUARE) | BUTTON_PIN_BITMASK(BUTTON_CIRCLE):
-        GPIO_power_on_with = BUTTON_SQUARE;
-        Serial.println("Both GPIO " + String(BUTTON_SQUARE) + " + " + String(BUTTON_CIRCLE));
-        break;
-      case BUTTON_PIN_BITMASK(BATTERY_CHARGING) | BUTTON_PIN_BITMASK(BUTTON_SQUARE) | BUTTON_PIN_BITMASK(BUTTON_CIRCLE):
-        GPIO_power_on_with = BUTTON_SQUARE;
-        Serial.println("All GPIO " + String(BATTERY_CHARGING) + " + " + String(BUTTON_SQUARE) + " + " + String(BUTTON_CIRCLE));
-        break;
-      default: Serial.println("Unknown pin"); break;
+    } else {
+      i_wakeupPin = -1;
     }
+    GPIO_power_on_with = i_wakeupPin;
+    Serial.print("Wake GPIO: ");
+    Serial.println(i_wakeupPin);
   }
 }
 
-
-void esp32_sleep(bool resumeWowSession = false) {
-  if (!prepareScaleShutdown()) return;
-  quiesceFuelGaugeForShutdown();
+void stopScalePeripheralsForSleep() {
   fuelGaugeSleep();
-#if HDS_ENABLE_ENERGY_MENU
-  applyEnergyLightSleepSetting(false);
-  setEnergyIdleWakeEnabled(false);
-  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
-#endif
 #if HDS_ENABLE_GRINDER
   beforeDeepSleepFlush();
 #endif
@@ -292,20 +264,63 @@ void esp32_sleep(bool resumeWowSession = false) {
     mpu.enableSleep(true);
   }
 #endif
+}
+
+void esp32_sleep(bool resumeWowSession = false) {
+  bool resumeGauge = false;
+  if (resumeWowSession) {
+    if (usbPowerKeepsAwake()) return;
+  } else {
+    if (!prepareScaleShutdown()) return;
+    resumeGauge = fuelGaugeQuiesceStatus() == FuelGaugeQuiesceStatus::Running;
+    quiesceFuelGaugeForShutdown();
+    if (cancelUsbPoweredShutdown()) {
+      if (resumeGauge) fuelGaugeResume();
+      return;
+    }
+  }
+
+  bool wakeReady = true;
+#if HDS_ENABLE_ENERGY_MENU
+  const bool restoreLightSleep = energyIdle.wakeInterruptsAttached;
+  const bool lightSleepDisabled = applyEnergyLightSleepSetting(false);
+  wakeReady = setEnergyIdleWakeEnabled(false) && (!restoreLightSleep || lightSleepDisabled);
+  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
+#endif
+#ifdef ESP32C3
+  wakeReady = wakeReady && esp_deep_sleep_enable_gpio_wakeup(
+      1ULL << GPIO_NUM_BUTTON_POWER, ESP_GPIO_WAKEUP_GPIO_LOW) == ESP_OK;
+#else
+  wakeReady = wakeReady && configureWakePinsForDeepSleep() &&
+              esp_sleep_enable_ext1_wakeup_io(deepSleepWakeMask(), ESP_EXT1_WAKEUP_ANY_LOW) == ESP_OK;
+#endif
+  if (!wakeReady) {
+#ifndef ESP32C3
+    releaseWakePinsFromRtcMode();
+    pinMode(BUTTON_CIRCLE, INPUT_PULLUP);
+    pinMode(BUTTON_SQUARE, INPUT_PULLUP);
+    pinMode(BATTERY_CHARGING, INPUT_PULLUP);
+#ifdef USB_DET
+    pinMode(USB_DET, INPUT_PULLUP);
+#endif
+#endif
+#if HDS_ENABLE_ENERGY_MENU
+    if (restoreLightSleep) setEnergyLightSleepEnabled(true);
+#endif
+    if (resumeGauge) fuelGaugeResume();
+    if (!resumeWowSession) cancelScaleShutdown();
+    Serial.println("[sleep] wake setup failed; staying awake");
+    return;
+  }
+
   if (resumeWowSession) {
     wowResumeSleepSession();
   } else {
+    stopScalePeripheralsForSleep();
     wowCaptureBaselineForSleep();
   }
   wowArmSleepTimer();
-  scale.powerDown();
-#ifdef ESP32C3
-  esp_deep_sleep_enable_gpio_wakeup(1 << GPIO_NUM_BUTTON_POWER, ESP_GPIO_WAKEUP_GPIO_LOW);
-#else
-  configureWakePinsForDeepSleep();
-  esp_sleep_enable_ext1_wakeup_io(deepSleepWakeMask(), ESP_EXT1_WAKEUP_ANY_LOW);
-#endif
-
+  if (!resumeWowSession) scale.powerDown();
 
   pinMode(OLED_SDIN, OUTPUT);  digitalWrite(OLED_SDIN, LOW);
   pinMode(OLED_SCLK, OUTPUT);  digitalWrite(OLED_SCLK, LOW);

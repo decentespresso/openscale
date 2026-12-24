@@ -125,7 +125,7 @@ int main() {
         "ENTRY": block_after(menu, "void calibrate() {"),
         "SELECT": block_after(menu, "void selectMenu() {"),
         "PRESS": block_after(hds, "void buttonSquare_Pressed() {"),
-        "SET": block_after(usb, 'if (inputString.startsWith("set"))'),
+        "SET": block_after(usb, 'if (inputString == "set")'),
     }
     for marker, body in replacements.items():
         harness = harness.replace(f"@{marker}@", body)

@@ -27,6 +27,8 @@ The device name lives in `wifi`, not `hds`, so renaming a scale never touches th
 
 New WiFi credentials use the `credentials` blob: version byte `1`, a 33-byte terminated SSID buffer, and a 65-byte terminated password buffer. `WiFiParams` reads the old `ssid` and `pass` keys only when the blob is absent. It does not trim existing stored values. A network-change candidate stays in RAM until the worker observes a fresh DHCP address and three seconds of stability. Before modifying legacy keys, the worker ensures that the previous active credentials have a verified blob. It writes and reads back the legacy pair before committing the new blob and updating its active credentials. An interrupted write therefore leaves a complete previous or new blob; startup repairs the legacy pair from that blob. A failed save attempts to restore both stores and reports failure, including a separate diagnostic if restoration fails. Reset verifies removal of both legacy keys before committing an empty blob. It never clears the namespace or touches calibration, pairing, or device-name keys.
 
+Only a confirmed NVS key miss permits fallback to legacy credentials or empty fields. If the record is unreadable or invalid, retry on the next initialization and block saves, resets and legacy downgrade preparation until the stored state can be read. An empty SSID in memory is not proof of an empty store.
+
 Signed OTA calls `prepareLegacyDowngrade()` when the target or known rollback firmware predates `3.1.15`. The storage owner verifies or repairs the legacy pair and removes the blob only after verification. A storage failure cancels installation before pending LittleFS state or firmware writes. The surviving legacy pair supports rollback to the running firmware, and allows a later upgrade to read credentials changed by `v3.1.14`. The two legacy strings are not atomic; this guarantee relies on the verified OTA gate. A raw USB or firmware-upload downgrade bypasses it: after changing credentials on older firmware, a remaining blob can still override those changes on re-upgrade. Validate those unmanaged paths separately; do not claim arbitrary downgrade round-trip compatibility.
 
 Current setup pages submit byte-exact SSIDs and passwords with `preserve_edges:true`, including meaningful edge spaces during manual AP provisioning. When manually entered values have leading or trailing whitespace, a confirmation offers Keep spaces, Remove spaces, or Cancel without displaying credentials. Removal is explicit and revalidated before sending; scanned SSIDs are never trimmed. Direct API requests that omit this optional boolean retain Unicode edge trimming. Selecting a scan result still requires the submitted SSID to exactly match the latest completed scan, independently of edge preservation. UTF-8, control-character, and byte-length validation still applies. The older-firmware dashboard fallback retains manual trimming. A failed scan clears the browser's old choices. Recovery AP retries the saved network after ten minutes, with a 20-second deadline before reopening the AP if that retry fails.
@@ -63,6 +65,21 @@ Current setup pages submit byte-exact SSIDs and passwords with `preserve_edges:t
 | `bat_reseal` | bool | `false`; persistent gauge resealing obligation, cleared only after verified cleanup. |
 
 `schema` is a `uint16_t`, currently `1`. Do not rename a key or change its stored type in place. Add an explicit migration, preserve old data until the new schema is complete, then increment the schema version.
+
+Read stored floats as exactly four bytes. Arduino Preferences can copy a short
+blob into part of a default float. An unreadable `cal1` uses the temporary
+default and reports `storage_failed`; boot never writes that fallback over an
+existing calibration. A missing key still receives the normal default.
+Malformed boolean bytes use each setting's default. An invalid Wake-on-Weight
+index starts at Off before menu arithmetic.
+
+USB `cv`, `vf` and `cp` require a complete finite numeric argument. The scale
+accepts either load-cell polarity. Legacy analog battery calibration also
+requires a positive ADC measurement and a factor in the board's boot range.
+Apply these settings only after successful storage readback. On a failed save,
+check or restore the previous bytes; `storage_uncertain` means the previous
+value could not be confirmed. This is not a guarantee against power loss
+between a write and its verification.
 
 `bat_capacity` persists the selected 300-2000 mAh value. Gauge initialization resolves
 the zero sentinel from a retained custom capacity or the 700 mAh fallback; see
@@ -105,12 +122,11 @@ Migration is one-way for new firmware but deliberately non-destructive for rollb
 
 1. Open the `hds` namespace read/write.
 2. If the stored schema is current, ensure missing keys receive defaults and do not open EEPROM.
-3. If the schema is missing and not all keys exist, open the legacy 512-byte EEPROM blob and read the old sequential layout.
-4. Write only missing NVS keys. A retry must not overwrite keys already migrated by an earlier partial attempt.
+3. If the schema is missing and not all keys exist, read the legacy `eeprom/eeprom` blob through read-only NVS. A clean device with no blob uses defaults.
+4. Write only missing NVS keys. Confirm absence with native NVS before writing: an error from Preferences can also look like a missing key. A retry must not overwrite keys already migrated by an earlier partial attempt.
 5. Confirm every required key exists before writing the schema marker.
-6. Close EEPROM without clearing or rewriting it.
 
-The retained EEPROM blob lets pre-NVS firmware recover its old settings after a rollback. Do not erase it as migration cleanup.
+The retained EEPROM blob lets pre-NVS firmware recover its old settings after a rollback. Do not call `EEPROM.begin(512)`: the Arduino implementation can resize the rollback copy. Only complete fields within the first 512 bytes are decoded. The read buffer is bounded by the 0x5000-byte NVS partition in `partitions/default_8MB.csv`.
 
 The legacy layout depends on `float == 4`, `int == 4`, and `bool == 1`, enforced by `static_assert`. The welcome slot is 128 bytes and begins with `HDSW`. Calibration, mode, buzzer, boolean, finite-number, and board-specific battery values are validated before migration; erased or invalid values fall back to defaults.
 
@@ -130,7 +146,10 @@ Run the smallest relevant checks:
 
 ```sh
 python tools/test_storage_migration_contract.py
+python tools/test_storage_migration_runtime.py
 python tools/test_storage_reseal_runtime.py
+python tools/test_calibration_persistence.py
+python tools/test_calibration_capture_runtime.py
 python tools/test_wifi_setup_runtime.py
 python tools/test_wifi_setup_contract.py
 python tools/test_pull_ota_contract.py

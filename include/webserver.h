@@ -38,11 +38,11 @@ static bool httpIsPageLoadRequest(const String &url) {
 }
 
 static const char *parseDeviceNameRequest(JsonVariant &json) {
-  JsonObject jsonObj = json.as<JsonObject>();
-  if (jsonObj.isNull() || !jsonObj["name"].is<const char *>()) {
+  const JsonString name = json["name"].as<JsonString>();
+  if (name.isNull() || memchr(name.c_str(), '\0', name.size()) != nullptr) {
     return nullptr;
   }
-  return jsonObj["name"].as<const char *>();
+  return name.c_str();
 }
 
 #if HDS_FEATURE_ELEGANT_OTA && HDS_FEATURE_LITTLEFS
