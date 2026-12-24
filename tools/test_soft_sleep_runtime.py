@@ -117,7 +117,6 @@ struct {
   bool explicitDisplayOff = false;
   DisplayIdleMode displayMode = DisplayIdleMode::Active;
   int requestedDisplayContrast = 255;
-  struct { void invalidate() {} } oledFrames;
 } energyRuntime;
 struct { void recordActivity(unsigned long) {} } energyPolicy;
 unsigned long clockMs = 1;

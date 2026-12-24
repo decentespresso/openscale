@@ -10,16 +10,12 @@ from test_auto_off_weight_activity import extract_function
 ROOT = Path(__file__).resolve().parents[1]
 HARNESS = r"""
 #include <cassert>
-#include <cmath>
 #include <cstdint>
 #include "energy_runtime_policy.h"
 
-#define HDS_ENABLE_GRINDER 0
 #define USB_DET 4
 constexpr int LOW = 0, HIGH = 1, BATTERY_CHARGING = 3;
-constexpr int BUTTON_CIRCLE = 1, BUTTON_SQUARE = 2;
 constexpr int WIFI_STA = 1, WL_CONNECTED = 3;
-constexpr float OVER_WEIGHT = 5000;
 constexpr int u8g2_font_open_iconic_www_1x_t = 0;
 const unsigned char image_battery_0[] = {0};
 const unsigned char image_battery_1[] = {1};
@@ -27,18 +23,14 @@ const unsigned char image_battery_2[] = {2};
 const unsigned char image_battery_3[] = {3};
 const unsigned char image_battery_4[] = {4};
 const unsigned char image_battery_charging[] = {5};
-float f_displayedValue = 0;
-bool b_ble_enabled = false, b_wifiEnabled = true, b_is_charging = true;
-bool b_shutdownFailBle = false, b_screenFlipped = false, b_debug = false;
-bool b_about = false, b_timeOnTop = false, b_adc_recovery_active = false;
-bool b_heartBeatIcon = false, usbConnected = false, batteryCharging = false;
-unsigned long t_tareStatus = 0, t_shutdownFailBle = 0, t_oled_refresh = 0;
+bool b_wifiEnabled = true, b_is_charging = true;
+bool usbConnected = false, batteryCharging = false;
+unsigned long t_oled_refresh = 0;
 unsigned long currentTime = 0;
 constexpr unsigned long OLED_CHARGING_INTERVAL_MS = 500;
 struct { bool asleep = false; } oledTransport;
-int i_adc_recovery_count = 0, percent = 0;
+int percent = 0;
 struct { uint32_t batterySampleSequence = 0; } powerCadence;
-struct { unsigned long elapsed() { return 0; } } stopWatch;
 struct {
   int connectionStatus = WL_CONNECTED;
   int getMode() { return WIFI_STA; }
@@ -73,10 +65,8 @@ int digitalRead(int pin) {
   if (pin == BATTERY_CHARGING) return batteryCharging ? LOW : HIGH;
   return HIGH;
 }
-bool bleHasLiveClient() { return false; }
 int batteryPercent() { return percent; }
 unsigned long millis() { return currentTime; }
-void invalidateEnergyOledFrame() {}
 
 FUNCTIONS
 
@@ -121,39 +111,26 @@ void checkStandby(unsigned long now, const unsigned char *expected) {
 
 int main() {
   constexpr int wifiGlyphs = HDS_FEATURE_WIFI ? 1 : 0;
-  const uint32_t unknownSignature = energyDisplaySignature(4000);
-  assert(unknownSignature == energyDisplaySignature(4500));
   checkFrame(4000, nullptr, wifiGlyphs);
   checkFrame(4500, nullptr, wifiGlyphs);
   percent = 100;
-  assert(unknownSignature == energyDisplaySignature(4500));
   checkFrame(4000, nullptr, wifiGlyphs);
   checkFrame(4500, nullptr, wifiGlyphs);
 
   usbConnected = true;
-  assert(unknownSignature == energyDisplaySignature(4000));
   checkFrame(4000, nullptr, wifiGlyphs);
   checkStandby(4000, nullptr);
   batteryCharging = true;
   checkFrame(4000, image_battery_charging, wifiGlyphs);
   checkFrame(4500, image_battery_charging, wifiGlyphs);
   checkStandby(4000, image_battery_charging);
-  assert(energyDisplaySignature(4000) == energyDisplaySignature(4500));
-  assert(unknownSignature != energyDisplaySignature(4000));
   batteryCharging = false;
-  assert(unknownSignature == energyDisplaySignature(4000));
   checkFrame(4000, nullptr, wifiGlyphs);
   checkStandby(4000, nullptr);
   usbConnected = false;
   percent = 0;
 
-  OledFrameGate redraw;
-  assert(redraw.shouldRender(true, unknownSignature, 4500));
   powerCadence.batterySampleSequence = 1;
-  const uint32_t emptySignature = energyDisplaySignature(4500);
-  assert(emptySignature != unknownSignature);
-  assert(redraw.shouldRender(true, emptySignature, 4500));
-  assert(energyDisplaySignature(4000) != emptySignature);
   checkFrame(4000, nullptr, wifiGlyphs);
   checkFrame(4500, image_battery_0, wifiGlyphs);
 
@@ -181,7 +158,6 @@ int main() {
     ++powerCadence.batterySampleSequence;
     checkFrame(4000, levels[index], wifiGlyphs);
     checkFrame(4500, levels[index], wifiGlyphs);
-    assert(energyDisplaySignature(4000) == energyDisplaySignature(4500));
   }
   checkFrame(9000, image_battery_4, wifiGlyphs);
 
@@ -193,26 +169,15 @@ int main() {
   for (int index = 0; index < 3; ++index) {
     percent = stoppedPercentages[index];
     batteryCharging = true;
-    const uint32_t chargingSignature = energyDisplaySignature(4500);
     checkFrame(4500, image_battery_charging, wifiGlyphs);
     checkStandby(4500, image_battery_charging);
-    OledFrameGate chargeRedraw;
-    assert(chargeRedraw.shouldRender(true, chargingSignature, 4500));
     batteryCharging = false;
-    const uint32_t stoppedSignature = energyDisplaySignature(4500);
-    assert(stoppedSignature != chargingSignature);
-    assert(chargeRedraw.shouldRender(true, stoppedSignature, 4500));
     checkFrame(4500, stoppedImages[index], wifiGlyphs);
     checkStandby(4500, stoppedImages[index]);
     batteryCharging = true;
-    assert(energyDisplaySignature(4500) == chargingSignature);
-    assert(chargeRedraw.shouldRender(true, chargingSignature, 4500));
     checkFrame(4500, image_battery_charging, wifiGlyphs);
     checkStandby(4500, image_battery_charging);
     batteryCharging = false;
-    usbConnected = false;
-    assert(energyDisplaySignature(4500) == stoppedSignature);
-    usbConnected = true;
   }
   usbConnected = false;
 
@@ -221,10 +186,8 @@ int main() {
   WiFi.connectionStatus = 0;
   checkFrame(4000, nullptr, 0);
   checkFrame(4500, nullptr, 1);
-  assert(energyDisplaySignature(4000) != energyDisplaySignature(4500));
   b_wifiEnabled = false;
   checkFrame(4500, nullptr, 0);
-  assert(energyDisplaySignature(4000) == energyDisplaySignature(4500));
 #endif
 }
 """
@@ -236,8 +199,6 @@ def main():
         raise SystemExit("A C++ compiler is required (g++, clang++, or CXX).")
     firmware = (ROOT / "src/hds.ino").read_text(encoding="utf-8")
     functions = "\n".join(extract_function(firmware, signature) for signature in (
-        "uint32_t mixEnergyDisplaySignature(uint32_t signature, uint32_t value)",
-        "uint32_t energyDisplaySignature(unsigned long now)",
         "void updateOledChargingState()",
         "void drawBatteryIcon(unsigned long now)",
     ))
@@ -257,7 +218,7 @@ def main():
                     "-I", str(ROOT / "include"), str(cpp), "-o", str(binary),
                 ], check=True)
                 subprocess.run([str(binary)], check=True)
-    print("battery startup, independent USB/charging, standby, and redraw tests passed")
+    print("battery startup, independent USB/charging, standby, and icon tests passed")
 
 
 if __name__ == "__main__":

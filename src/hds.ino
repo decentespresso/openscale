@@ -2257,65 +2257,6 @@ void recordEnergyStateTransitions() {
 #endif
 }
 
-uint32_t mixEnergyDisplaySignature(uint32_t signature, uint32_t value) {
-  return (signature ^ value) * 16777619u;
-}
-
-uint32_t mixEnergyDisplayText(uint32_t signature, const char *text) {
-  while (*text != '\0') {
-    signature = mixEnergyDisplaySignature(signature, static_cast<uint8_t>(*text));
-    text++;
-  }
-  return signature;
-}
-
-uint32_t energyDisplaySignature(unsigned long now) {
-  uint32_t signature = 2166136261u;
-  const bool bleConnected = bleHasLiveClient();
-#if HDS_FEATURE_WIFI
-  const bool wifiBlink = b_wifiEnabled && WiFi.getMode() == WIFI_STA &&
-                         WiFi.status() != WL_CONNECTED;
-#else
-  const bool wifiBlink = false;
-#endif
-  const int percent = batteryPercent();
-  const bool chargingNow = digitalRead(BATTERY_CHARGING) == LOW;
-  const uint8_t batteryBucket = EnergyRuntimePolicy::batteryDisplayBucket(percent);
-  const bool batteryReady = powerCadence.batterySampleSequence != 0;
-  const uint8_t displayedBattery = chargingNow ? 5 : (batteryReady ? batteryBucket : 6);
-  const bool tareVisible = now - t_tareStatus < 500;
-  const bool shutdownWarningVisible = b_shutdownFailBle && now - t_shutdownFailBle < 3000;
-  const uint32_t animationPhase =
-    ((wifiBlink || (batteryReady && !chargingNow && batteryBucket == 0)) ? (now / 500) & 1 : 0) |
-    ((b_ble_enabled && !bleConnected ? (now / 1000) & 1 : 0) << 1);
-  signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(lroundf(f_displayedValue * 10.0f)));
-  signature = mixEnergyDisplaySignature(signature, (f_displayedValue > OVER_WEIGHT) |
-                                                    ((f_displayedValue <= -1000.0f) << 1));
-  signature = mixEnergyDisplaySignature(signature, stopWatch.elapsed());
-  signature = mixEnergyDisplaySignature(signature, displayedBattery);
-#if HDS_FEATURE_WIFI
-  signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(WiFi.status()));
-  signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(WiFi.getMode()));
-#endif
-#if HDS_ENABLE_GRINDER
-  signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(grinderRuntime.state));
-  signature = mixEnergyDisplayText(signature, grinderRuntime.status);
-#endif
-  signature = mixEnergyDisplaySignature(signature, animationPhase);
-  signature = mixEnergyDisplaySignature(signature, b_screenFlipped | (b_debug << 1) |
-                                                    (b_about << 2) | (b_timeOnTop << 3));
-  signature = mixEnergyDisplaySignature(signature, b_adc_recovery_active | (b_heartBeatIcon << 1) |
-                                                    (tareVisible << 2) | (shutdownWarningVisible << 3));
-  signature = mixEnergyDisplaySignature(signature, i_adc_recovery_count);
-  uint32_t connectionState = bleConnected | (b_ble_enabled << 1);
-#if HDS_FEATURE_WIFI
-  connectionState |= b_wifiEnabled << 2;
-#endif
-  signature = mixEnergyDisplaySignature(signature, connectionState);
-  signature = mixEnergyDisplaySignature(signature, digitalRead(BUTTON_CIRCLE) | (digitalRead(BUTTON_SQUARE) << 1));
-  return signature;
-}
-
 bool energyDisplayIdleInhibited() {
   bool usbPower = b_is_charging || b_showChargingUI;
 #ifdef USB_DET
@@ -2345,7 +2286,6 @@ void applyEnergyDisplayMode(DisplayIdleMode requested, bool force = false) {
   u8g2.setContrast(EnergyRuntimePolicy::displayContrast(
     energyRuntime.requestedDisplayContrast, requested));
   b_u8g2Sleep = false;
-  if (requested == DisplayIdleMode::Active) energyRuntime.oledFrames.invalidate();
 }
 
 void applyEnergyDisplayCommand(bool enabled) {
@@ -2355,7 +2295,6 @@ void applyEnergyDisplayCommand(bool enabled) {
 void applyEnergyLowPowerCommand() {
   u8g2.setContrast(EnergyRuntimePolicy::displayContrast(
     energyRuntime.requestedDisplayContrast, energyRuntime.displayMode));
-  energyRuntime.oledFrames.invalidate();
 }
 
 bool initEnergyPowerManagement() {
@@ -2403,9 +2342,7 @@ void applyEnergyDisplayIdle(unsigned long now) {
 
 void applyEnergyFeatureTransition(EnergyFeature feature, bool wasEnabled, bool isEnabled) {
   if (wasEnabled == isEnabled) return;
-  if (feature == EnergyFeature::OledRedraw) {
-    energyRuntime.oledFrames.invalidate();
-  } else if (feature == EnergyFeature::OledIdle) {
+  if (feature == EnergyFeature::OledIdle) {
     clearPendingEnergyActivity();
     if (isEnabled) {
       energyPolicy.begin(millis());
@@ -2782,7 +2719,6 @@ void chargingOLED() {
   const unsigned long now = millis();
   if (now - t_oled_refresh >= OLED_CHARGING_INTERVAL_MS) {
     t_oled_refresh = now;
-    invalidateEnergyOledFrame();
     u8g2.firstPage();
     do {
       drawBatteryIcon(now);
@@ -2821,22 +2757,6 @@ void updateOled() {
   if (refreshDue || promptChanged || scrollMoved) {
     t_oled_refresh = frameNow;
     if (!refreshDue) updateOledChargingState();
-
-#if HDS_ENABLE_ENERGY_MENU
-    const bool oledRedraw = energyPolicy.featureEnabled(EnergyFeature::OledRedraw);
-    if (oledRedraw) {
-      uint32_t signature = energyDisplaySignature(frameNow);
-      signature = mixEnergyDisplaySignature(signature, showPrompt);
-      if (showPrompt) {
-        signature = mixEnergyDisplayText(signature, promptFrame.text);
-        signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(promptX));
-      }
-      if (!energyRuntime.oledFrames.shouldRender(
-            true, signature, frameNow, 1000)) {
-        return;
-      }
-    }
-#endif
 
     const auto weighingFrame = showStock
         ? prepareWeighingFrame(stockWeight, showPrompt ? 0 : stopWatch.elapsed(), b_timeOnTop)

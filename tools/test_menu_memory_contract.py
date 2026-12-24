@@ -64,7 +64,7 @@ def main():
         r"#if HDS_ENABLE_GRINDER\s+&menuGrinder,\s+#endif", menu
     )
     assert re.search(
-        r"#if HDS_ENABLE_ENERGY_MENU\s+&menuEnergyOledRedraw", menu
+        r"#if HDS_ENABLE_ENERGY_MENU\s+&menuEnergyOledIdle", menu
     )
     assert "void backMenu()" in menu
     assert '&menuAbout, &menuBatInfo' in menu
@@ -148,7 +148,6 @@ unsigned long lastMenuFrameRender = 0;
 unsigned long millis() { return clockMs; }
 void delay(int) { assert(false); }
 void waitForMenuButtonRelease() { assert(false); }
-void invalidateEnergyOledFrame() {}
 constexpr int FONT_S = 0, FONT_M = 0, FONT_TIMER = 0, FONT_GRAM = 0, FONT_WEIGHT = 0;
 constexpr int u8g2_font_6x12_tr = 0, u8g2_font_5x7_tr = 0, u8g2_font_logisoso22_tf = 0;
 constexpr int LCDWidth = 128, LCDHeight = 64, U8G2_R0 = 0, U8G2_R2 = 2;
@@ -174,7 +173,6 @@ struct {
   int getStrWidth(const char *value) {
     if (std::strcmp(value, ">") == 0) return 8;
     if (std::strcmp(value, "3x Tap Timer o") == 0) return 96;
-    if (std::strcmp(value, "OLED Redraw o") == 0) return 103;
     return getUTF8Width(value);
   }
   int getMaxCharHeight() { return 12; }
@@ -339,9 +337,9 @@ void checkOtaFailure(void (*open)()) {
   }
 }
 void checkPageCounter() {
-  const Menu tapTimer{"3x Tap Timer o"}, oledRedraw{"OLED Redraw o"}, oledIdle{"OLED Idle o"};
+  const Menu tapTimer{"3x Tap Timer o"}, oledIdle{"OLED Idle o"}, lightSleep{"Light Sleep o"};
   const Menu *const scaleRows[] = {&item, &item, &item, &item, &tapTimer};
-  const Menu *const powerRows[] = {&item, &item, &item, &item, &oledRedraw, &oledIdle};
+  const Menu *const powerRows[] = {&item, &item, &item, &item, &oledIdle, &lightSleep};
   const auto check = [](const Menu *const *rows, int size, int index, int baseline) {
     currentMenu = rows;
     currentMenuSize = size;
@@ -349,12 +347,16 @@ void checkPageCounter() {
     currentSelection = rows[index];
     const int draws = u8g2.pageInfoDraws;
     invalidateMenuFrame();
+    oledTransport.asleep = true;
+    showMenu();
+    assert(u8g2.pageInfoDraws == draws && menuFrameDirty);
+    oledTransport.asleep = false;
     showMenu();
     assert(u8g2.pageInfoDraws == draws + 1 && u8g2.pageInfoBaseline == baseline);
   };
   check(scaleRows, getMenuSize(scaleRows), 0, 12);
   check(scaleRows, getMenuSize(scaleRows), 4, 24);
-  check(powerRows, getMenuSize(powerRows), 4, 24);
+  check(powerRows, getMenuSize(powerRows), 4, 12);
 }
 #if HDS_FEATURE_WIFI
 void checkWifiStatus(int mode, bool connected, const char *status, const char *ssid, const char *ip) {

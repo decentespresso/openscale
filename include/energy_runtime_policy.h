@@ -9,31 +9,6 @@ enum class DisplayIdleMode : uint8_t {
   Off
 };
 
-class OledFrameGate {
-public:
-  bool shouldRender(bool enabled, uint32_t signature, uint32_t now,
-                    uint32_t safetyRefreshMs = 1000) {
-    const bool safetyRefresh = enabled && initialized && signature == lastSignature &&
-                               now - lastRenderAt >= safetyRefreshMs;
-    const bool render = !enabled || !initialized || signature != lastSignature || safetyRefresh;
-    if (render) {
-      initialized = true;
-      lastSignature = signature;
-      lastRenderAt = now;
-    }
-    return render;
-  }
-
-  void invalidate() {
-    initialized = false;
-  }
-
-private:
-  bool initialized = false;
-  uint32_t lastSignature = 0;
-  uint32_t lastRenderAt = 0;
-};
-
 class CadenceGate {
 public:
   bool shouldRun(uint32_t now, uint32_t intervalMs) {

@@ -246,10 +246,31 @@ struct Preferences {
         "inline bool storageLoadValidatedBool(const char *key, bool defaultValue, bool &value)",
         "inline bool storageRemoveIfPresent(const char *key)",
         "inline bool energyLoadSettings(EnergySettings &settings)",
+        "inline bool energyStoreFeature(EnergyFeature feature, bool enabled)",
     ):
         source += function(STORAGE, signature)
     source += r'''
 void testMigration() {
+  for (int mask = 0; mask < 16; ++mask) {
+    settingsPreferences = {};
+    settingsPreferences.putUShort(KEY_ENERGY_SCHEMA, 10);
+    settingsPreferences.putBool("e_oled_redraw", mask & 1);
+    settingsPreferences.putBool("e_oled_idle", mask & 2);
+    settingsPreferences.putBool("e_light_sleep", mask & 4);
+    settingsPreferences.putBool("e_light_plus", mask & 4);
+    settingsPreferences.putBool("e_usb_sleep", mask & 8);
+    const auto saved = settingsPreferences.values;
+    EnergySettings settings;
+    assert(energyLoadSettings(settings));
+    assert(settings.enabled(EnergyFeature::OledIdle) == bool(mask & 2));
+    assert(settings.lightSleepPlusActive() == bool(mask & 4));
+    assert(settings.enabled(EnergyFeature::UsbSleepTest) == bool(mask & 8));
+    assert(settingsPreferences.values == saved);
+    assert(energyStoreFeature(EnergyFeature::OledIdle, !(mask & 2)));
+    assert(energyLoadSettings(settings));
+    assert(settings.enabled(EnergyFeature::OledIdle) == !(mask & 2));
+    assert(settingsPreferences.getUChar("e_oled_redraw", 2) == unsigned(mask & 1));
+  }
   for (uint16_t schema = 0; schema <= 11; schema++) {
     for (int light : {-1, 0, 1, 2}) {
       for (int plus : {-1, 0, 1}) {
@@ -264,6 +285,7 @@ void testMigration() {
         assert(settings.enabled(EnergyFeature::LightSleep) == (light == 1));
         assert(settings.lightSleepPlusActive() == expected);
         assert(settings.enabled(EnergyFeature::OledIdle));
+        assert(!settingsPreferences.isKey("e_oled_redraw"));
         assert(energyLoadSettings(settings) && settings.lightSleepPlusActive() == expected);
       }
     }

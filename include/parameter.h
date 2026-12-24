@@ -72,7 +72,6 @@ AutoOffWeightActivityTracker autoOffWeightActivity;
 EnergyPolicy energyPolicy;
 EnergyPowerManagement energyPowerManagement;
 struct EnergyRuntimeState {
-  OledFrameGate oledFrames;
   CadenceGate oledIdle;
   DisplayIdleMode displayMode = DisplayIdleMode::Active;
   volatile bool explicitDisplayOff = false;
@@ -136,13 +135,8 @@ inline void processEnergyActivities(unsigned long now) {
   if (pending) energyPolicy.recordActivity(now);
 }
 
-inline void invalidateEnergyOledFrame() {
-  if (!energyPolicy.settings.enabled(EnergyFeature::OledRedraw)) return;
-  energyRuntime.oledFrames.invalidate();
-}
 #else
 inline void recordEnergyActivity() {}
-inline void invalidateEnergyOledFrame() {}
 #endif
 
 //ble

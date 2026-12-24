@@ -18,7 +18,6 @@ constexpr int LCDWidth = 128, LCDHeight = 64;
 #define AC(text) 0
 
 bool storageGetBool(const char *, bool) { return storedScreenFlip; }
-void invalidateEnergyOledFrame() {}
 void installOledTransport() {}
 void yield() { delay(1); }
 

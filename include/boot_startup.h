@@ -23,7 +23,6 @@ void renderBootLogo() {
   else
     u8g2.setDisplayRotation(U8G2_R2);
 
-  invalidateEnergyOledFrame();
   u8g2.firstPage();
   do {
     u8g2.setFont(u8g2_font_logisoso22_tf);

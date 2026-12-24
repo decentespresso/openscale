@@ -1,23 +1,19 @@
 #ifndef ENERGY_MENU_H
 #define ENERGY_MENU_H
 
-void toggleEnergyOledRedraw();
 void toggleEnergyOledIdle();
 void toggleEnergyLightSleep();
 void toggleEnergyUsbSleepTest();
 
-char menuEnergyOledRedrawLabel[] = "OLED Redraw o";
 char menuEnergyOledIdleLabel[] = "OLED Idle o";
 char menuEnergyLightSleepLabel[] = "Light Sleep o";
 char menuEnergyUsbSleepTestLabel[] = "USB Sleep Test o";
 
-const Menu menuEnergyOledRedraw = { menuEnergyOledRedrawLabel, toggleEnergyOledRedraw, NULL, &menuPower };
 const Menu menuEnergyOledIdle = { menuEnergyOledIdleLabel, toggleEnergyOledIdle, NULL, &menuPower };
 const Menu menuEnergyLightSleep = { menuEnergyLightSleepLabel, toggleEnergyLightSleep, NULL, &menuPower };
 const Menu menuEnergyUsbSleepTest = { menuEnergyUsbSleepTestLabel, toggleEnergyUsbSleepTest, NULL, &menuPower };
 
 char *energyFeatureRows[] = {
-  menuEnergyOledRedrawLabel,
   menuEnergyOledIdleLabel,
   menuEnergyLightSleepLabel,
   menuEnergyLightSleepLabel,
@@ -74,7 +70,6 @@ inline bool storeEnergyLightSleepProfile(bool enabled, bool plus,
   return false;
 }
 
-void toggleEnergyOledRedraw() { toggleEnergyFeature(EnergyFeature::OledRedraw, "OLED Redraw"); }
 void toggleEnergyOledIdle() { toggleEnergyFeature(EnergyFeature::OledIdle, "OLED Idle"); }
 void toggleEnergyLightSleep() {
   const bool wasEnabled = energyPolicy.settings.selected(EnergyFeature::LightSleep);

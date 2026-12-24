@@ -58,6 +58,13 @@ Wake makes the next weighing or charging frame due, restarts App Text scrolling
 and marks the current menu dirty. Never skip control work (including calibration
 or discovery) just because the display is asleep.
 
+All builds compare rendered pixels in `include/oled_transport.h`. For each
+128-byte row, U8x8 sends the span from the first changed tile to the last,
+using the original driver for addressing. No GUI-field signature is needed.
+Initialization, power or flip commands and unsupported writes invalidate the
+shadow. The first frame at least one second after the last repair sends all
+rows again, even if the image is unchanged.
+
 ## Main Weighing Frame
 
 Normal display flow:
@@ -307,6 +314,7 @@ Run:
 
 ```sh
 pio run -e esp32s3
+python tools/check_oled_transport.py
 ```
 
 When persistent settings change:
