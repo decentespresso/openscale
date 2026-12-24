@@ -4,6 +4,9 @@
 #include "declare.h"
 #include "config.h"
 #include "parameter.h"
+#if HDS_ENABLE_HDS_DRS
+#include "hds_drs.h"
+#endif
 #include "ble.h"
 #include "usbcomm.h"
 #if HDS_FEATURE_WEBSOCKET
@@ -108,7 +111,11 @@ void runRecognizedButtonAction(int button);
 
 void runRecognizedButtonAction(int button) {
   const bool bleClientLive = bleHasLiveClient();
-  if (bleClientLive && !b_btnFuncWhileConnected) return;
+  if (bleClientLive && !b_btnFuncWhileConnected
+#if HDS_ENABLE_HDS_DRS
+      && !drsBleButtons()
+#endif
+  ) return;
 
   const int buttonNumber = button == BUTTON_CIRCLE ? 1 : 2;
   sendUsbButton(buttonNumber, 1);
@@ -117,7 +124,18 @@ void runRecognizedButtonAction(int button) {
 #endif
   if (bleClientLive) sendBleButton(buttonNumber, 1);
 
+#if HDS_ENABLE_HDS_DRS
+  if (hdsDrsIsActive()) {
+    if (b_menu || b_calibration || b_ota || b_softSleep || chargingUiActive() || drsUi.confirming) return;
+    if (button == BUTTON_SQUARE) return drsSquareAction(false);
+    if (hdsDrsBrewStartBusy() || stopWatch.isRunning()) return;
+    if (b_extraction && drsBrewResult.valid) hdsDrsExitExtraction();
+  }
+#endif
   if (button == BUTTON_CIRCLE) {
+#if HDS_ENABLE_HDS_DRS
+    hdsDrsPrepareManualTare();
+#endif
     b_weight_quick_zero = true;
     t_quickZeroStart = millis();
     t_tareByButton = millis();

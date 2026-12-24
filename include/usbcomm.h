@@ -5,6 +5,9 @@
 
 #include "ADS1232_ADC.h"
 #include "decent_protocol.h"
+#if HDS_ENABLE_HDS_DRS
+#include "hds_drs.h"
+#endif
 #include <math.h>
 #include <string.h>
 
@@ -102,6 +105,9 @@ struct UsbDecentCommandSink {
   }
 
   void timerStart() {
+#if HDS_ENABLE_HDS_DRS
+    if (b_extraction) return hdsDrsTimerStart();
+#endif
     stopWatch.reset();
     stopWatch.start();
 #if HDS_ENABLE_ENERGY_MENU
@@ -110,6 +116,9 @@ struct UsbDecentCommandSink {
   }
 
   void timerStop() {
+#if HDS_ENABLE_HDS_DRS
+    if (b_extraction) return hdsDrsTimerStop();
+#endif
     stopWatch.stop();
 #if HDS_ENABLE_ENERGY_MENU
     recordEnergyActivity();
@@ -117,6 +126,9 @@ struct UsbDecentCommandSink {
   }
 
   void timerZero() {
+#if HDS_ENABLE_HDS_DRS
+    if (b_extraction) return hdsDrsTimerReset();
+#endif
     stopWatch.reset();
 #if HDS_ENABLE_ENERGY_MENU
     recordEnergyActivity();

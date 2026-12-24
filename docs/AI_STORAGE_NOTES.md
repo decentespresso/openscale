@@ -100,18 +100,20 @@ remain in protected RAM. Missing or invalid `app_text` receives the Off default;
 the menu saves before applying a runtime change.
 
 `include/integration_settings.h` owns `hds/integration` (UChar): None `0`,
-Pressensor `1`, or Grinder `2`. When absent, it migrates the legacy `enabled`
+Pressensor `1`, Grinder `2`, or SofronioDRS `3`. When absent, it migrates the legacy `enabled`
 booleans in the separate `pressensor` and `grinder` namespaces. Exactly one enabled
 and available legacy integration survives migration. An unavailable integration
 is inactive in the running build, but its stored selection or sole legacy flag
 is preserved for a build that supports it. An explicit menu choice replaces it.
 The authoritative selection supplies runtime enable flags. Integration
 changes save/read back the choice before stopping the previous integration and
-starting the selected one in the menu. Both Enabled rows reflect the running
+starting the selected one in the menu. The menu controls reflect the running
 selection; sensor and plug discovery need no restart. A pending or unconfirmed
 grinder stop blocks a mode change. Other restart requests retain the final
 grinder shutdown guard.
-Sensor, plug, and tuning keys remain in their existing namespaces.
+Sensor, plug, and tuning keys remain in their existing namespaces. DRS keeps
+its doses, target, brew mode and transport preference in `hds-drs` via
+`include/hds_drs_storage.h`, independent of the active integration.
 Legacy migration restores the pre-grinder WiFi boot preference. The BLE grinder
 does not change WiFi settings and keeps the saved factory plug MAC across upgrades.
 Run `python tools/test_app_text.py` for migration, failed-save, and restart guards.

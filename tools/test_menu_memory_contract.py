@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MENU = ROOT / "include" / "menu.h"
 SKETCH = ROOT / "src" / "hds.ino"
 SUBMENU_LINKS = {
+    "menuDrs": "menuDrsBack",
     "menuConnections": "menuConnectionsBack",
     "menuDisplay": "menuDisplayBack",
     "menuGrinder": "menuGrinderBack",

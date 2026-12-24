@@ -409,6 +409,7 @@ def main():
         bleGrinder = customBuild.resolveConfiguration(writeConfig(root, [], ["grind-by-weight"], "main"))
         customBuild.writeHeader(bleGrinder, root)
         generatedHeader = (root / "generated_features.h").read_text(encoding="ascii")
+        assert "#define HDS_ENABLE_HDS_DRS 0" in generatedHeader
         for macro, enabled in (("GRINDER", 1), ("WIFI", 0), ("MDNS", 0)):
             assert f"#define HDS_FEATURE_{macro} {enabled}" in generatedHeader
         integrations = ["grind-by-weight", "pressensor"]
@@ -422,7 +423,15 @@ def main():
             combined = customBuild.resolveConfiguration(writeConfig(root, ["energy-menu"], plugins, ref))
             assert {plugin["id"] for plugin in combined["plugins"]} == set(plugins)
             assert {"energy-menu", "grinder", "littlefs", "webserver", "websocket"}.issubset(combined["features"])
-            assert {pluginId for pluginId, _ in combined["patches"]} == {"pressensor", "hds-drs"}
+            legacyDrs = ref in ("v3.1.17", "v3.1.18")
+            expectedPatches = {"pressensor", "hds-drs"} if legacyDrs else {"pressensor"}
+            assert {pluginId for pluginId, _ in combined["patches"]} == expectedPatches
+            customBuild.writeHeader(combined, root)
+            generatedHeader = (root / "generated_features.h").read_text(encoding="ascii")
+            if legacyDrs:
+                assert "HDS_ENABLE_HDS_DRS" not in generatedHeader
+            else:
+                assert "#define HDS_ENABLE_HDS_DRS 1" in generatedHeader
             assert customBuild.platformioEnvironment(combined) == "esp32s3-energy-menu-custom"
             dashboard = {target.name: source for source, target in combined["assets"]
                          if target.parts[:2] == ("apps", "hds-drs")}
