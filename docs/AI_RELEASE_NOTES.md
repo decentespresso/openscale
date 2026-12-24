@@ -88,6 +88,10 @@ Advance `include/config.h` before candidate freeze. Keep version tests independe
 of the current release: exercise a numeric version matrix with distinct base and
 tag versions rather than replacing one hardcoded release assertion.
 
+Check the `03 0A` BLE and USB response with `python tools/test_decent_weight_frame_contract.py`.
+The major must fit two decimal digits. The minor and patch must each fit four
+bits (0-15). Advance the minor and reset the patch before the patch overflows.
+
 Keep the source ref (`firmware_ref`) and actual source commit (`base_source`)
 visible in saved builds, alongside the firmware version. Menu About must retain
 the source commit and combination prefix. A combination hash identifies the build

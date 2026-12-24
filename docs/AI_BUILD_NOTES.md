@@ -89,14 +89,14 @@ the energy-menu build and `build\normal-core` for the normal build, setting
 The builder derives tagged versions from the tag rather than the source header. `v3.1.14` produces `3.1.14-custom`; `v3.1.14-preview.3` produces `3.1.14-preview.3-custom`. Custom preview builds have their own signed manifests and combination hashes. The non-custom preview.3 release has no signed rollback manifest; official preview.4 has signed firmware/LittleFS recovery assets.
 
 A complete stable release advances the base version in `include/config.h` before
-freezing its candidate. The `3.1.19` release uses `3.1.19-main-custom` for
-main custom builds and `3.1.19-custom` for builds from the release tag.
+freezing its candidate. The `3.2.0` release uses `3.2.0-main-custom` for
+main custom builds and `3.2.0-custom` for builds from the release tag.
 Tagging does not update the header. Keep workflow version injection and regenerate
 affected catalogs after the base-version edit. See the completion requirements in
 `docs/AI_RELEASE_NOTES.md`; do not leave the old main version as the finished
 release state.
 
-The public catalog defaults to `v3.1.19`, retains `v3.1.18`, `v3.1.17`, `v3.1.16`, `v3.1.15` and `v3.1.14`, and offers `main` for testing. `BROWSER_FIRMWARE_REFS` in `tools/configure_custom_build.py` controls the public catalog independently of backend source support. `selectableFirmwareRefs()` in `docs/custom-build/selection.mjs` excludes previews from the selector and URL selections. Main build requests, including retries, require confirmation. Backend catalogs and the Worker allow-list retain preview compatibility; hiding a source in the browser does not delete saved builds or recovery assets. Main builds still consume the shared build quota.
+The public catalog defaults to `v3.2.0`, retains `v3.1.18`, `v3.1.17`, `v3.1.16`, `v3.1.15` and `v3.1.14`, and offers `main` for testing. `BROWSER_FIRMWARE_REFS` in `tools/configure_custom_build.py` controls the public catalog independently of backend source support. `selectableFirmwareRefs()` in `docs/custom-build/selection.mjs` excludes previews from the selector and URL selections. Main build requests, including retries, require confirmation. Backend catalogs and the Worker allow-list retain preview compatibility; hiding a source in the browser does not delete saved builds or recovery assets. Main builds still consume the shared build quota.
 
 Change the public default only after the real tag exists, backend support is
 merged, the release is published, and hosted-service readiness is verified.

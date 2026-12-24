@@ -1,8 +1,8 @@
 {
-  "catalog_revision": "bde80404b2131c4a797d2f3798d030fa6619dc5412dfedf9184cf8e1be0992ee",
+  "catalog_revision": "1c17ebccf47ac0ad5e989ad978c1e0bef388c2d7730ea86e5b3269f7ce68cb46",
   "custom_ota_signing_key_generation": 1,
   "firmware_refs": [
-    "v3.1.19",
+    "v3.2.0",
     "v3.1.18",
     "v3.1.17",
     "v3.1.16",
@@ -28,7 +28,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ],
       "default": true
     },
@@ -49,7 +49,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ],
       "default": true
     },
@@ -70,7 +70,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ],
       "default": true
     },
@@ -92,7 +92,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ],
       "default": true
     },
@@ -111,7 +111,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ],
       "default": true
     },
@@ -133,7 +133,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ],
       "default": true
     },
@@ -154,7 +154,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ],
       "default": true
     },
@@ -176,12 +176,12 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ],
       "requires_by_ref": {
         "main": [],
         "v3.1.18": [],
-        "v3.1.19": []
+        "v3.2.0": []
       },
       "hidden": true
     },
@@ -200,7 +200,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ]
     }
   ],
@@ -220,7 +220,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ],
       "requires": [
         "littlefs",
@@ -283,7 +283,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ],
       "requires": [
         "grinder"
@@ -298,7 +298,7 @@
         "v3.1.16": [],
         "v3.1.17": [],
         "v3.1.18": [],
-        "v3.1.19": []
+        "v3.2.0": []
       },
       "recommends": {
         "features": [
@@ -310,20 +310,20 @@
       },
       "asset_targets": [],
       "presentation": {
-        "handbook": "plugin-media/grind-by-weight/9cf505a4a5d1043ae6cea6a0f37f46be38f524e96489bbb7892588280028b7fc.md"
+        "handbook": "plugin-media/grind-by-weight/bcbd47eae07076c82a03267cfec0f9d6c34df4eeb44d01942aee75e22cb210c3.md"
       }
     },
     {
       "id": "hds-drs",
       "name": "SofronioDRS",
-      "description": "Adds extraction, shot comparison, pour-over targets and flow practice, with standalone brewing on main and v3.1.19.",
-      "tooltip": "Record and compare brews at /apps/hds-drs/. Main and v3.1.19 offer six scale presets, recipe scaling and WiFi or BLE guidance. Older builds retain the classic dashboard.",
+      "description": "Adds extraction, shot comparison, pour-over targets and flow practice, with standalone brewing on main and v3.2.0.",
+      "tooltip": "Record and compare brews at /apps/hds-drs/. Main and v3.2.0 offer six scale presets, recipe scaling and WiFi or BLE guidance. Older builds retain the classic dashboard.",
       "version": "0.1.0",
       "firmware_refs": [
         "main",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ],
       "requires": [
         "webserver",
@@ -400,7 +400,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ],
       "requires": [],
       "depends_on": [],
@@ -413,7 +413,7 @@
         "v3.1.16": [],
         "v3.1.17": [],
         "v3.1.18": [],
-        "v3.1.19": []
+        "v3.2.0": []
       },
       "recommends": {
         "features": [],

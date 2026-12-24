@@ -75,7 +75,7 @@ Decent binary frames begin with model byte `0x03`. Checksums are XORs of the pre
 - `0x0A`, `0x0B`, `0x25`, and `0x26` have legacy short-form compatibility in the USB length resolver. Do not make checksums universally mandatory without checking existing clients.
 - A short USB form is accepted after the receive timeout; a complete valid checksummed form takes precedence.
 - Weight, voltage, gyro, button and power-off responses calculate byte 6 from bytes 0 through 5.
-- The `03 0A` LED response stores weight in bytes 2-3, battery state in byte 4, firmware major in byte 5, and `(minor << 4) | patch` in byte 6, not a checksum.
+- The `03 0A` LED response stores weight in bytes 2-3, battery state in byte 4, the firmware major in packed decimal in byte 5, and `(minor << 4) | patch` in byte 6, not a checksum. The minor and patch each have four bits (0-15). For example, 3.2.0 ends in `03 20`. This limit is separate from the OTA target command.
 - Weight packets use command `0xCE` and signed tenths of a gram. Decent fixed-point values are rounded to the nearest tenth rather than truncated, then clamped to the `int16_t` range.
 
 `0x1B` starts a WiFi pull OTA and has two accepted forms:

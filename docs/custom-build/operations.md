@@ -138,11 +138,11 @@ Deploy the Worker that supports `requires_by_ref` before merging the BLE grinder
 publishing the configurator. It still accepts the previous catalog's shared `requires` lists.
 Ref-specific service features omit the shared list so an older Worker rejects affected selections
 with `503 invalid_service_catalog` instead of silently adding Wi-Fi to a grinder build on `main`.
-After the merge, verify hosted grinder-only builds from `main`, `v3.1.19` and `v3.1.18` have no Wi-Fi
+After the merge, verify hosted grinder-only builds from `main`, `v3.2.0` and `v3.1.18` have no Wi-Fi
 features. A grinder build from `v3.1.17` still includes Wi-Fi. To roll back the Worker, first
 restore the compatible builder and configurator catalogs.
 
-Check that `main` and `v3.1.19` ship the modern SofronioDRS dashboard bundle and
+Check that `main` and `v3.2.0` ship the modern SofronioDRS dashboard bundle and
 that `v3.1.17` and `v3.1.18` retain the classic dashboard. Verify the matching
 release patches for both SofronioDRS and Pressensor against the actual tag.
 

@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "custom_ota_signing_key_generation": 1,
-  "catalog_revision": "bde80404b2131c4a797d2f3798d030fa6619dc5412dfedf9184cf8e1be0992ee",
+  "catalog_revision": "1c17ebccf47ac0ad5e989ad978c1e0bef388c2d7730ea86e5b3269f7ce68cb46",
   "firmware_refs": [
     "v3.1.14",
     "v3.1.14-preview.3",
@@ -11,7 +11,7 @@
     "v3.1.16",
     "v3.1.17",
     "v3.1.18",
-    "v3.1.19"
+    "v3.2.0"
   ],
   "platformio_environment": "esp32s3-custom",
   "firmware": {
@@ -37,7 +37,7 @@
       }
     },
     "main": {
-      "custom_version": "3.1.19-main-custom",
+      "custom_version": "3.2.0-main-custom",
       "partition_schema": {
         "path": "partitions/default_8MB.csv",
         "sha256": "ab2f33c14eb855054613fd3a4ba85457ae281c6f371c25931ccc763bc79cb0e2"
@@ -71,8 +71,8 @@
         "sha256": "ab2f33c14eb855054613fd3a4ba85457ae281c6f371c25931ccc763bc79cb0e2"
       }
     },
-    "v3.1.19": {
-      "custom_version": "3.1.19-custom",
+    "v3.2.0": {
+      "custom_version": "3.2.0-custom",
       "partition_schema": {
         "path": "partitions/default_8MB.csv",
         "sha256": "ab2f33c14eb855054613fd3a4ba85457ae281c6f371c25931ccc763bc79cb0e2"
@@ -93,7 +93,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ]
     },
     "mdns": {
@@ -109,7 +109,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ]
     },
     "webserver": {
@@ -125,7 +125,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ]
     },
     "websocket": {
@@ -142,7 +142,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ]
     },
     "littlefs": {
@@ -156,7 +156,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ]
     },
     "elegant-ota": {
@@ -173,7 +173,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ]
     },
     "pull-ota": {
@@ -189,7 +189,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ]
     },
     "grinder": {
@@ -202,7 +202,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ],
       "requires_by_ref": {
         "v3.1.14": [
@@ -231,7 +231,7 @@
           "mdns"
         ],
         "v3.1.18": [],
-        "v3.1.19": []
+        "v3.2.0": []
       }
     },
     "energy-menu": {
@@ -245,7 +245,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ]
     }
   },
@@ -261,7 +261,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ],
       "requires": [
         "littlefs",
@@ -410,7 +410,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ],
       "requires": [
         "grinder"
@@ -424,7 +424,7 @@
         "v3.1.16": [],
         "v3.1.17": [],
         "v3.1.18": [],
-        "v3.1.19": []
+        "v3.2.0": []
       },
       "conflicts_features": [],
       "recommends": {
@@ -444,7 +444,7 @@
         "main",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ],
       "requires": [
         "webserver",
@@ -469,7 +469,7 @@
         "v3.1.18": {
           "sha256": "d2cb2a7e55120fc468c23a3d94539d38cc5944c11c3a4b27649db11220a1ba24"
         },
-        "v3.1.19": {
+        "v3.2.0": {
           "sha256": "4a61e503c48ff87929f3200cc264d302d2c8873eebb7807f892ec55d741b5d35"
         }
       },
@@ -536,7 +536,7 @@
         },
         {
           "target": "apps/hds-drs/recipes.js",
-          "sha256": "cdd168b695a590afd5a7c536468f80b2d3efdd9949e911920a9be66b44b171da"
+          "sha256": "ef3fdcb8cdcaeb0fd425fffd728e3b31ac0e89c861371abb64d53ca49a38a1aa"
         },
         {
           "target": "apps/hds-drs/recording.js",
@@ -596,7 +596,7 @@
         },
         {
           "target": "apps/hds-drs/wifi/icons.svg",
-          "sha256": "fb66f364832df4ea0ff2745e3f40f8c22dfbc054f18960c30e56045c0db73bb0"
+          "sha256": "8643320c750c7f7a8fa4077c1a01d52e882ee9011cb72bbab2d63e1b4ecd8d26"
         },
         {
           "target": "apps/hds-drs/wifi/index.html",
@@ -612,7 +612,7 @@
         },
         {
           "target": "apps/hds-drs/wifi/motion.css",
-          "sha256": "306978277acabdb22c3045d36c5d28d8708005bee987c8804e805cb19158535a"
+          "sha256": "a99189945dda264364babe0531882ad6dbcc120ee1efae1f823177a46fbe0d42"
         },
         {
           "target": "apps/hds-drs/wifi/motion.js",
@@ -620,7 +620,7 @@
         },
         {
           "target": "apps/hds-drs/wifi/profiles.js",
-          "sha256": "5f83bb1edd711c945fd5d03c9f28f114a7642f1fad66a852e44faeaa98d539f2"
+          "sha256": "92abef4dcb5b401137eb9e57363776ce34abd3773c44c137cbbd812e5c80d03f"
         },
         {
           "target": "apps/hds-drs/wifi/scaling.js",
@@ -651,7 +651,7 @@
         "v3.1.16",
         "v3.1.17",
         "v3.1.18",
-        "v3.1.19"
+        "v3.2.0"
       ],
       "requires": [],
       "depends_on": [],
@@ -663,7 +663,7 @@
         "v3.1.16": [],
         "v3.1.17": [],
         "v3.1.18": [],
-        "v3.1.19": []
+        "v3.2.0": []
       },
       "conflicts_features": [],
       "recommends": {
@@ -695,7 +695,7 @@
         "v3.1.18": {
           "sha256": "81f10e222d7508e7500f6e3290083ad25b31b1cd6e2c7898e7196d35bd4969ac"
         },
-        "v3.1.19": {
+        "v3.2.0": {
           "sha256": "7b127ba4d8d287fc7c45e1e681bf496835e118288e0e7d33000b76d3a28fbe19"
         }
       },
