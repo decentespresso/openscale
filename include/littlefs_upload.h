@@ -80,6 +80,7 @@ struct LittleFsUpload {
   }
 
   void prompt() {
+    u8g2.setPowerSave(0);
     u8g2.setDisplayRotation(b_screenFlipped ? U8G2_R0 : U8G2_R2);
     u8g2.setFont(FONT_S);
     const String code = expected.substring(0, 6);
@@ -129,6 +130,7 @@ inline void processLittleFsUpload() {
       }
       return;
     }
+    if (b_u8g2Sleep) u8g2.setPowerSave(1);
   } else {
     if (upload.phase != Phase::Write) return;
     littleFsUploadWork.store(false);

@@ -16,6 +16,7 @@ struct String : std::string {
 bool pending, paused, canStore, mountable, mounted, corrupt, writeError;
 bool failPendingRead, failPausedRead, failClear;
 bool b_ota, b_pullOtaRunning, b_buttonChordSuppressUntilRelease, runtimePaused;
+bool b_u8g2Sleep;
 bool success, reboot, square, circle;
 unsigned long now;
 unsigned writes;
@@ -68,11 +69,16 @@ bool filesystemReadFlag(const char *name, const char *key, bool &value) {
   return isPending ? !failPendingRead : !failPausedRead;
 }
 
+const String hashValue("123abc000000000000000000000000de");
 struct {
+  bool asleep, codeVisible;
+  void setPowerSave(int mode) { asleep = mode != 0; }
   void setDisplayRotation(int) {}
   void setFont(int) {}
   void firstPage() {}
-  void drawStr(int, int, const char *) {}
+  void drawStr(int, int, const char *text) {
+    if (!asleep && hashValue.substr(0, 6) == text) codeVisible = true;
+  }
   bool nextPage() { return false; }
 } u8g2;
 struct { bool isRunning() { return false; } } Update;
@@ -103,7 +109,6 @@ int esp_partition_read(const esp_partition_t *, size_t offset, uint8_t *dst, siz
   return ESP_OK;
 }
 
-const String hashValue(32, 'f');
 struct MD5Builder {
   std::vector<uint8_t> bytes;
   void begin() { bytes.clear(); }
@@ -132,9 +137,11 @@ using Phase = LittleFsUpload::Phase;
 constexpr auto blockSize = LittleFsUpload::blockSize;
 std::vector<uint8_t> block(blockSize, 42);
 
-void start(bool recovery = false) {
+void start(bool recovery = false, bool displayOff = false) {
   delete littleFsUpload;
   littleFsUpload = nullptr;
+  b_u8g2Sleep = u8g2.asleep = displayOff;
+  u8g2.codeVisible = false;
   now = writes = 0;
   littleFsUploadWork = false;
   webFilesystemReaders = 0;
@@ -158,9 +165,11 @@ void start(bool recovery = false) {
   assert(request.status == 200 && request.result.size() == 32 && b_ota);
   processLittleFsUpload();
   assert(littleFsUpload->phase == Phase::Pause);
+  assert(u8g2.asleep == displayOff && !u8g2.codeVisible);
   runtimePaused = true;
   processLittleFsUpload();
   assert(littleFsUpload->phase == Phase::Confirm);
+  assert(!u8g2.asleep && u8g2.codeVisible && !writes);
 }
 
 void confirmUpload() {
@@ -205,10 +214,16 @@ void sendBlock(bool losePause = false) {
 
 int main() {
   memcpy(block.data() + 8, "littlefs", 8);
-  start();
-  circle = true;
-  processLittleFsUpload();
-  assert(!littleFsUpload && !b_ota && !writes);
+  for (bool displayOff : {false, true}) {
+    for (bool timeout : {false, true}) {
+      start(false, displayOff);
+      circle = !timeout;
+      if (timeout) now = 25000;
+      processLittleFsUpload();
+      assert(!littleFsUpload && !b_ota && !writes);
+      assert(u8g2.asleep == displayOff && b_u8g2Sleep == displayOff);
+    }
+  }
   for (int i = 0; i < 4; ++i) {
     start();
     confirmUpload();
@@ -218,8 +233,9 @@ int main() {
     sendBlock(i == 3);
     assert(!writes && !success && !filesystemRecoveryActive);
   }
-  start();
+  start(false, true);
   confirmUpload();
+  assert(!u8g2.asleep);
   sendBlock();
   assert(writes == 1 && filesystemRecoveryActive && !success);
   for (int i = 0; i < 4; ++i) {
