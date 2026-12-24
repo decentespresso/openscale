@@ -289,6 +289,7 @@ public:
   }
 
   void poll() {
+    if (usbRxLen == 0) return;
     processUsbRxBuffer(Serial.available() == 0);
   }
 
