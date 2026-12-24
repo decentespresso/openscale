@@ -51,12 +51,15 @@ On BLE firmware, repeat with Windows Decaid connected to the physical scale over
 
 From the normal weight view, hold both buttons for 500 ms to open the `Grind by weight` menu when the feature is enabled. Use `Target g` there for quick target changes.
 
+On `main`, `Max Rate` sets the fastest average weight gain the scale accepts as grinding. It saves in 0.1 g/s steps from 3.0 to 15.0 g/s. Set it just above your grinder's normal flow. Too low can block automatic cutoff; too high can make added setup weight look like grinding. Repeat the dry test after changing it. Older builds use a fixed 6.0 g/s limit.
+
 Defaults:
 
 ```text
 Grind by weight: disabled
 Target: 15.0 g
 Safety: 2.0 g
+Max Rate: 6.0 g/s
 Zero range: -1.0 g to 1.0 g
 Zero hold: 1000 ms
 Target tolerance: 0.5 g
@@ -121,7 +124,7 @@ After `Ready` appears, only ground coffee should add weight. Slowly placing anot
 | `Busy` | Another scale/client owns the plug connection | Disconnect the other client or restart the plug |
 | `Error` | Fail-safe stopped Grind by weight | Check the plug and reconnect Grind by weight |
 
-`Grinding` is a display indication, not the cutoff authority. It appears after at least 750 ms, 1.0 g rise, three positive steps, and an average rise no faster than 6 g/s.
+`Grinding` is a display indication, not the cutoff authority. It appears after at least 750 ms, 1.0 g rise, three positive steps, and an average rise no faster than `Max Rate`.
 
 ## Cutoff Protection
 
@@ -134,7 +137,7 @@ OFF is blocked until all of these are true:
 - weight is at or above `target - safety`
 - the selected plug connection is still valid
 
-Grind confirmation changes the display from `Ready` to `Grinding`. If cutoff weight is reached at an impossible average rate above 6 g/s, the scale treats it as cup/setup mass and does not send OFF. This block remains until tare or return to zero, so a stationary cup cannot later become a valid grind merely because time passes.
+Grind confirmation changes the display from `Ready` to `Grinding`. If cutoff weight is reached at an average rate above `Max Rate`, the scale treats it as cup/setup mass and does not send OFF. This block remains until tare or return to zero, so a stationary cup cannot later become a valid grind merely because time passes.
 
 `Target g` accepts 10.0 to 200.0 g. `Safety g` accepts 0.0 to the smaller of 10.0 g or `target - 5.0 g`, keeping cutoff at 5.0 g or higher.
 
@@ -158,7 +161,7 @@ Learning is skipped when the shot does not look like a normal grind:
 - the cup was removed too early
 - weight dropped after OFF
 - the grind stalled below target
-- average grind rate was too high
+- average grind rate exceeded `Max Rate`
 - final result was too far from target
 
 Adaptive changes are saved before deep sleep instead of on every loop.

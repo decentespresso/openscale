@@ -57,8 +57,15 @@ struct PowerCadenceState {
   uint32_t fuelGaugeSampleSequence = 0;
   BatterySampleGate batterySamples;
   uint32_t batterySampleSequence = 0;
+  uint8_t batteryReadFailures = 0;
 };
 PowerCadenceState powerCadence;
+struct ScaleSignalState {
+  unsigned long lastSampleAt = 0;
+  bool invalid = false;
+};
+ScaleSignalState scaleSignal;
+static inline void rejectScaleSignal();
 AutoOffWeightActivityTracker autoOffWeightActivity;
 #if HDS_ENABLE_ENERGY_MENU
 EnergyPolicy energyPolicy;
@@ -422,7 +429,6 @@ uint8_t consumeRemoteTareRequests() {
 int i_icon = 0;  //充电指示电量数字0-6
 int i_setContainerWeight = 0;
 float f_filtered_temperature = 0;
-bool b_ads1115InitFail = true;  //ads1115 not detected flag
 // volatile: surfaced from AsyncTCP status while menu/setup code updates them.
 volatile bool b_wifiOnBoot = false;
 volatile bool b_autoSleep = true;
@@ -527,7 +533,6 @@ static uint8_t g_resetReasonCode = 0;
 bool b_negativeWeight = false;
 
 bool b_weight_quick_zero = false;           //Tare后快速显示为0优化
-char c_weight[10];                          //咖啡重量显示
 char c_brew_ratio[10];                      //粉水比显示
 
 static inline void resetAdcRecoveryState() {
@@ -604,7 +609,7 @@ const int i_serial_print_interval = 0;  //称重输出间隔（毫秒）
 bool b_extraction = false;  //萃取模式标识
 int b_mode = 0;             //0 = pourover; 1 = espresso;
 
-bool b_menu = false;
+volatile std::atomic<bool> b_menu{false};
 volatile std::atomic<bool> b_showAbout{false};
 bool b_showLogo = false;
 bool b_showNumber = false;

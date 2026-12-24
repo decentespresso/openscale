@@ -39,7 +39,13 @@ bool chargingUiActive() { return chargingUi; }
 bool b_ota = false, b_powerOff = false, pendingOtaDispatching = false;
 bool b_hasFuelGauge = false;
 bool fuelGaugeLegacyHardware() { return !b_hasFuelGauge; }
-bool quiesceFuelGaugeForShutdown() { return true; }
+bool signalRejected = false;
+void rejectScaleSignal() { signalRejected = true; }
+bool quiesceFuelGaugeForShutdown() {
+  assert(signalRejected);
+  signalRejected = false;
+  return true;
+}
 void fuelGaugeSleep() {}
 void fuelGaugeResume() {}
 bool rail = true, accessory = true, oled = true;

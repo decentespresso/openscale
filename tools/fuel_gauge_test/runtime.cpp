@@ -73,6 +73,9 @@ static void until(Predicate done, unsigned long timeout = 60000) {
 constexpr int u8g2_font_6x12_tr = 0;
 float f_batteryVoltage = 3.8f;
 int menuServices = 0;
+bool b_menu = true;
+int menuEditorServices = 0;
+void serviceMenuEditor() { ++menuEditorServices; }
 int batteryPercent() { return fuelGaugeSocPercent(); }
 void serviceFuelGauge() { ++menuServices; service(); }
 void power_off(int) { serviceFuelGauge(); }
@@ -571,6 +574,7 @@ static void checkBoundedCleanupAndMenu() {
   Wire.words[0x1c] = 80;
   buttonBackAt = millis() + 3500;
   showBatInfo();
+  assert(menuEditorServices > 2);
   assert(menuServices > 2 && u8g2.frames > 2 && pinLevels[CHRG_CTRL] == HIGH);
   assert(fuelGaugeSocPercent() == 80);
   fuelGaugePauseCharging();

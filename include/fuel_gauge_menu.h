@@ -82,6 +82,8 @@ void showBatInfo() {
   unsigned long t_lastRefresh = millis();
   while (showing) {
     if (b_ota) return;
+    if (!b_menu) return;
+    serviceMenuEditor();
     power_off(-1);
     if (digitalRead(MENU_BTN_ENTER) == LOW) {
       page = (page + 1) % batInfoTotalPages();

@@ -439,13 +439,13 @@
       },
       "patches": {
         "main": {
-          "sha256": "5d4211bb009a6ac8cae09b3741e166aeb5337ea2a367f560be05249d5fe96e5e"
+          "sha256": "7b4303749d540aa8d14c05f4568dcebe9e63f10035e36c51b7c312b62b7fb3ac"
         },
         "v3.1.17": {
           "sha256": "794ce66381a76d0dc34026ba6230c4ad0b8b5ee772b601e238896f36c4d4a473"
         },
         "v3.1.18": {
-          "sha256": "d5c9b99f7574894ebef36634191bf0ec26c052a506a86693b1e5c241bb19e617"
+          "sha256": "d2cb2a7e55120fc468c23a3d94539d38cc5944c11c3a4b27649db11220a1ba24"
         }
       },
       "assets": [
@@ -633,7 +633,7 @@
       },
       "patches": {
         "main": {
-          "sha256": "81f10e222d7508e7500f6e3290083ad25b31b1cd6e2c7898e7196d35bd4969ac"
+          "sha256": "0d8b37515c4136a643a7662cfedbf63ba95f64b5187bdb5f2afd88c14c539fa6"
         },
         "v3.1.14": {
           "sha256": "4a98719ba31c44ee490d39912a752ce70fb6e270b89eedee1ef90d71d313b378"

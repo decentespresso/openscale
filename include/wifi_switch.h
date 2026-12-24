@@ -3,6 +3,44 @@
 
 #include <stdint.h>
 
+constexpr unsigned long WIFI_CONNECT_TIMEOUT_MS = 20000;
+
+enum class WifiStationStart : uint8_t { Connect, KeepSetupAp, Retry };
+
+struct WifiStationRetry {
+  enum class Phase : uint8_t { Off, Starting, Online, Retrying };
+
+  Phase phase = Phase::Off;
+  unsigned long startedAt = 0;
+  unsigned long backoffMs = 5000;
+
+  void start(unsigned long now, WifiStationStart mode = WifiStationStart::Connect) {
+    startedAt = now;
+    const bool retry = mode == WifiStationStart::Retry;
+    phase = retry ? Phase::Retrying : Phase::Starting;
+    backoffMs = retry ? backoffMs * 2 : 5000;
+    if (backoffMs > 60000) backoffMs = 60000;
+  }
+
+  bool due(unsigned long now, bool connected, bool failed, bool ota = false) {
+    if (phase == Phase::Off) return false;
+    if (connected) {
+      phase = Phase::Online;
+      backoffMs = 5000;
+      return false;
+    }
+    if (phase == Phase::Online) {
+      phase = Phase::Retrying;
+      startedAt = now;
+    }
+    const unsigned long elapsed = now - startedAt;
+    const unsigned long waitMs = ota && backoffMs > WIFI_CONNECT_TIMEOUT_MS
+                                     ? WIFI_CONNECT_TIMEOUT_MS : backoffMs;
+    return elapsed >= waitMs &&
+           (elapsed >= WIFI_CONNECT_TIMEOUT_MS || (phase == Phase::Retrying && failed));
+  }
+};
+
 enum class WifiSwitchPhase : uint8_t {
   Idle, Queued, Connecting, Verifying, Saving, Restoring, Returning, Ready, Succeeded, Failed
 };
@@ -54,7 +92,7 @@ struct WifiSwitch {
         }
         break;
       case WifiSwitchPhase::Connecting:
-        if (now - startedAt >= 20000) return restore(now, failure);
+        if (now - startedAt >= WIFI_CONNECT_TIMEOUT_MS) return restore(now, failure);
         if (connected) {
           phase = WifiSwitchPhase::Verifying;
           startedAt = now;
@@ -74,14 +112,14 @@ struct WifiSwitch {
         }
         break;
       case WifiSwitchPhase::Restoring:
-        if (now - startedAt >= 20000) {
+        if (now - startedAt >= WIFI_CONNECT_TIMEOUT_MS) {
           phase = WifiSwitchPhase::Failed;
           return WifiSwitchAction::AccessPoint;
         }
         if (connected) phase = WifiSwitchPhase::Failed;
         break;
       case WifiSwitchPhase::Returning:
-        if (now - startedAt >= 20000) {
+        if (now - startedAt >= WIFI_CONNECT_TIMEOUT_MS) {
           error = WifiSetupError::Timeout;
           phase = WifiSwitchPhase::Failed;
           return WifiSwitchAction::AccessPoint;

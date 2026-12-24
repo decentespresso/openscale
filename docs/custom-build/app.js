@@ -10,9 +10,10 @@ import {
   selectableFirmwareRefs,
   selectionQuery,
 } from "./selection.mjs?v=7";
-import {initFleet} from "./fleet.js?v=17";
-import {buildEstimate} from "./build-estimate.mjs?v=1";
+import {initFleet} from "./fleet.js?v=18";
+import {buildEstimate} from "./build-estimate.mjs?v=2";
 import {initBuildProgress} from "./build-progress.mjs?v=1";
+import {addExample, displayCatalog, exampleFor, showInstallMethod, showSummary} from "./guide.mjs?v=1";
 
 (async () => {
   const themeStorageKey = "hds-custom-build-theme-v1";
@@ -46,12 +47,14 @@ import {initBuildProgress} from "./build-progress.mjs?v=1";
   const apiBase = "https://openscale-custom-builds.odevstudio.workers.dev";
   const response = await fetch("catalog.json", {cache: "no-store"});
   if (!response.ok) throw new Error(`catalog request failed: ${response.status}`);
-  const catalog = await response.json();
+  const catalog = displayCatalog(await response.json());
   const icons = {
-    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg>',
-    info: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>'
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg>'
   };
   const defaults = defaultSelection(catalog);
+  const recommendation = document.querySelector("#recommended-version");
+  recommendation.textContent = defaults.firmware_ref === "main" ? "waiting for a stable version" :
+    firmwareRefLabel(defaults.firmware_ref);
   const installStorageKey = "hds-custom-build-install-v1";
   let installMethod = "wifi";
   try {
@@ -110,24 +113,27 @@ import {initBuildProgress} from "./build-progress.mjs?v=1";
 
   const makeOption = (item, kind) => {
     const wrapper = document.createElement("div");
-    const inputId = `${kind}-${item.id}`;
-    const tooltipId = `${inputId}-tooltip`;
+    const inputId = escapeHtml(`${kind}-${item.id}`);
+    const nameId = `${inputId}-name`;
     const hasRecommendation = kind === "plugin" &&
       (item.recommends?.features.length || item.recommends?.plugins.length);
     wrapper.className = `option-card${hasRecommendation ? " has-recommendation" : ""}`;
     wrapper.dataset.id = item.id;
     wrapper.innerHTML = `
-      <input class="native-check" id="${escapeHtml(inputId)}" type="checkbox" data-kind="${kind}" value="${escapeHtml(item.id)}">
-      <label class="check-target" for="${escapeHtml(inputId)}">
+      <input class="native-check" id="${inputId}" type="checkbox" aria-labelledby="${nameId}" aria-describedby="${inputId}-description ${inputId}-reason" data-kind="${kind}" value="${escapeHtml(item.id)}">
+      <label class="check-target" for="${inputId}">
         <span class="check-box" aria-hidden="true">${icons.check}</span>
         <span class="option-copy">
-          <span class="option-name">${escapeHtml(item.name)}${kind === "plugin" ? `<span class="version">v${escapeHtml(item.version)}</span>` : ""}</span>
-          <span class="option-description">${escapeHtml(item.description || "")}</span>
-          <span class="status-badge"></span>
+          <span class="option-name" id="${nameId}">${escapeHtml(item.name)}</span>
+          <span class="option-description" id="${inputId}-description">${escapeHtml(item.description || "")}</span>
+          <span class="status-badge" id="${inputId}-reason"></span>
         </span>
       </label>
-      <button class="info-button" type="button" aria-label="More information about ${escapeHtml(item.name)}" aria-describedby="${tooltipId}">${icons.info}</button>
-      <span class="tooltip" id="${tooltipId}" role="tooltip">${escapeHtml(item.tooltip || item.description || "More information")}</span>`;
+      <details class="technical"><summary>Details</summary>
+        <strong>${escapeHtml(item.technicalName)}</strong>
+        <p>${escapeHtml(item.tooltip || item.description)}</p>
+      </details>`;
+    addExample(wrapper, item);
     if (kind === "plugin") {
       const actions = document.createElement("div");
       actions.className = "plugin-actions";
@@ -136,7 +142,7 @@ import {initBuildProgress} from "./build-progress.mjs?v=1";
         button.type = "button";
         button.className = "recommend-button";
         button.dataset.recommendPlugin = item.id;
-        button.textContent = "Recommended";
+        button.textContent = "Use suggested setup";
         actions.append(button);
       }
       if (validHandbookPath(item, item.presentation?.handbook)) {
@@ -144,7 +150,7 @@ import {initBuildProgress} from "./build-progress.mjs?v=1";
         button.type = "button";
         button.className = "handbook-link";
         button.dataset.handbookPlugin = item.id;
-        button.textContent = "README";
+        button.textContent = "Read guide";
         actions.append(button);
       }
       if (validPreviewPath(item, item.presentation?.image)) {
@@ -161,8 +167,11 @@ import {initBuildProgress} from "./build-progress.mjs?v=1";
   };
 
   selectableFirmwareRefs(catalog).forEach(ref => refSelect.add(new Option(firmwareRefLabel(ref), ref)));
-  catalog.features.filter(item => !item.hidden).forEach(item => featureRoot.append(makeOption(item, "feature")));
   catalog.plugins.forEach(item => pluginRoot.append(makeOption(item, "plugin")));
+  catalog.features.filter(item => !item.hidden).forEach(item => {
+    const root = item.id === "energy-menu" ? pluginRoot : featureRoot;
+    root.append(makeOption(item, "feature"));
+  });
 
   const requirementReason = (featureId, resolved) => {
     const reasons = [];
@@ -176,7 +185,7 @@ import {initBuildProgress} from "./build-progress.mjs?v=1";
       if (feature && featureRequirements(feature, resolved.firmware_ref).includes(featureId)) reasons.push(feature.name);
     });
     const unique = [...new Set(reasons)];
-    return unique.length ? `Required by ${unique.join(", ")}` : "Included as a dependency";
+    return unique.length ? `Needed for ${unique.join(", ")}. Turn off ${unique.length > 1 ? "those options" : "that option"} first.` : "Included for your other choices";
   };
 
   const pluginRequirementReason = (pluginId, resolved) => {
@@ -184,7 +193,7 @@ import {initBuildProgress} from "./build-progress.mjs?v=1";
       .map(id => pluginById.get(id))
       .filter(plugin => plugin?.depends_on.includes(pluginId))
       .map(plugin => plugin.name);
-    return reasons.length ? `Required by ${reasons.join(", ")}` : "Included as a dependency";
+    return reasons.length ? `Needed for ${reasons.join(", ")}` : "Included for your other choices";
   };
 
   const showToast = message => {
@@ -200,25 +209,27 @@ import {initBuildProgress} from "./build-progress.mjs?v=1";
     const buildState = document.querySelector("#build-state");
     const combinationHash = result.combination_hash || "";
     const failureMessages = {
-      dispatch_failed: "The build could not be sent to the build runner.",
-      build_failed: "The firmware build failed.",
-      build_timeout: "The build runner did not finish in time."
+      dispatch_failed: "We could not start preparing your software.",
+      build_failed: "We could not prepare your software.",
+      build_timeout: "Preparing your software took too long."
     };
     const messages = {
-      missing: "This combination has not been built yet.",
-      expired: "This development build has expired. Select the current main revision for a new build.",
+      missing: "Prepare your software now. You can install it later.",
+      expired: "This test version has expired. Reload the page for the latest version.",
       queued: "",
-      building: "The firmware and filesystem images are being built.",
-      ready: "The build archive is ready to download.",
-      failed: failureMessages[result.failure_code] || "The build did not complete.",
+      building: "Preparing your software.",
+      ready: installMethod === "wifi" ? "Your software is ready. Continue to My scales to choose where to install it." :
+        "Download the ZIP file, then open it in HDS Updater on your computer.",
+      failed: failureMessages[result.failure_code] || "We could not finish preparing your software.",
       unavailable: ["builder_ref_unavailable", "firmware_ref_unavailable"].includes(result.errorCode)
-        ? "GitHub could not resolve the selected firmware source."
-        : "Build availability could not be checked.",
-      updating: "Configurator update in progress.",
-      "rate-limited": "The weekly build limit has been reached. Existing cached builds remain available.",
-      checking: "Checking the build cache."
+        ? "We could not find this software version. Try another version."
+        : "We could not check your software. Check your connection and try again.",
+      updating: "Updating the list of available options.",
+      "rate-limited": "Weekly limit reached. You can still use software that is already prepared.",
+      checking: "Checking whether your software is ready."
     };
-    const labels = {"rate-limited": "Rate limited", updating: "Updating"};
+    const labels = {missing: "Not started", queued: "Waiting", building: "Preparing",
+      failed: "Failed", "rate-limited": "Weekly limit", updating: "Updating"};
     buildState.className = `ready state-${result.connectionLost ? "unavailable" : result.state}`;
     buildState.textContent = result.connectionLost || result.retryDelay ? "Reconnecting"
       : labels[result.state] || result.state[0].toUpperCase() + result.state.slice(1);
@@ -235,19 +246,24 @@ import {initBuildProgress} from "./build-progress.mjs?v=1";
     const retryMessage = result.retryDelay ? `Checking again in ${result.retryDelay / 1000} seconds.`
       : result.state === "failed" ? (result.retryable ? " One retry is available." : " No retries remain.") : "";
     document.querySelector("#status-message").textContent =
-      result.connectionLost ? "Waiting for the build service to respond. The last confirmed build state is shown."
+      result.connectionLost ? "Connection lost. Showing the last known progress."
         : [messages[result.state] ?? messages.unavailable, retryMessage, buildEstimate(result, currentSelection)].filter(Boolean).join(" ");
-    buildButton.textContent = result.state === "unavailable" ? "Retry check" : "Request build";
+    buildButton.textContent = result.state === "unavailable" ? "Check again" :
+      result.state === "failed" ? "Try again" : "Prepare my software";
+    buildButton.hidden = result.state === "ready" || result.state === "failed" && !result.retryable;
+    document.querySelector("#open-updater").hidden = !updaterReady;
     buildButton.disabled = Boolean(result.retryDelay) ||
       (!["missing", "unavailable"].includes(result.state) && !(result.state === "failed" && result.retryable));
     const downloads = document.querySelector("#downloads");
     downloads.replaceChildren();
+    const wifiDownload = document.querySelector("#wifi-download");
+    wifiDownload.replaceChildren();
     if (result.state === "ready") {
       Object.entries(result.downloads || {}).forEach(([name, href]) => {
         const link = document.createElement("a");
         link.href = href;
-        link.textContent = name;
-        downloads.append(link);
+        link.textContent = name === "HDS_FW_custom.zip" ? "Download ZIP" : name;
+        (updaterReady ? downloads : wifiDownload).append(link);
       });
     }
     if (["queued", "building"].includes(result.state) && combinationHash) {
@@ -388,7 +404,7 @@ import {initBuildProgress} from "./build-progress.mjs?v=1";
       card.classList.toggle("is-disabled", input.disabled);
       card.classList.toggle("is-unavailable", Boolean(unavailableReason));
       card.querySelector(".status-badge").textContent = installRequired ?
-        "Required for scale install" : isRequired ? requirementReason(id, resolved) : unavailableReason;
+        "Needed to install over WiFi" : isRequired ? requirementReason(id, resolved) : unavailableReason;
     });
     document.querySelectorAll('[data-kind="plugin"]').forEach(input => {
       const plugin = pluginById.get(input.value);
@@ -408,26 +424,13 @@ import {initBuildProgress} from "./build-progress.mjs?v=1";
       const recommendationButton = card.querySelector(".recommend-button");
       if (recommendationButton) recommendationButton.disabled = !recommendationAvailable(plugin);
     });
-    const visibleFeatures = resolved.features.filter(id => !featureById.get(id)?.hidden);
-    const resolvedRoot = document.querySelector("#resolved");
-    resolvedRoot.replaceChildren();
-    if (visibleFeatures.length) {
-      visibleFeatures.forEach(id => {
-        const chip = document.createElement("span");
-        chip.className = "resolved-chip";
-        chip.textContent = id;
-        resolvedRoot.append(chip);
-      });
-    } else {
-      const empty = document.createElement("p");
-      empty.className = "empty-state";
-      empty.textContent = "No features selected";
-      resolvedRoot.append(empty);
-    }
-    document.querySelector("#feature-count").textContent = `${visibleFeatures.length} selected`;
-    document.querySelector("#plugin-count").textContent = `${resolved.plugins.length} selected`;
+    const visibleFeatures = catalog.features.filter(item => resolved.features.includes(item.id) && !item.hidden);
+    showSummary(visibleFeatures, catalog.plugins.filter(item => resolved.plugins.includes(item.id)));
+    const grinder = featureById.get("grinder");
+    showInstallMethod(installMethod, grinder && featureRequirements(grinder, selected.firmware_ref).includes("wifi"));
     document.querySelector("#summary-ref").textContent = firmwareRefLabel(selected.firmware_ref);
-    document.querySelector("#summary-plugins").textContent = resolved.plugins.length || "None";
+    document.querySelector("#integration-note").hidden =
+      !["grind-by-weight", "pressensor"].every(id => resolved.plugins.includes(id));
     document.querySelector("#pull-ota-warning").hidden = !resolved.features.includes("pull-ota");
     history.replaceState(null, "", `${location.pathname}${selectionQuery(selected)}${location.hash}`);
     selectionGeneration += 1;
@@ -442,6 +445,7 @@ import {initBuildProgress} from "./build-progress.mjs?v=1";
     const generation = selectionGeneration;
     clearTimeout(statusTimer);
     clearTimeout(pollTimer);
+    setStatus({state: "checking"}, generation);
     statusTimer = setTimeout(() => checkStatus(currentSelection, generation), 350);
   };
 
@@ -459,7 +463,9 @@ import {initBuildProgress} from "./build-progress.mjs?v=1";
     } catch (error) {
       if (!(error instanceof SelectionError)) throw error;
       render();
-      showToast("Selection conflicts with the current setup");
+      const item = pluginById.get(error.details.id) || featureById.get(error.details.id);
+      showToast(item ? `Turn off ${item.name} before choosing that version.` :
+        "These choices do not work together. Your previous choices are still selected.");
     }
   };
 
@@ -467,6 +473,9 @@ import {initBuildProgress} from "./build-progress.mjs?v=1";
     const button = event.target.closest("[data-recommend-plugin]");
     if (!button) return;
     const plugin = pluginById.get(button.dataset.recommendPlugin);
+    const suggested = [plugin.name, ...plugin.recommends.plugins.map(id => pluginById.get(id).name),
+      ...plugin.recommends.features.map(id => featureById.get(id).name)];
+    if (!window.confirm(`Replace your choices with ${suggested.join(", ")} and their required settings? Your version and installation method will stay the same.`)) return;
     applySelection({
       firmware_ref: selected.firmware_ref,
       features: plugin.recommends.features,
@@ -475,6 +484,23 @@ import {initBuildProgress} from "./build-progress.mjs?v=1";
   });
 
   document.addEventListener("click", event => {
+    const exampleButton = event.target.closest("[data-example]");
+    if (exampleButton) {
+      const example = exampleFor(exampleButton);
+      if (!example) return;
+      handbookRequest += 1;
+      previewTitle.textContent = example.name;
+      previewHandbook.hidden = true;
+      previewImage.hidden = false;
+      previewImage.alt = example.alt;
+      previewImage.src = example.src;
+      const caption = document.querySelector("#example-caption");
+      document.querySelector("#grinder-setup").toggleAttribute("hidden", exampleButton.dataset.example !== "grind-by-weight");
+      caption.textContent = example.caption;
+      caption.hidden = false;
+      previewDialog.showModal();
+      return;
+    }
     const button = event.target.closest("[data-preview-plugin]");
     if (!button) return;
     const plugin = pluginById.get(button.dataset.previewPlugin);
@@ -511,6 +537,8 @@ import {initBuildProgress} from "./build-progress.mjs?v=1";
   document.querySelector("#plugin-preview-close").addEventListener("click", () => previewDialog.close());
   previewDialog.addEventListener("close", () => {
     handbookRequest += 1;
+    document.querySelector("#example-caption").hidden = true;
+    document.querySelector("#grinder-setup").setAttribute("hidden", "");
     previewImage.removeAttribute("src");
     previewHandbook.textContent = "";
   });
@@ -534,7 +562,7 @@ import {initBuildProgress} from "./build-progress.mjs?v=1";
         localStorage.setItem(installStorageKey, JSON.stringify({version: 1, method: installMethod}));
       } catch {
       }
-      applySelection(selected, installMethod === "wifi" ? "Pull OTA included for scale install" : "USB install selected");
+      applySelection(selected, installMethod === "wifi" ? "WiFi installation selected" : "USB install selected");
     });
   });
   fleetPanel.hidden = installMethod !== "wifi";
@@ -567,10 +595,10 @@ import {initBuildProgress} from "./build-progress.mjs?v=1";
         showToast("Weekly build limit reached");
       } else if (error.result?.state === "failed") {
         setStatus(error.result, generation);
-        showToast("Build could not be completed");
+        showToast("Could not finish preparing your software");
       } else {
         setStatus({state: "unavailable"}, generation);
-        showToast("Build request rejected");
+        showToast("Could not start preparing your software");
       }
     }
   });
@@ -584,11 +612,11 @@ import {initBuildProgress} from "./build-progress.mjs?v=1";
     showToast,
   });
   render();
-  if (invalidLink) showToast("Invalid selection link discarded");
+  if (invalidLink) showToast("This link is no longer valid. We restored the default choices.");
 })().catch(() => {
   document.querySelector("#feature-count").textContent = "Unavailable";
   document.querySelector("#plugin-count").textContent = "Unavailable";
-  document.querySelector("#status-message").textContent = "The build catalog could not be loaded.";
+  document.querySelector("#status-message").textContent = "We couldn't load the software choices. Reload the page to try again.";
   document.querySelector("#build-state").textContent = "Unavailable";
   document.querySelectorAll("button, select").forEach(control => { control.disabled = true; });
 });

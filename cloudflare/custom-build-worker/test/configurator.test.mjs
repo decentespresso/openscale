@@ -316,7 +316,7 @@ test("formats fleet build identity and deployment state", () => {
   assert.equal(buildSummary({
     features: ["pull-ota", "wifi"],
     plugins: [{id: "grind-by-weight", version: "1.0.0"}, {id: "pressensor", version: "2.0.0"}],
-  }), "pull-ota, wifi, grind-by-weight 1.0.0, pressensor 2.0.0");
+  }), "Update from your scale, WiFi, Grind by weight 1.0.0, Pressure tracking 2.0.0");
   assert.equal(deploymentState({
     desired_combination: hash,
     installed_combination: hash,
@@ -508,7 +508,7 @@ test("ready WiFi builds save next to the build action and navigate without assig
   const source = await readFile(new URL("../../../docs/custom-build/fleet.js", import.meta.url), "utf8");
   assert.equal(html.match(/id="add-fleet-build"/g).length, 1);
   assert.ok(html.indexOf('id="add-fleet-build"') < html.indexOf('id="fleet-panel"'));
-  assert.ok(html.includes('>Saved builds</h4>'));
+  assert.ok(html.includes('>Saved software</h4>'));
   assert.equal(/>[^<]*fleet[^<]*</i.test(html), false);
   assert.ok(app.includes('installMethod === "wifi" && currentBuildState === "ready"'));
   const save = source.slice(source.indexOf('addBuild.addEventListener("click"'), source.indexOf('selectAll.addEventListener("change"'));
@@ -555,12 +555,14 @@ test("ready builds save without paired scales and require durable recovery acces
       renderControls: () => {}, showToast: () => {}, showApiError: error => errors.push(error),
       loadFleet: async () => true,
       buildSelect: {focus: () => {}},
+      pairInput: {focus: () => { context.pairFocused = true; }},
       document: {querySelector: () => ({scrollIntoView: () => {}})},
       matchMedia: () => ({matches: true}),
     };
     runInNewContext(handler, context);
     await context.click();
     assert.equal(context.savingBuild, false);
+    assert.equal(Boolean(context.pairFocused), ["new", "existing"].includes(mode));
     assert.equal(requests.length, ["storage-blocked", "not-ready"].includes(mode) ? 0 : 1);
     if (requests.length) {
       assert.equal(requests[0].path, "/api/v1/fleet/builds");
