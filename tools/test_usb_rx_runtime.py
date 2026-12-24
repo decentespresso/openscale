@@ -117,7 +117,7 @@ int main() {
         source = Path(directory) / "usb_rx.cpp"
         binary = Path(directory) / "usb_rx.exe"
         source.write_text(harness, encoding="utf-8")
-        subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "include"),
+        subprocess.run(["g++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "include"),
                         str(source), "-o", str(binary)], check=True)
         subprocess.run([str(binary)], check=True)
     print("USB receive batching, frame boundaries, timeout and OTA isolation passed")
