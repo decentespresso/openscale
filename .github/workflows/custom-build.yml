@@ -332,14 +332,6 @@ jobs:
           --config .pio.nosync/pr-ci-grinder.json
           --source-commit "$CANDIDATE_COMMIT"
           --builder-commit "$CANDIDATE_COMMIT"
-      - name: Build multi-webapp filesystem fixture
-        run: python tools/test_webapp_contract.py --buildfs
-      - name: Build changed webapp filesystems
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.sha }}
-        run: python tools/verify_changed_webapps.py
 
   build:
     if: github.event_name == 'workflow_dispatch' && inputs.commit == ''

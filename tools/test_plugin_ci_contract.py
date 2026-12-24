@@ -63,9 +63,22 @@ def main():
     energyBuild = firmwareWorkflow.split("\n  energy-build:\n", 1)[1]
     assert firmwareWorkflow.count("pio run -e esp32s3\n") == 1
     assert "pio run -e esp32s3\n" not in customWorkflow
-    for check in ("python tools/check_about_layout.py", "python tools/check_app_text_layout.py"):
+    for check in ("python tools/check_about_layout.py", "python tools/check_app_text_layout.py",
+                  "python tools/test_webapp_contract.py --buildfs"):
+        assert stockBuild.count(check) == 1, check
+        assert f"if: github.event_name != 'push'\n        run: {check}" in stockBuild
         assert stockBuild.index("pio run -e esp32s3\n") < stockBuild.index(check)
         assert check not in customWorkflow
+    assert "fetch-depth: 0" in stockBuild
+    assert "--requirement requirements-custom-build.txt" in stockBuild
+    fixture = stockBuild.index("python tools/test_webapp_contract.py --buildfs")
+    assert stockBuild.index("name: HDS-dependencies-") < fixture
+    changedWebapps = stockBuild[fixture:].split("- name: Build changed webapp filesystems", 1)[1]
+    assert "if: github.event_name == 'pull_request'" in changedWebapps
+    assert "BASE_SHA: ${{ github.event.pull_request.base.sha }}" in changedWebapps
+    assert "HEAD_SHA: ${{ github.sha }}" in changedWebapps
+    assert "python tools/verify_changed_webapps.py" in changedWebapps
+    assert "python tools/verify_changed_webapps.py" not in customWorkflow
     assert stockBuild.count("pio run -e esp32s3-no-grinder\n") == 1
     assert "pio run -e esp32s3-energy-menu" not in stockBuild
     assert energyBuild.count("pio run -e esp32s3-energy-menu") == 1
@@ -220,8 +233,6 @@ def main():
         {"plugin": "transitive", "firmware_ref": "v1.2.3"},
     ]
     compileCustom = customWorkflow.split("\n  compile_custom:\n", 1)[1].split("\n  build:\n", 1)[0]
-    assert "python tools/test_webapp_contract.py --buildfs" in compileCustom
-    assert "python tools/verify_changed_webapps.py" in compileCustom
     assert compileCustom.lstrip().startswith("if: github.event_name != 'workflow_dispatch' || inputs.commit != ''")
     candidateScript = compileCustom.split("python - <<'PY'\n", 1)[1].split("\n          PY", 1)[0]
     with tempfile.TemporaryDirectory(prefix="hds-candidate-configs-") as directory:

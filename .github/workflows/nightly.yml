@@ -81,6 +81,8 @@ jobs:
   build:
     name: firmware (esp32s3, esp32s3-no-grinder)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     env:
       UV_CONSTRAINT: ${{ github.workspace }}/constraints-pioarduino.txt
 
@@ -88,6 +90,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/cache@v6
@@ -104,7 +107,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install PlatformIO Core
-        run: python -m pip install --requirement requirements-platformio.txt
+        run: python -m pip install --requirement requirements-platformio.txt --requirement requirements-custom-build.txt
 
       - uses: actions/setup-node@v6
         with:
@@ -123,9 +126,11 @@ jobs:
           pio pkg list -e esp32s3 >> .pio.nosync/build/esp32s3/dependencies.txt
 
       - name: Check both About layouts
+        if: github.event_name != 'push'
         run: python tools/check_about_layout.py
 
       - name: Check App Text in both rotations
+        if: github.event_name != 'push'
         run: python tools/check_app_text_layout.py
 
       - name: Verify the embedded browser OTA portal
@@ -170,6 +175,17 @@ jobs:
         with:
           name: HDS-dependencies-esp32s3-${{ steps.slugify.outputs.sha }}
           path: .pio.nosync/build/esp32s3/dependencies.txt
+
+      - name: Build multi-webapp filesystem fixture
+        if: github.event_name != 'push'
+        run: python tools/test_webapp_contract.py --buildfs
+
+      - name: Build changed webapp filesystems
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: python tools/verify_changed_webapps.py
 
   energy-build:
     name: firmware (esp32s3-energy-menu)
