@@ -352,7 +352,8 @@ def verifyPluginEnvironment(configPath, platformioEnvironment, sourceCommit=None
     if (configuration["requested_plugins"] != sorted([pluginId, *recommendations["plugins"]]) or
             configuration["requested_features"] != sorted(recommendations["features"])):
         raise ValueError("plugin verification requires the target's recommended selection")
-    if pluginId not in [patchPluginId for patchPluginId, _ in configuration["patches"]]:
+    builtinDrs = pluginId == "hds-drs" and configuration["firmware_ref"] in customBuild.DRS_BUILTIN_REFS
+    if not builtinDrs and pluginId not in [patchPluginId for patchPluginId, _ in configuration["patches"]]:
         raise ValueError("plugin verification target has no matching patch")
     commitSha = (
         verifySourceCommit(ROOT, sourceCommit)

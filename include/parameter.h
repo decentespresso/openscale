@@ -201,6 +201,166 @@ portMUX_TYPE websocketReadingsMux = portMUX_INITIALIZER_UNLOCKED;
 volatile WebsocketReadings websocketReadings{};
 #endif
 
+#if HDS_ENABLE_HDS_DRS
+#include "hds_drs_wire.h"
+class BLECharacteristic;
+BLECharacteristic *drsCharacteristic = nullptr;
+DrsWire::Session drsSession;
+unsigned long drsLastFrame = 0;
+uint8_t drsFrameId = 0;
+volatile uint8_t drsInbox[DrsWire::maxWrite]{};
+volatile uint8_t drsInboxSize = 0;
+volatile uint32_t drsInboxGeneration = 0;
+volatile uint16_t drsSubscriber = 0xffff;
+volatile uint32_t drsSubscription = 0;
+uint32_t drsActiveSubscription = 0;
+#include "hds_drs_guide_transfer_types.h"
+volatile std::atomic<bool> drsApiBle{false};
+#include "hds_drs_controls.h"
+DrsControls drsUi{};
+DrsGuideRecipe drsGuideCustomRecipe{};
+const DrsGuideRecipe *drsGuideActiveRecipe = nullptr;
+uint8_t drsGuideBrewChoice = 0;
+uint32_t drsGuideRevision = 0;
+DrsGuideGhost drsGuideGhost{};
+DrsGuideRun drsGuideRun{};
+AppPromptScrollState drsGuideCueScroll;
+volatile DrsGuideTransferStatus drsGuideTransferShared{};
+DrsGuideTransferPayload *volatile drsGuidePendingPayload = nullptr;
+portMUX_TYPE drsGuideTransferMux = portMUX_INITIALIZER_UNLOCKED;
+
+enum class DrsShotPhase : uint8_t { Idle, Waiting, Brewing, Finished };
+enum class DrsRecipeStart : uint8_t { Idle, Requested, AwaitingTare, AwaitingWater, Failed, CancelledTare };
+enum class DrsBrewStartPhase : uint8_t { Idle, Taring, AwaitingWater, AwaitingDrop, TareFailed };
+enum class DrsGuideDisplayPhase : uint8_t { None, Setup, Taring, Ready, Pour, Wait, Drawdown, Finished, TareFailed, AwaitingWater };
+enum class DrsGuidePaceState : uint8_t { None, Below, InRange, Above };
+
+struct DrsGuideSnapshot {
+  char name[drsGuideNameSize];
+  char cue[drsGuideCueSize];
+  DrsGuideDisplayPhase phase;
+  uint8_t step;
+  uint8_t count;
+  uint16_t targetDg;
+  uint16_t doseDg;
+  uint16_t nextDg;
+  uint16_t paceRateDg;
+  int16_t paceDg;
+  DrsGuidePaceState paceState;
+  uint16_t previousTargetDg;
+  uint32_t remainingMs;
+  bool reached;
+  bool overshot;
+  bool missedAny;
+};
+
+struct DrsBrewResult {
+  float weight, ratio, averageFlow, peakFlow;
+  unsigned long seconds;
+  bool valid;
+};
+
+struct DrsShotTiming {
+  uint32_t id;
+  uint32_t originMs;
+  uint32_t sampleMs;
+  uint32_t timerStartMs;
+  bool sampleValid;
+  bool timerStarted;
+  bool fallingSample;
+};
+
+inline uint32_t drsBleSampleMs(const DrsShotTiming &timing) {
+  return timing.sampleValid || timing.fallingSample ? timing.sampleMs : UINT32_MAX;
+}
+
+struct DrsStatusSnapshot {
+  bool enabled;
+  bool extraction;
+  int mode;
+  float weight;
+  float flow;
+  float ratio;
+  float dose;
+  unsigned long timer;
+  bool timerRunning;
+  DrsShotPhase shotPhase;
+  DrsShotTiming shotTiming;
+  uint32_t firstDropMs;
+  bool firstDropSeen;
+  float shotDose;
+  float shotTarget;
+  uint8_t precision;
+  DrsBrewResult result;
+  DrsGuideSnapshot guide;
+  DrsBrewStartPhase start;
+  int shotMode;
+  uint32_t guideRevision;
+};
+volatile DrsStatusSnapshot drsStatusSnapshot{};
+portMUX_TYPE drsStatusMux = portMUX_INITIALIZER_UNLOCKED;
+DrsRecipeStart drsRecipeStart = DrsRecipeStart::Idle;
+unsigned long drsRecipeStartAt = 0;
+DrsGuideSignal drsRecipeWater{}, drsRecipeLift{};
+bool drsWebTarePending = false;
+float drsPourLastWeight = 0.0f;
+float drsPourStableWeight = 0.0f;
+unsigned long drsPourStableSince = 0;
+bool drsPourStable = false;
+float drsExtractionWeight = 0.0f;
+struct DrsFlowWindow {
+  struct Sample {
+    unsigned long at;
+    float weight;
+  };
+  static constexpr unsigned int capacity = 12;
+  Sample samples[capacity];
+  unsigned int next;
+  unsigned int count;
+};
+struct DrsBrewCapture {
+  DrsWire::EspressoProfile profile;
+  float startWeight;
+  float lastWeight;
+  float dose;
+  float targetWeight;
+  float firstFlowWeight;
+  float lastFlowWeight;
+  float peakFlow;
+  float fallingWeight;
+  unsigned long firstFlowAt;
+  unsigned long lastFlowAt;
+  unsigned long fallStableSince;
+  bool hasDrink;
+  bool falling;
+  uint8_t mode;
+  uint8_t precision;
+};
+enum class DrsTargetState { None, Near, Reached };
+DrsFlowWindow drsFlowWindow{};
+DrsBrewCapture drsBrewCapture{};
+DrsBrewResult drsBrewResult{};
+DrsShotTiming drsShotTiming{};
+struct {
+  float cupWeight;
+  unsigned long settledSince;
+  unsigned long lastSampleAt;
+  bool waiting;
+  bool settling;
+} drsEspressoRearm{};
+uint32_t drsShotSequence = 0;
+bool drsUseDefaultDose = true;
+bool drsEspressoPrimeTarePending = false;
+bool drsEspressoAwaitingDrop = false;
+unsigned long drsEspressoCupTaredAt = 0;
+int drsBrewMode = 0;
+float drsPourDose = 16.0f;
+float drsEspressoDose = 18.0f;
+constexpr uint8_t drsTargetRatioDefault = 20;
+uint8_t drsEspressoTargetRatio = drsTargetRatioDefault;
+bool drsEspressoTargetEnabled = false;
+#endif
+
 // Websocket pending-command mask. Set on the AsyncTCP task by the WS event
 // callback; drained on the main loop. Defers hardware-touching ops (u8g2,
 // stopWatch, power-rail GPIOs) so they never race the main loop.
@@ -224,6 +384,26 @@ const uint32_t WSP_BLE_BEEP    = 1u << 25;
 const uint32_t WSP_BLE_GYRO    = 1u << 13;
 const uint32_t WSP_OTA_RESET   = 1u << 14;
 const uint32_t WSP_DISPLAY_RESTORE = 1u << 15;
+#if HDS_ENABLE_HDS_DRS
+const uint32_t WSP_DRS_EXTRACT_ON     = 1u << 16;
+const uint32_t WSP_DRS_EXTRACT_OFF    = 1u << 17;
+const uint32_t WSP_DRS_EXTRACT_TOGGLE = 1u << 18;
+const uint32_t WSP_DRS_MODE_POUR      = 1u << 19;
+const uint32_t WSP_DRS_MODE_ESPRESSO  = 1u << 20;
+const uint32_t WSP_DRS_TIMER_START    = 1u << 21;
+const uint32_t WSP_DRS_TIMER_STOP     = 1u << 22;
+const uint32_t WSP_DRS_TIMER_ZERO     = 1u << 23;
+const uint32_t WSP_DRS_TARE           = 1u << 24;
+const uint32_t WSP_DRS_RECIPE_START   = 1u << 29;
+const uint32_t WSP_DRS_BREW_START     = 1u << 28;
+volatile DrsWire::EspressoProfile pendingDrsProfile{};
+constexpr uint32_t WSP_DRS_EXTRACTION = WSP_DRS_EXTRACT_ON | WSP_DRS_EXTRACT_OFF | WSP_DRS_EXTRACT_TOGGLE;
+constexpr uint32_t WSP_DRS_MODE = WSP_DRS_MODE_POUR | WSP_DRS_MODE_ESPRESSO;
+constexpr uint32_t WSP_DRS_TIMER = WSP_DRS_TIMER_START | WSP_DRS_TIMER_STOP | WSP_DRS_TIMER_ZERO |
+                                  WSP_DRS_RECIPE_START | WSP_DRS_BREW_START;
+static_assert(((WSP_DRS_TIMER | WSP_DRS_EXTRACTION | WSP_DRS_MODE | WSP_DRS_TARE) &
+               (WSP_BLE_BEEP | WSP_CALIBRATION)) == 0);
+#endif
 portMUX_TYPE wsPendingMux = portMUX_INITIALIZER_UNLOCKED;
 volatile std::atomic<uint32_t> wsPendingMask{0};
 volatile uint8_t pendingSamplesInUse = 0;
@@ -334,6 +514,9 @@ unsigned long t_power_on_button = 0;  // Variable to store the timestamp when th
 bool b_button_pressed = false;        // Boolean flag to indicate whether the button is currently pressed
 bool b_buttonChordSuppressUntilRelease = false;
 unsigned long menuChordPressedAt = 0;
+#if HDS_ENABLE_HDS_DRS
+bool drsMenuDirectEntry = false;
+#endif
 #if HDS_ENABLE_GRINDER
 bool b_grinderMenuDirectEntry = false;
 #endif

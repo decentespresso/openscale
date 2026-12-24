@@ -6,6 +6,10 @@
 #include "parameter.h"
 #include "timing.h"
 #include "fuel_gauge_menu.h"
+#if HDS_ENABLE_HDS_DRS
+#include "hds_drs.h"
+#include "hds_drs_guide_transfer.h"
+#endif
 #if HDS_FEATURE_WIFI
 #include "mdns_name.h"
 #include "wifi_setup.h"
@@ -286,6 +290,13 @@ int powerMenuSize() {
 const Menu menuInfoBack = { "Back", NULL, NULL, &menuInfo };
 const Menu *const infoMenu[] = { &menuInfoBack, &menuStatus, &menuAbout, &menuBatInfo };
 
+#if HDS_ENABLE_HDS_DRS
+extern const Menu menuDrsBack;
+const Menu menuDrs = { "SofronioDRS", NULL, &menuDrsBack, NULL };
+const Menu menuDrsBack = { "Back", NULL, NULL, &menuDrs };
+const Menu *const drsMenu[] = { &menuDrsBack };
+#endif
+
 #if HDS_ENABLE_GRINDER
 const Menu menuGrinderBack = { "Back", NULL, NULL, &menuGrinder };
 char menuGrinderEnabledLabel[] = "Enabled o";
@@ -308,6 +319,9 @@ const Menu *const mainMenu[] = {
   &menuExit,
   &menuScale,
   &menuConnections,
+#if HDS_ENABLE_HDS_DRS
+  &menuDrs,
+#endif
   &menuDisplay,
   &menuPower,
 #if HDS_ENABLE_GRINDER
@@ -341,6 +355,9 @@ void exitMenu() {
   grinderResumeAfterMenu();
 #endif
   leaveMenu();
+#if HDS_ENABLE_HDS_DRS
+  drsMenuDirectEntry = false;
+#endif
 #if HDS_ENABLE_GRINDER
   b_grinderMenuDirectEntry = false;
 #endif
@@ -370,7 +387,7 @@ void toggleAppText() {
   invalidateEnergyOledFrame();
 }
 
-#if HDS_ENABLE_GRINDER || HDS_ENABLE_PRESSENSOR
+#if HDS_ENABLE_GRINDER || HDS_ENABLE_PRESSENSOR || HDS_ENABLE_HDS_DRS
 void blockIntegrationChange() {
 #if HDS_ENABLE_GRINDER
   if (grinderRuntime.shutdownUnconfirmed && grinderRuntime.state == GRINDER_STATE_ERROR) {
@@ -393,6 +410,14 @@ void toggleIntegration(IntegrationMode mode) {
     showStoredAction("Integration", next != IntegrationMode::None, false);
     return;
   }
+#if HDS_ENABLE_HDS_DRS
+  if (hdsDrsIsActive()) {
+    drsWebTarePending = false;
+    b_tareByButton = false;
+    b_weight_quick_zero = false;
+    hdsDrsExitExtraction();
+  }
+#endif
 #if HDS_ENABLE_GRINDER
   grinderFlushSettingsIfDirty();
   grinderSettings.enabled = false;
@@ -416,6 +441,10 @@ void toggleIntegration(IntegrationMode mode) {
   pressensorSettings.enabled = next == IntegrationMode::Pressensor;
   pressensorShot.pressureReady = true;
   if (pressensorSettings.enabled) pressensorApplyLinkTarget();
+#endif
+#if HDS_ENABLE_HDS_DRS
+  hdsDrsRefreshSnapshots();
+  invalidateEnergyOledFrame();
 #endif
   refreshMenuRows();
   showStoredAction("Integration", next != IntegrationMode::None, true);
@@ -1745,6 +1774,40 @@ void calibrateVoltage() {
   Serial.println(f_batteryCalibrationFactor);
 }
 
+#if HDS_ENABLE_HDS_DRS
+void toggleDrsApi() {
+  actionMessage2 = "";
+  if (stopWatch.isRunning() || hdsDrsBrewStartBusy() || drsSession.upload.bytes ||
+      drsWebTarePending || b_ota) {
+    actionMessage = "DRS busy";
+    menuActionMessageChanged();
+    return;
+  }
+  portENTER_CRITICAL(&drsGuideTransferMux);
+  const bool pending = drsGuidePendingPayload != nullptr;
+  drsGuideTransferShared.ready = false;
+  portEXIT_CRITICAL(&drsGuideTransferMux);
+  const bool ble = !drsApiBle;
+  if (!pending && hdsDrsStoreApi(ble)) {
+    portENTER_CRITICAL(&bleFff4Mux);
+    drsInboxSize = 0;
+    drsApiBle = ble;
+    portEXIT_CRITICAL(&bleFff4Mux);
+    drsSession.active = false;
+    return;
+  }
+  actionMessage = pending ? "DRS busy" : "Save failed";
+  menuActionMessageChanged();
+}
+
+void toggleDrsEnabled() {
+  toggleIntegration(IntegrationMode::Drs);
+}
+
+#include "hds_drs_standalone.h"
+#include "hds_drs_menu_oled.h"
+#endif
+
 void refreshMenuRows() {
   updateToggleLabel(menuAppTextLabel, appTextIsEnabled());
   updateToggleLabel(menuHeartbeatLabel, b_requireHeartBeat);
@@ -1792,6 +1855,9 @@ void navigateMenu(int direction) {
   processMenuInfoPageExit();
   recordEnergyActivity();
   if (menuInfoPageActive()) return;
+#if HDS_ENABLE_HDS_DRS
+  if (currentMenu == drsMenu) return drsNavigate(direction);
+#endif
 #if HDS_ENABLE_GRINDER
   if (grinderPlugPicker != GrinderPlugPicker::Idle) {
     if (grinderPlugPicker == GrinderPlugPicker::Choosing) {
@@ -1821,6 +1887,9 @@ void backMenu() {
     exitMenu();
     return;
   }
+#if HDS_ENABLE_HDS_DRS
+  if (currentMenu == drsMenu) return drsBack();
+#endif
 #if HDS_ENABLE_GRINDER
   if (currentMenu == grinderMenu && b_grinderMenuDirectEntry) {
     exitMenu();
@@ -1843,6 +1912,13 @@ void selectMenu() {
 #if HDS_ENABLE_ENERGY_MENU
   recordEnergyActivity();
 #endif
+#if HDS_ENABLE_HDS_DRS
+  if (currentMenu == drsMenu) {
+    invalidateMenuFrame();
+    if (!drsSelect()) showStoredAction("DRS", false, false);
+    return;
+  }
+#endif
   if (menuInfoPageActive()) {
     dismissMenuInfoPage();
     return;
@@ -1861,6 +1937,13 @@ void selectMenu() {
     } else if (currentSelection == &menuConnections) {
       currentMenu = connectionsMenu;
       currentMenuSize = connectionsMenuSize();
+#if HDS_ENABLE_HDS_DRS
+    } else if (currentSelection == &menuDrs) {
+      drsMenuDirectEntry = false;
+      drsUi.open(DrsPanel::Quick);
+      currentMenu = drsMenu;
+      currentMenuSize = getMenuSize(drsMenu);
+#endif
     } else if (currentSelection == &menuDisplay) {
       currentMenu = displayMenu;
       currentMenuSize = getMenuSize(displayMenu);
@@ -1940,7 +2023,11 @@ void showMenu() {
         u8g2.drawStr(AC(actionMessage2.c_str()), AM() + 12,
                      actionMessage2.c_str());
       }
-    } else {
+    }
+#if HDS_ENABLE_HDS_DRS
+    else if (currentMenu == drsMenu) drsDrawMenu();
+#endif
+    else {
       currentPage = currentIndex / linesPerPage + 1;
       totalPages = (currentMenuSize + linesPerPage - 1) / linesPerPage;
       const int firstMenuIndex = (currentPage - 1) * linesPerPage;

@@ -12,14 +12,14 @@ pio run -e esp32s3 -t upload --upload-port <port>
 pio run -e esp32s3 -t uploadfs --upload-port <port>
 ```
 
-Firmware-only flashing does not update `plugins/default-web-apps/assets/`. Flash LittleFS when the on-device web UI matters.
+Firmware-only flashing does not update the on-device web apps. Install the matching LittleFS image for the standard dashboard and SofronioDRS.
 
 ## Environment Selection
 
 Build only the environments affected by the change:
 
 - Use `esp32s3` for changes limited to core firmware, weighing, or ADS communication, including an ADS1232 dependency-pin update.
-- Stock `esp32s3` includes BLE Grind by Weight. Add `esp32s3-no-grinder` only to validate compiling that integration out.
+- Stock `esp32s3` includes BLE Grind by Weight and SofronioDRS. `esp32s3-no-grinder` compiles the grinder out; `esp32s3-hds-drs` inherits that profile for targeted DRS validation.
 - Add `esp32s3-custom` only for custom-build composition, patches, generated inputs, or shared feature-selection changes.
 
 Do not add an environment merely because it exists. Changes limited to ADS1232 behavior or its dependency pin do not require the no-grinder or custom environments; those environments do not alter the weighing or ADS communication path.
@@ -33,7 +33,7 @@ Do not add an environment merely because it exists. Changes limited to ADS1232 b
 - CI records the PlatformIO version and `pio pkg list -e <environment>` in `dependencies.txt` for release and nightly dependency inventories.
 - Every PlatformIO build validates the repository OTA public keys and regenerates `.pio.nosync/generated/include/ota_public_key.h`.
 - Firmware builds require OpenSSL through `OPENSSL`, `PATH`, or Git for Windows with `git.exe` on `PATH`; clean targets do not.
-- `plugins/default-web-apps/assets/` is the default LittleFS data directory.
+- `tools/stage_stock_assets.py` stages the default apps, SofronioDRS WiFi dashboard and launcher registry in `.pio.nosync/stock-data` for standard filesystem builds. Custom profiles use their own selection and `.pio.nosync/custom-data`. Neither profile should write gzip files into the source assets.
 - `gzip_web_assets.py` generates deterministic `.gz` siblings before LittleFS image builds.
 - `git_rev_macro.py` requires a Git checkout and injects `GIT_REV`. Explicit `HDS_FIRMWARE_VERSION` overrides retain the release/custom identity; ordinary builds retain the version in `include/config.h`.
 - `CONFIG_ASYNC_TCP_RUNNING_CORE=1` pins AsyncTCP to core 1, and `CONFIG_ASYNC_TCP_STACK_SIZE=8192` gives the AsyncTCP task an 8 KiB stack.

@@ -4,6 +4,10 @@
 
 #include "parameter.h"
 #include "scale_drift.h"
+#if HDS_ENABLE_HDS_DRS
+#include "hds_drs.h"
+#include "hds_drs_guide_transfer.h"
+#endif
 #if HDS_ENABLE_ENERGY_MENU
 #include "energy_idle_wake.h"
 void applyEnergyDisplayCommand(bool enabled);
@@ -66,6 +70,9 @@ static void serviceMenuEditor();
 #include "scale_signal.h"
 #include "weighing_frame.h"
 #include "boot_startup.h"
+#if HDS_ENABLE_HDS_DRS
+#include "hds_drs_recipe_oled.h"
+#endif
 
 #if HDS_ENABLE_GRINDER
 #ifndef GRINDER_MENU_CHORD_HOLD_MS
@@ -416,6 +423,14 @@ unsigned long energyMainLoopWaitMs(unsigned long now) {
       waitMs = EnergyRuntimePolicy::earlier(
         waitMs, EnergyRuntimePolicy::timeUntil(now, t_oled_refresh, scrollWait));
     }
+#if HDS_ENABLE_HDS_DRS
+    if (!b_softSleep && drsGuideCueScroll.visible && drsGuideCueScroll.textWidth > drsRecipeCueViewport()) {
+      const auto scrollWait = appPromptScrollWaitMs(drsGuideCueScroll, drsGuideCueScroll.textWidth,
+                                                   drsRecipeCueViewport(), t_oled_refresh);
+      waitMs = EnergyRuntimePolicy::earlier(
+        waitMs, EnergyRuntimePolicy::timeUntil(now, t_oled_refresh, scrollWait));
+    }
+#endif
   }
   waitMs = EnergyRuntimePolicy::earlier(waitMs, 200);
   waitMs = EnergyRuntimePolicy::earlier(waitMs, bleResponseWaitMs(now));
@@ -576,7 +591,7 @@ void adsDebugCallback(const ADS1232DebugInfo& info) {
     Serial.print(" | Valid: "); Serial.print(info.validSamples);
     Serial.print(" | Read Index: "); Serial.println(info.readIndex);
 
-    Serial.print("Flags - OutOfRange: "); Serial.print(info.dataOutOfRange);
+    Serial.print("Flags - OutOfRange: "); Serial.print(scaleLastConversionOutOfRange(info));
     Serial.print(" | SignalTimeout: "); Serial.println(info.signalTimeout);
     Serial.println("==========================");
 
@@ -617,6 +632,25 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
 #endif
   int pin = button->getPin();
   if (handleMenuInfoPageButton(pin, eventType)) return;
+#if HDS_ENABLE_HDS_DRS
+  if (drsUi.confirming) {
+    if (eventType == AceButton::kEventPressed) recordEnergyActivity();
+    if (eventType == AceButton::kEventReleased || eventType == AceButton::kEventLongPressed) {
+      const bool hold = eventType == AceButton::kEventLongPressed;
+      if (pin == BUTTON_CIRCLE) drsUi.discard = !drsUi.discard;
+      else if (!hold && drsUi.discard) drsLeaveBrew();
+      else drsUi.confirming = false;
+      if (hold) b_buttonChordSuppressUntilRelease = true;
+    }
+    return;
+  }
+  if (eventType == AceButton::kEventPressed && b_menu) {
+    drsUi.untouched = false;
+    invalidateMenuFrame();
+  }
+  if (eventType == AceButton::kEventDoubleClicked && hdsDrsIsActive() &&
+      (pin == BUTTON_SQUARE || b_extraction || b_menu || hdsDrsBrewStartBusy())) return;
+#endif
   switch (eventType) {
     case AceButton::kEventPressed:
 #if HDS_ENABLE_ENERGY_MENU
@@ -704,7 +738,18 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
   }
 }
 
-void scaleTimer() {
+void scaleTimerLegacy() {
+#if HDS_ENABLE_HDS_DRS
+  if (hdsDrsIsActive()) {
+    if (hdsDrsSelectedRecipe() && drsRecipeStart == DrsRecipeStart::Failed) hdsDrsRequestRecipeStart();
+    else if (!b_extraction) hdsDrsEnterExtraction();
+    else if (stopWatch.isRunning() || hdsDrsRecipeArming()) hdsDrsTimerStop();
+    else if (drsBrewResult.valid || stopWatch.elapsed() != 0 ||
+             (drsBrewMode && drsShotTiming.id && !drsEspressoAwaitingDrop)) hdsDrsResetForNextShot();
+    else hdsDrsTimerStart();
+    return;
+  }
+#endif
   if (stopWatch.isRunning() == false) {
     if (stopWatch.elapsed() == 0) {
       stopWatch.start();
@@ -721,6 +766,17 @@ void scaleTimer() {
     recordEnergyActivity();
     Serial.println("Timer Stop");
   }
+}
+
+void scaleTimer() {
+#if HDS_ENABLE_HDS_DRS
+  if (hdsDrsIsActive()) {
+    if (hdsDrsBrewStartBusy() || stopWatch.isRunning()) hdsDrsTimerStop();
+    else hdsDrsRequestBrewStart();
+    return;
+  }
+#endif
+  scaleTimerLegacy();
 }
 
 void enterUsbStandby() {
@@ -836,7 +892,11 @@ void buttonSquare_Pressed() {
     Serial.print("i_button_cal_status:");
     Serial.println(i_button_cal_status);
   }
-  if (bleHasLiveClient() && millis() - t_shutdownFailBle < 3000 && !b_menu && !b_calibration && millis() - t_menuExitTime > 1000) {
+  if (b_shutdownFailBle && bleHasLiveClient() && millis() - t_shutdownFailBle < 3000 && !b_menu && !b_calibration && millis() - t_menuExitTime > 1000
+#if HDS_ENABLE_HDS_DRS
+      && !(hdsDrsIsActive() && b_extraction)
+#endif
+  ) {
     Serial.println("Going to sleep now by SquarePress");
     b_powerOff = true;
   }
@@ -916,6 +976,9 @@ void buttonSquare_DoubleClicked() {
 }
 
 bool appTextScreenAvailable() {
+#if HDS_ENABLE_HDS_DRS
+  if (hdsDrsIsActive()) return false;
+#endif
 #if HDS_ENABLE_GRINDER
   if (grinderSettings.enabled && grinderRuntime.state >= GRINDER_STATE_ARMED) return false;
 #endif
@@ -940,6 +1003,16 @@ void buttonCircle_LongPressed() {
     if (GPIO_power_on_with == BATTERY_CHARGING) {
       wakeFromChargingUi(BUTTON_CIRCLE);
     }
+#if HDS_ENABLE_HDS_DRS
+    else if (hdsDrsIsActive() && !b_calibration && !b_ota &&
+             (!bleHasLiveClient() || b_btnFuncWhileConnected || drsBleButtons())) {
+      circle_press_data = {};
+      if (!hdsDrsBrewStartBusy() && !stopWatch.isRunning()) {
+        hdsDrsExitExtraction();
+        hdsDrsSetMode(!drsBrewMode, false);
+      }
+    }
+#endif
   }
 }
 
@@ -952,6 +1025,14 @@ void buttonSquare_LongPressed() {
     if (GPIO_power_on_with == BATTERY_CHARGING) {
       wakeFromChargingUi(BUTTON_SQUARE);
     }
+#if HDS_ENABLE_HDS_DRS
+    else if (hdsDrsIsActive() && !b_calibration && !b_ota &&
+             (!bleHasLiveClient() || b_btnFuncWhileConnected || drsBleButtons())) {
+      square_press_data = {};
+      drsSquareAction(true);
+      b_buttonChordSuppressUntilRelease = true;
+    }
+#endif
   }
 }
 
@@ -963,6 +1044,29 @@ bool handleMenuChord() {
 #else
   const bool grinderMenuRequested = false;
   const unsigned long holdMs = 500;
+#endif
+#if HDS_ENABLE_HDS_DRS
+  if (hdsDrsIsActive() && (!b_menu || currentMenu == drsMenu)) {
+    if (b_calibration || b_softSleep || b_u8g2Sleep || chargingUiActive() ||
+        (!b_menu && bleHasLiveClient() && !b_btnFuncWhileConnected && !drsBleButtons())) {
+      menuChordPressedAt = 0;
+      return false;
+    }
+    if (!bothPressed && !menuChordPressedAt) return false;
+    if (!menuChordPressedAt) menuChordPressedAt = millis();
+    if (bothPressed && millis() - menuChordPressedAt < holdMs) return true;
+    menuChordPressedAt = 0;
+    b_buttonChordSuppressUntilRelease = true;
+    circle_press_data = {};
+    square_press_data = {};
+    b_menuCirclePressPending = b_menuSquarePressPending = false;
+    b_menuCircleLongHandled = b_menuSquareLongHandled = false;
+    if (bothPressed) {
+      if (b_shutdownFailBle) b_shutdownFailBle = false;
+      else drsChordAction();
+    }
+    return true;
+  }
 #endif
   if (!bothPressed || b_menu || b_calibration ||
       (!grinderMenuRequested && !usbPowerKeepsAwake())) {
@@ -992,6 +1096,9 @@ bool handleMenuChord() {
     currentMenuSize = getMenuSize(grinderMenu);
   }
   grinderPauseForMenu();
+#endif
+#if HDS_ENABLE_HDS_DRS
+  drsMenuDirectEntry = false;
 #endif
   currentIndex = 0;
   currentSelection = currentMenu[currentIndex];
@@ -1139,6 +1246,10 @@ void setup() {
     Serial.println("Integration settings init failed!");
     while (true) delay(1000);
   }
+#elif HDS_ENABLE_HDS_DRS
+  if (!bootRollbackReason && settingsPreferences.isKey(KEY_ACTIVE_INTEGRATION)) {
+    loadIntegrationSelection();
+  }
 #endif
 
   b_quickBoot = storageGetBool(KEY_QUICK_BOOT, false);
@@ -1155,7 +1266,7 @@ void setup() {
   usbCallbacks.setTrackingUpdateInterval = setTrackingUpdateInterval;
   usbCallbacks.buttonSquare_Pressed = buttonSquare_Pressed;
   usbCallbacks.buttonCircle_Pressed = buttonCircle_Pressed;
-  usbCallbacks.toggleTimer = scaleTimer;
+  usbCallbacks.toggleTimer = scaleTimerLegacy;
 #ifdef ESP32
   releaseWakePinsFromRtcMode();
 #endif
@@ -1381,6 +1492,12 @@ void setup() {
   b_autoSleep = storageGetBool(KEY_AUTO_SLEEP, true);
   b_tapTareEnabled = storageGetBool(KEY_TAP_TARE, false);
   b_tapTimerEnabled = storageGetBool(KEY_TAP_TIMER, false);
+#if HDS_ENABLE_HDS_DRS
+  hdsDrsLoadSettings();
+  hdsDrsGuideInit();
+  drsLoadStartup();
+  hdsDrsRefreshSnapshots();
+#endif
   if (b_mode > 1) {
     b_mode = 0;
     storagePutInt(KEY_MODE, b_mode);
@@ -1773,6 +1890,9 @@ bool pureScale(bool menuSample = false) {
 #endif
   static unsigned long t_zeroDisplayMismatch = 0;
 
+#if HDS_ENABLE_HDS_DRS
+  bool drsEspressoCupTareRequested = false;
+#endif
   if (t_lastScaleData == 0) {
     t_lastScaleData = millis();
   }
@@ -1789,6 +1909,9 @@ bool pureScale(bool menuSample = false) {
         grinderRuntime.state != GRINDER_STATE_DISABLED) {
       grinderEnterError("ADC timeout");
     }
+#endif
+#if HDS_ENABLE_HDS_DRS
+    if (hdsDrsRecipeArming()) hdsDrsFailRecipeStart();
 #endif
     b_adc_recovery_active = true;
     if (i_adc_recovery_count < 255) {
@@ -1885,9 +2008,33 @@ bool pureScale(bool menuSample = false) {
         t_last_status_display = current_time;
       }
     }
+#if HDS_ENABLE_HDS_DRS
+    if (!menuSample && b_extraction && !drsWebTarePending) {
+      const bool brewButtonActive = (hdsDrsBrewStartBusy() || stopWatch.isRunning()) &&
+        (square_press_data.active || circle_press_data.active || anyScaleButtonPressed());
+      drsEspressoCupTareRequested = hdsDrsSample(temperature_compensated, brewButtonActive);
+    }
+#endif
   }
 
+#if HDS_ENABLE_HDS_DRS
+  if (!menuSample && drsWebTarePending) {
+    drsWebTarePending = false;
+    if (hdsDrsIsActive() && !b_bootTare && !b_adc_recovery_active && !b_tareByButton) {
+      hdsDrsPrepareManualTare();
+      recordEnergyActivity();
+      tareScaleWhenAdcReady("DRS web tare");
+    }
+  } else if (!menuSample) {
+    hdsDrsApplyEspressoPrimeTare();
+  }
+  if (!menuSample) hdsDrsServiceRecipeStart();
+  if (!menuSample && completeScaleTare() && hdsDrsIsActive()) {
+    hdsDrsOnTareComplete(drsEspressoCupTareRequested);
+  }
+#else
   completeScaleTare();
+#endif
   if (b_weight_quick_zero && millis() - t_quickZeroStart > QUICK_ZERO_HOLD_TIMEOUT) {
     Serial.println("Quick zero timeout. Releasing display zero hold.");
     b_weight_quick_zero = false;
@@ -1904,6 +2051,14 @@ bool pureScale(bool menuSample = false) {
     f_displayedValue = 0.0;
     resetDriftCompensation();
   }
+#if HDS_ENABLE_HDS_DRS
+  if (!menuSample && hdsDrsIsActive()) {
+    if (b_extraction && stopWatch.isRunning()) {
+      if (const auto *recipe = hdsDrsSelectedRecipe()) drsGuideTick(drsGuideRun, *recipe, millis());
+    }
+    hdsDrsRefreshSnapshots();
+  }
+#endif
   return b_newDataReady;
 }
 
@@ -1995,6 +2150,13 @@ void resetScaleOutputAfterAdcDiscontinuity() {
   resetStableOutput();
   resetDriftCompensation();
   f_displayedValue = 0.0;
+#if HDS_ENABLE_HDS_DRS
+  drsEspressoRearm = {};
+  if (hdsDrsRecipeArming()) hdsDrsFailRecipeStart();
+  if (hdsDrsIsActive() && b_extraction && (stopWatch.isRunning() || drsEspressoAwaitingDrop)) {
+    hdsDrsTimerReset();
+  }
+#endif
 #if HDS_ENABLE_GRINDER
   f_grinder_fast_weight = 0.0f;
 #endif
@@ -2529,6 +2691,32 @@ void loop() {
   processMenuInfoPageExit();
   if (!b_menu && menuInfoPageActive()) clearMenuInfoPage();
   processWsPendingCmds();
+#if HDS_ENABLE_HDS_DRS
+  hdsDrsGuideServiceTransfer();
+  serviceDrsBle();
+  hdsDrsCheckRecipeStart(millis());
+  if (!hdsDrsBrewStartBusy() && !stopWatch.isRunning()) drsUi.localPour = false;
+  if (drsUi.confirming && (!stopWatch.isRunning() || !b_extraction || !hdsDrsIsActive())) {
+    drsUi.confirming = false;
+    if (anyScaleButtonPressed()) b_buttonChordSuppressUntilRelease = true;
+  }
+  if (drsUi.bootMenu && (b_menu || b_calibration || b_extraction || !hdsDrsIsActive())) drsUi.bootMenu = false;
+  if (drsUi.bootMenu && !b_bootTare && !b_bootFreshTarePending && !b_adc_recovery_active &&
+      !b_ota && !b_softSleep && !chargingUiActive() && !anyScaleButtonPressed()) {
+    drsOpenQuick();
+    drsUi.untouched = true;
+  }
+  if (drsUi.untouched && b_menu && currentMenu == drsMenu && !anyScaleButtonPressed() &&
+      (bleHasLiveClient()
+#if HDS_FEATURE_WEBSOCKET
+       || websocketHasClients()
+#endif
+      )) {
+    drsUi.untouched = false;
+    exitMenu();
+  }
+  if (!b_ota && hdsDrsIsActive()) drsRememberResult();
+#endif
 #if HDS_FEATURE_WEBSOCKET
   if (b_wifiEnabled && !b_ota) publishWebsocketReadings();
 #endif
@@ -2753,6 +2941,9 @@ void loop() {
           }
         } else if (!scaleSignal.invalid && hasRemoteTareRequest()) {
           uint8_t remoteTareRequests = consumeRemoteTareRequests();
+#if HDS_ENABLE_HDS_DRS
+          hdsDrsPrepareManualTare();
+#endif
           bool tareDone = tareScaleWhenAdcReady("remote tare", true);
           if (tareDone) {
             Serial.print("Tare by remote command");
@@ -2792,7 +2983,11 @@ void loop() {
               weightTickCount % max(1UL, weightUsbNotifyInterval / WEIGHT_BASE_INTERVAL_MS) == 0;
 #if HDS_FEATURE_WEBSOCKET
             const bool websocketDue = b_wifiEnabled &&
+#if HDS_ENABLE_HDS_DRS
+              websocketHasClients() && drsWebsocketWeightDue(weightTickCount, weightWebsocketNotifyInterval);
+#else
               weightTickCount % max(1UL, weightWebsocketNotifyInterval / WEIGHT_BASE_INTERVAL_MS) == 0;
+#endif
 #endif
             if (textDue) sendUsbTextWeight();
             if (bleDue) sendBleWeight();
@@ -2842,12 +3037,132 @@ void chargingOLED(int perc, float voltage) {
 }
 
 
+#if HDS_ENABLE_HDS_DRS
+static void drawDrsOledPage(unsigned long now, const DrsRecipeOledFrame &recipe, int cueX);
+#if HDS_ENABLE_ENERGY_MENU
+static uint32_t drsOledSignature(uint32_t signature, unsigned long now);
+#endif
+
+static const char *updateDrsCueScroll(bool visible, unsigned long now) {
+  const auto *recipe = visible ? hdsDrsSelectedRecipe() : nullptr;
+  const bool first = recipe && drsRecipeStart == DrsRecipeStart::AwaitingWater;
+  const bool running = recipe && b_extraction && drsGuideRunning(drsGuideRun) &&
+      (drsGuideRun.phase != DrsGuidePhase::Pour || !drsGuideRun.reached);
+  const uint8_t step = first ? 0 : drsGuideRun.step;
+  const char *cue = (first || running) ? recipe->steps[step].cue : nullptr;
+  const auto scroll = appPromptScrollUpdate(drsGuideCueScroll, cue && *cue, step, now);
+  if (scroll.visible != drsGuideCueScroll.visible || scroll.generation != drsGuideCueScroll.generation) {
+    drsGuideCueScroll = scroll;
+    if (drsGuideCueScroll.visible) {
+      u8g2.setFont(u8g2_font_6x10_tr);
+      drsGuideCueScroll.textWidth = u8g2.getStrWidth(cue);
+    }
+  }
+  return drsGuideCueScroll.visible ? cue : nullptr;
+}
+
+static int drsCueX(unsigned long now) {
+  return appPromptTextX(drsGuideCueScroll, drsGuideCueScroll.textWidth, drsRecipeCueViewport(), now);
+}
+
+static bool formatDrsGuideLines(char (&action)[20], char (&detail)[20], unsigned long now) {
+  detail[0] = '\0';
+  const auto startPhase = hdsDrsBrewStartStatus();
+  const char *label = startPhase == DrsBrewStartPhase::Taring ? "Taring..." :
+    startPhase == DrsBrewStartPhase::AwaitingDrop ? "Wait for drop" :
+    startPhase == DrsBrewStartPhase::TareFailed ? "Tare failed" :
+    startPhase == DrsBrewStartPhase::AwaitingWater && !hdsDrsSelectedRecipe() ? "Pour to start" : nullptr;
+  if (label) {
+    snprintf(action, sizeof(action), "%s", label);
+    snprintf(detail, sizeof(detail), "%s", startPhase == DrsBrewStartPhase::TareFailed ? "[] Retry" : "[] Cancel");
+    return true;
+  }
+  if (drsBrewMode || drsGuideBrewChoice != drsGuideGhostChoice || !drsGuideGhost.count) return false;
+  const uint32_t start = drsShotTiming.originMs + drsShotTiming.timerStartMs;
+  int32_t reference;
+  if (stopWatch.isRunning() && drsShotTiming.sampleValid && now - drsShotTiming.sampleMs <= HDS_DRS_FLOW_GAP_MS &&
+      drsGuideGhostWeight(drsGuideGhost, drsShotTiming.sampleMs - start, reference)) {
+    snprintf(action, sizeof(action), "GHOST %+.1fg", drsExtractionWeight - reference / 10.0f);
+  } else {
+    snprintf(action, sizeof(action), "GHOST --");
+  }
+  snprintf(detail, sizeof(detail), "%s", drsGuideGhost.name);
+  return true;
+}
+
+static bool drsOledShowsBrewResult() {
+  return drsBrewResult.valid && hdsDrsBrewStartStatus() == DrsBrewStartPhase::Idle;
+}
+
+#if HDS_ENABLE_ENERGY_MENU
+static uint32_t mixDrsOledValue(uint32_t signature, float value, int precision = i_decimal_precision) {
+  char text[16];
+  formatFloatSafe(text, sizeof(text), value, precision);
+  return mixEnergyDisplayText(signature, text);
+}
+
+static uint32_t drsOledSignature(uint32_t signature, unsigned long now) {
+  signature = mixEnergyDisplaySignature(signature, b_extraction ? 2 : 1);
+  signature = mixEnergyDisplaySignature(signature, drsBrewMode);
+  signature = mixDrsOledValue(signature, b_extraction ? f_weight_dose : hdsDrsDefaultDose(), 1);
+  if (b_extraction) {
+    const bool showResult = drsOledShowsBrewResult();
+    signature = mixEnergyDisplaySignature(signature, showResult);
+    if (showResult) {
+      signature = mixDrsOledValue(signature, drsBrewResult.weight);
+      signature = mixDrsOledValue(signature, drsBrewResult.ratio);
+      signature = mixDrsOledValue(signature, drsBrewResult.averageFlow, 2);
+      signature = mixDrsOledValue(signature, drsBrewResult.peakFlow, 2);
+      return mixEnergyDisplaySignature(signature, drsBrewResult.seconds);
+    }
+    signature = mixDrsOledValue(signature, drsExtractionWeight);
+    signature = mixEnergyDisplaySignature(signature, stopWatch.elapsed());
+    signature = mixEnergyDisplaySignature(signature, stopWatch.isRunning());
+    char action[20], detail[20];
+    if (formatDrsGuideLines(action, detail, now)) {
+      return mixEnergyDisplayText(mixEnergyDisplayText(signature, action), detail);
+    }
+    signature = mixDrsOledValue(signature, f_flow_rate);
+    signature = mixDrsOledValue(signature, drsBrewCapture.targetWeight, 1);
+    signature = mixEnergyDisplaySignature(signature, drsEspressoCupTaredAt);
+    signature = mixDrsOledValue(signature, hdsDrsBrewRatio());
+    signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(hdsDrsTargetState()));
+    signature = mixEnergyDisplaySignature(signature, drsBrewMode && drsBrewCapture.hasDrink);
+    return mixEnergyDisplaySignature(signature, t_extraction_first_drop);
+  }
+  return mixEnergyDisplaySignature(signature, static_cast<uint32_t>(hdsDrsBrewStartStatus()));
+}
+#endif
+#endif
+
 void updateOled() {
   const AppPromptState promptFrame = snapshotAppPrompt();
+  const unsigned long frameNow = millis();
+#if HDS_ENABLE_HDS_DRS
+  const bool drsActive = hdsDrsIsActive();
+  if (drsActive && b_shutdownFailBle && frameNow - t_shutdownFailBle >= 3000) {
+    b_shutdownFailBle = false;
+  }
+  const float stockWeight = drsActive && b_extraction && drsExtractionWeight > OVER_WEIGHT
+      ? drsExtractionWeight : f_displayedValue;
+  const bool showPrompt = promptFrame.active && appTextScreenAvailable() &&
+      (!drsActive || stockWeight <= OVER_WEIGHT);
+  const bool showDrs = drsActive && !showPrompt && !b_debug && !b_about &&
+      !b_adc_recovery_active && stockWeight <= OVER_WEIGHT;
+  const bool showStock = !showDrs && !b_debug && !b_adc_recovery_active;
+  const bool showRecipe = showDrs && hdsDrsSelectedRecipe();
+  const bool hadCue = drsGuideCueScroll.visible;
+  const auto lastCueStep = drsGuideCueScroll.generation;
+  const char *cue = updateDrsCueScroll(showRecipe && !drsOledShowsBrewResult(), frameNow);
+  const bool cueChanged = hadCue != drsGuideCueScroll.visible || lastCueStep != drsGuideCueScroll.generation;
+  const int cueX = cue ? drsCueX(frameNow) : 0;
+  const bool cueMoved = cue && cueX != drsCueX(t_oled_refresh);
+#else
   const float stockWeight = f_displayedValue;
   const bool showStock = !b_debug && !b_adc_recovery_active;
   const bool showPrompt = promptFrame.active && appTextScreenAvailable();
-  const unsigned long frameNow = millis();
+  constexpr bool cueChanged = false, cueMoved = false;
+#endif
   const bool promptChanged = showPrompt != appPromptScrollState.visible ||
     (showPrompt && promptFrame.displayGeneration != appPromptScrollState.generation);
   if (promptChanged) {
@@ -2862,7 +3177,7 @@ void updateOled() {
   const int promptX = appPromptTextX(appPromptScrollState, promptWidth, LCDWidth, frameNow);
   const bool scrollMoved = showPrompt && promptX !=
     appPromptTextX(appPromptScrollState, promptWidth, LCDWidth, t_oled_refresh);
-  const bool frameDue = frameNow - t_oled_refresh >= i_oled_print_interval || promptChanged || scrollMoved;
+  const bool frameDue = frameNow - t_oled_refresh >= i_oled_print_interval || promptChanged || scrollMoved || cueChanged || cueMoved;
 #if HDS_ENABLE_ENERGY_MENU
   if (showStock && energyRuntime.displayMode != DisplayIdleMode::Off &&
       energyPolicy.featureEnabled(EnergyFeature::LightSleep)) {
@@ -2871,6 +3186,10 @@ void updateOled() {
 #endif
   if (frameDue) {
     t_oled_refresh = frameNow;
+    const char *adcWarning = b_adc_recovery_active ? getAdcRecoveryDisplayText() : nullptr;
+#if HDS_ENABLE_HDS_DRS
+    const auto recipeFrame = showRecipe ? makeDrsRecipeOledFrame(frameNow, cue) : DrsRecipeOledFrame{};
+#endif
 
 #if HDS_ENABLE_ENERGY_MENU
     const bool oledRedraw = energyPolicy.featureEnabled(EnergyFeature::OledRedraw);
@@ -2879,11 +3198,25 @@ void updateOled() {
     }
     if (oledRedraw) {
       uint32_t signature = energyDisplaySignature(frameNow);
+      if (adcWarning) signature = mixEnergyDisplayText(signature, adcWarning);
       signature = mixEnergyDisplaySignature(signature, showPrompt);
       if (showPrompt) {
         signature = mixEnergyDisplayText(signature, promptFrame.text);
         signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(promptX));
       }
+#if HDS_ENABLE_HDS_DRS
+      signature = mixEnergyDisplaySignature(signature, showDrs | ((stockWeight > OVER_WEIGHT) << 1));
+      if (showDrs) {
+        signature = mixEnergyDisplaySignature(signature, digitalRead(BUTTON_CIRCLE) |
+          (digitalRead(BUTTON_SQUARE) << 1) | (drsUi.confirming << 2) | (drsUi.discard << 3));
+      }
+      if (recipeFrame.active) {
+        signature = recipeOledSignature(signature, recipeFrame);
+        signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(cueX));
+      } else if (showDrs) {
+        signature = drsOledSignature(signature, frameNow);
+      }
+#endif
       if (!energyRuntime.oledFrames.shouldRender(
             true, signature, frameNow, 1000)) {
         return;
@@ -2894,6 +3227,10 @@ void updateOled() {
     const auto weighingFrame = showStock
         ? prepareWeighingFrame(stockWeight, showPrompt ? 0 : stopWatch.elapsed(), b_timeOnTop)
         : WeighingFrame{};
+#if HDS_ENABLE_HDS_DRS
+    if (showDrs) u8g2.setFont(FONT_S);
+    const int buttonIndicatorWidth = showDrs ? u8g2.getStrWidth(">") : 0;
+#endif
     u8g2.firstPage();
     do {
       if (b_screenFlipped)
@@ -2902,11 +3239,18 @@ void updateOled() {
         u8g2.setDisplayRotation(U8G2_R2);
       u8g2.setFontMode(1);
       u8g2.setDrawColor(1);
-      if (!b_debug) {
-        if (b_adc_recovery_active) {
-          drawAdcRecovery();
-        } else {
-          if (showPrompt) {
+#if HDS_ENABLE_HDS_DRS
+      if (showDrs) {
+        if (drsUi.confirming) drsDrawConfirmation();
+        else drawDrsOledPage(frameNow, recipeFrame, cueX);
+        drawMenuButtonIndicators(buttonIndicatorWidth);
+      } else
+#endif
+      {
+        if (!b_debug) {
+          if (adcWarning) {
+            drawAdcRecovery(adcWarning);
+          } else if (showPrompt) {
             drawWeight(weighingFrame, LCDHeight - 30);
             u8g2.setFont(u8g2_font_6x10_tr);
             u8g2.drawStr(promptX, LCDHeight - 16, promptFrame.text);
@@ -2915,17 +3259,17 @@ void updateOled() {
             drawTime(weighingFrame);
           }
         }
-      }
-      u8g2.setDrawColor(2);
+        u8g2.setDrawColor(2);
 
-      drawBattery(frameNow);
-      if (!showPrompt) drawButton();
-      drawBle(frameNow);
-      drawHeartBeat();
+        drawBattery(frameNow);
+        if (!showPrompt) drawButton();
+        drawBle(frameNow);
+        drawHeartBeat();
 #if HDS_ENABLE_GRINDER
-      drawGrinder();
+        drawGrinder();
 #endif
-      drawTare();
+        drawTare();
+      }
       drawShutdownFail();
       drawAbout();
       drawDebug();
@@ -2933,6 +3277,178 @@ void updateOled() {
     } while (u8g2.nextPage());
   }
 }
+
+#if HDS_ENABLE_HDS_DRS
+void drawDrsTimerText(char *text, size_t size) {
+  const unsigned long elapsed = stopWatch.elapsed();
+  if (drsBrewMode) {
+    const unsigned long seconds = elapsed < 999 ? elapsed : 999;
+    snprintf(text, size, "%02lus", seconds);
+    return;
+  }
+  unsigned long minutes = elapsed / 60;
+  unsigned long seconds = elapsed % 60;
+  if (minutes > 99) {
+    minutes = 99;
+    seconds = 59;
+  }
+  snprintf(text, size, "%02lu:%02lu", minutes, seconds);
+}
+
+void drawDrsBattery(unsigned long now, int top) {
+  if (digitalRead(BATTERY_CHARGING) == LOW) {
+    u8g2.drawXBM(121, top, 7, 12, image_battery_charging);
+    return;
+  }
+  if (powerCadence.batterySampleSequence == 0) return;
+  switch (EnergyRuntimePolicy::batteryDisplayBucket(batteryPercent())) {
+    case 0:
+      if ((now / 500) & 1) u8g2.drawXBM(121, top, 7, 12, image_battery_0);
+      break;
+    case 1: u8g2.drawXBM(121, top, 7, 12, image_battery_1); break;
+    case 2: u8g2.drawXBM(121, top, 7, 12, image_battery_2); break;
+    case 3: u8g2.drawXBM(121, top, 7, 12, image_battery_3); break;
+    default: u8g2.drawXBM(121, top, 7, 12, image_battery_4); break;
+  }
+}
+
+void drawDrsBle(unsigned long now, int top) {
+  if (!b_ble_enabled) return;
+  if (bleHasLiveClient() || ((now / 1000) & 1)) {
+    u8g2.drawXBM(109, top, 5, 13, image_ble_enabled);
+  }
+}
+
+void drawDrsWifi(unsigned long now, int baseline) {
+#if HDS_FEATURE_WIFI
+  if (!b_wifiEnabled) return;
+  const bool connecting = WiFi.getMode() == WIFI_STA && WiFi.status() != WL_CONNECTED;
+  if (connecting && !((now / 500) & 1)) return;
+  u8g2.setFont(u8g2_font_open_iconic_www_1x_t);
+  const int glyph = WiFi.getMode() == WIFI_STA ? 0x004F : 0x0051;
+  u8g2.drawGlyph(drsStatusLeft, baseline, glyph);
+#endif
+}
+
+static void drawDrsStatusIcons(unsigned long now, int centerY) {
+  drawDrsBattery(now, centerY - 12 / 2);
+  drawDrsBle(now, centerY - 13 / 2);
+  drawDrsWifi(now, centerY + 8 / 2);
+}
+
+static void drawDrsHeader(unsigned long now, const char *label, int cueX = 0) {
+  u8g2.setFont(u8g2_font_6x10_tr);
+  u8g2.setClipWindow(drsRecipeOledMargin, 0, drsRecipeOledMargin + drsRecipeCueViewport(), 16);
+  u8g2.drawStr(drsRecipeOledMargin + (cueX < 0 ? cueX : 0), 11, label);
+  u8g2.setMaxClipWindow();
+  drawDrsStatusIcons(now, 7);
+}
+
+static void drawDrsTarget() {
+  const auto target = hdsDrsTargetState();
+  u8g2.setFont(u8g2_font_6x10_tr);
+  if (target == DrsTargetState::None) {
+    if (drsBrewMode && stopWatch.isRunning() && drsBrewCapture.targetWeight > 0) {
+      char goal[12];
+      snprintf(goal, sizeof(goal), "%.1fg", drsBrewCapture.targetWeight);
+      if (u8g2.getStrWidth(goal) <= 36) u8g2.drawStr(92 - u8g2.getStrWidth(goal), 11, goal);
+    }
+    return;
+  }
+  const bool reached = target == DrsTargetState::Reached;
+  if (reached) {
+    u8g2.drawBox(64, 1, 28, 12);
+    u8g2.setDrawColor(0);
+  } else u8g2.drawFrame(64, 1, 28, 12);
+  u8g2.drawStr(66, 11, reached ? "GOAL" : "NEAR");
+  u8g2.setDrawColor(1);
+}
+
+static void drawDrsDose(float dose, const char *right) {
+  char text[20];
+  snprintf(text, sizeof(text), "Dose %.1fg", dose);
+  drawDrsDetails(59, text, right, text + 5);
+}
+
+void drawDrsPurePage(unsigned long now) {
+  char action[20], detail[20], weight[20];
+  const bool arming = hdsDrsBrewStartStatus() != DrsBrewStartPhase::Idle && formatDrsGuideLines(action, detail, now);
+  drawDrsHeader(now, arming ? action : drsBrewMode ? "ESPRESSO" : "POUR OVER");
+  snprintf(weight, sizeof(weight), "%.*fg", i_decimal_precision, b_extraction ? drsExtractionWeight : f_displayedValue);
+  u8g2.setFont(FONT_L);
+  if (u8g2.getStrWidth(weight) > drsOledContentWidth()) u8g2.setFont(FONT_EXTRACTION);
+  u8g2.drawStr((LCDWidth - u8g2.getStrWidth(weight)) / 2, 41, weight);
+  drawDrsDose(b_extraction ? f_weight_dose : hdsDrsDefaultDose(), arming ? detail : "[] Start");
+  drawTare();
+}
+
+static void drawDrsExtractionPage(unsigned long now) {
+  if (hdsDrsBrewStartStatus() != DrsBrewStartPhase::Idle) {
+    drawDrsPurePage(now);
+    return;
+  }
+  char weight[20], timer[8], left[20], right[20];
+  const bool ghost = formatDrsGuideLines(left, right, now);
+  char goal[16];
+  if (drsUi.localPour && !drsBrewMode && !ghost && stopWatch.isRunning()) {
+    snprintf(goal, sizeof(goal), "GOAL %.1fg", f_weight_dose * drsUi.pourRatio / 10.0f);
+    drawDrsHeader(now, goal);
+  } else drawDrsHeader(now, drsBrewMode ? "ESPRESSO" : "POUR OVER");
+  drawDrsTarget();
+  snprintf(weight, sizeof(weight), "%.*fg", i_decimal_precision, drsExtractionWeight);
+  drawDrsTimerText(timer, sizeof(timer));
+  drawDrsReading(weight, timer);
+  if (ghost) {
+    drawDrsDetails(45, left, "", "");
+    drawDrsDetails(59, right, "", "");
+  } else {
+    const bool drop = drsBrewMode && drsBrewCapture.hasDrink;
+    const float ratio = hdsDrsBrewRatio();
+    left[0] = '\0';
+    if ((!drsBrewMode || drop) && ratio > 0) snprintf(left, sizeof(left), "1:%.*f", i_decimal_precision, ratio);
+    snprintf(right, sizeof(right), "%.*fg/s", i_decimal_precision, f_flow_rate);
+    if (strlen(left) + strlen(right) > 19) snprintf(right, sizeof(right), "%.1fg/s", f_flow_rate);
+    drawDrsDetails(45, left, right, "");
+    right[0] = '\0';
+    if (drop) {
+      const unsigned long seconds = (t_extraction_first_drop - drsEspressoCupTaredAt) / 1000;
+      snprintf(right, sizeof(right), "Drop %02lus", seconds > 999 ? 999 : seconds);
+    } else if (stopWatch.isRunning()) snprintf(right, sizeof(right), "[] Stop");
+    drawDrsDose(f_weight_dose, right);
+  }
+  drawTare();
+}
+
+static void drawDrsBrewResult(unsigned long now) {
+  const auto &result = drsBrewResult;
+  const unsigned long seconds = result.seconds;
+  char weight[20], timer[16], ratio[20], flow[20];
+  drawDrsHeader(now, "BREW COMPLETE");
+  snprintf(weight, sizeof(weight), "%.*fg", i_decimal_precision, result.weight);
+  if (seconds < 60) snprintf(timer, sizeof(timer), "%lus", seconds);
+  else snprintf(timer, sizeof(timer), "%lu:%02lu", seconds / 60, seconds % 60);
+  drawDrsReading(weight, timer);
+  snprintf(ratio, sizeof(ratio), "1:%.*f", i_decimal_precision, result.ratio);
+  snprintf(flow, sizeof(flow), "Avg %.2fg/s", result.averageFlow);
+  if (strlen(flow) + strlen(ratio) > 19) snprintf(flow, sizeof(flow), "Avg %.1fg/s", result.averageFlow);
+  drawDrsDetails(45, ratio, flow, "");
+  snprintf(flow, sizeof(flow), "Max %.2fg/s", result.peakFlow);
+  drawDrsDose(f_weight_dose, flow);
+}
+
+static void drawDrsOledPage(unsigned long now, const DrsRecipeOledFrame &recipe, int cueX) {
+  if (recipe.active) {
+    drawDrsHeader(now, recipe.cue, cueX);
+    drawDrsRecipeOled(recipe);
+  } else if (b_extraction && drsOledShowsBrewResult()) {
+    drawDrsBrewResult(now);
+  } else if (b_extraction) {
+    drawDrsExtractionPage(now);
+  } else {
+    drawDrsPurePage(now);
+  }
+}
+#endif
 
 void drawShutdownFail() {
   if (b_shutdownFailBle && millis() - t_shutdownFailBle < 3000 && millis() - t_menuExitTime > 1000) {
@@ -2949,15 +3465,22 @@ void drawShutdownFail() {
   }
 }
 
-void drawAdcRecovery() {
+void drawAdcRecovery(const char *line1) {
   u8g2.setFont(FONT_S);
-  const char* line1 = getAdcRecoveryDisplayText();
+  if (!line1[0]) {
+    u8g2.drawStr(AC("--"), AM(), "--");
+    return;
+  }
   const char* line2 = "CHECK SCALE";
   u8g2.drawStr(AC(line1), AM() - 12, line1);
   u8g2.drawStr(AC(line2), AM() + 12, line2);
 }
 
 const char* getAdcRecoveryDisplayText() {
+  const bool hadSample = scaleSignal.lastSampleAt || scaleSignal.lastConversionSequence;
+  if (hadSample && !i_adc_recovery_count &&
+      millis() - scaleSignal.lastSampleAt <= DEFAULT_SIGNAL_TIMEOUT_MS) return "";
+  if (scaleRangeFaultActive()) return "ADC RANGE";
   return i_adc_recovery_count >= ADC_ERROR_RECOVERY_COUNT ? "ADC ERROR" : "ADC RECOVER";
 }
 

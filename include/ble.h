@@ -42,6 +42,9 @@ void sendBleGyro();
 #endif
 volatile std::atomic<uint16_t> connId{0xFFFF};
 #include "app_prompt_ble.h"
+#if HDS_ENABLE_HDS_DRS
+#include "hds_drs_ble.h"
+#endif
 
 static bool bleFff4RoomLocked() {
 #if defined(CONFIG_NIMBLE_ENABLED)
@@ -52,6 +55,10 @@ static bool bleFff4RoomLocked() {
 }
 
 void resetBleFff4StateLocked(uint16_t subscriptionHandle) {
+#if HDS_ENABLE_HDS_DRS
+  drsSubscriber = 0xffff;
+  drsInboxSize = 0;
+#endif
 #if defined(CONFIG_NIMBLE_ENABLED)
   bleFff4Queue.clear();
 #endif
@@ -454,6 +461,9 @@ void ble_init() {
       | BLECharacteristic::PROPERTY_NOTIFY);
   pReadCharacteristic->setCallbacks(&readCallbacks);
   setupAppPromptCharacteristic(pService);
+#if HDS_ENABLE_HDS_DRS
+  setupDrsCharacteristic(pService);
+#endif
   pService->start();
   pAdvertising = BLEDevice::getAdvertising();
   pAdvertising->addServiceUUID(pService->getUUID());

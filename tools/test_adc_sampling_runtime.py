@@ -7,7 +7,11 @@ HARNESS = r"""
 #include <climits>
 #include <cstdint>
 #include <cmath>
+#include <cstring>
 #include <initializer_list>
+using byte = uint8_t;
+constexpr byte g_resetReasonCode = 1;
+constexpr int ADC_ERROR_RECOVERY_COUNT = 2;
 using std::isfinite;
 using std::max;
 #define HDS_ENABLE_GRINDER 0
@@ -32,6 +36,10 @@ int digitalRead(int pin) {
 }
 struct ADS1232DebugInfo {
   int samplesInUse = 4, validSamples = 0;
+  unsigned long timestamp = 0;
+  long smoothedValue = 0, tareOffset = 0;
+  float conversionTimeMs = 100, sps = 10;
+  int readIndex = 0;
   long rawValue = 0;
   bool dataOutOfRange = false, signalTimeout = false;
   unsigned long lastConversionTimestamp = 0;
@@ -152,7 +160,97 @@ void prepare(Fault failure, int at, int window = 4) {
   scale.offset = 123;
   remote = b_tareByButton = true;
 }
+void checkRangeFault() {
+  for (const long raw : {8388607L, -8388608L}) {
+    prepare(Good, 0);
+    now = ULONG_MAX - 500;
+    const int sentBefore = sent;
+    b_bootTare = true;
+    for (int n = 0; n < 60; ++n) {
+      delay(100);
+      assert(scale.update());
+      scale.info.rawValue = raw;
+      scale.info.dataOutOfRange = true;
+      assert(!acceptScaleReading(raw));
+      assert(!scale.info.dataOutOfRange && !scale.info.validSamples);
+      assert(!processBootFreshTare());
+      sendWeights();
+      assert(sent == sentBefore && !commits && !powerCycles && scale.offset == 123);
+      assert(!std::strcmp(getAdcRecoveryDisplayText(), "ADC RANGE"));
+      byte frame[41]{};
+      buildAdsDebugPacket(frame);
+      assert(frame[0] == 3 && frame[1] == 0x25 && frame[38] == 1);
+      byte checksum = 0;
+      for (byte value : frame) checksum ^= value;
+      assert(checksum == 0);
+    }
+    delay(301);
+    assert(!std::strcmp(getAdcRecoveryDisplayText(), "ADC RECOVER"));
+    scale.info.signalTimeout = true;
+    i_adc_recovery_count = ADC_ERROR_RECOVERY_COUNT;
+    assert(!std::strcmp(getAdcRecoveryDisplayText(), "ADC ERROR"));
+    byte frame[41]{};
+    buildAdsDebugPacket(frame);
+    assert(frame[38] == 3);
+    scale.info.signalTimeout = false;
+    assert(scale.update());
+    scale.info.rawValue = raw > 0 ? raw - 1 : raw + 1;
+    assert(acceptScaleReading(scale.info.rawValue));
+    buildAdsDebugPacket(frame);
+    assert(frame[38] == 0 && !b_adc_recovery_active && !scaleSignal.invalid);
+    assert(b_bootTare && !commits && scale.offset == 123);
+  }
+}
+void checkTemporaryLoss() {
+  for (int badReadings : {1, 2, 3, 4, 60}) {
+    prepare(Good, 0, 1);
+    now = ULONG_MAX - 150;
+    scale.powerUp();
+    assert(scale.update() && acceptScaleReading(0));
+    const unsigned before = sent;
+    for (int n = 1; n <= badReadings; ++n) {
+      delay(100);
+      checkScaleSignalBeforeTare();
+      assert(scale.update());
+      scale.info.rawValue = 8388607;
+      scale.info.dataOutOfRange = true;
+      assert(!acceptScaleReading(scale.info.rawValue));
+      sendWeights();
+      assert(scaleSignal.invalid && b_adc_recovery_active && sent == before);
+      assert(!remote && !b_tareByButton && !powerCycles && !commits);
+      assert(!std::strcmp(getAdcRecoveryDisplayText(), n <= 3 ? "" : "ADC RANGE"));
+    }
+    delay(100);
+    checkScaleSignalBeforeTare();
+    assert(scale.update() && acceptScaleReading(12.5f));
+    sendWeights();
+    assert(sent == before + 4 && !scaleSignal.invalid && !b_adc_recovery_active);
+    assert(!commits && !powerCycles && scale.offset == 123 && !i_adc_recovery_count);
+  }
+}
+void checkBootRecovery() {
+  prepare(Saturated, 4, 1);
+  b_bootTare = true;
+  assert(startBootFreshTare());
+  for (int n = 1; n <= 4; ++n) {
+    delay(100);
+    assert(scale.update());
+    assert(acceptScaleReading(0) == (n < 4));
+    processBootFreshTare();
+  }
+  assert(!b_bootFreshTarePending && b_bootTare && !commits && b_adc_recovery_active);
+  for (int n = 0; n < 20 && b_bootTare; ++n) {
+    delay(100);
+    checkScaleSignalBeforeTare();
+    processBootFreshTare();
+    if (scale.update()) assert(acceptScaleReading(0));
+    assert(!b_adc_recovery_active);
+  }
+  assert(!b_bootTare && !b_bootFreshTarePending && commits == 1 && !powerCycles);
+  assert(scale.getSamplesInUse() == 1 && scale.offset == 0);
+}
 int main() {
+  checkRangeFault();
   prepare(Good, 0);
   b_softSleep = true;
   handleAdsReset(2);
@@ -240,6 +338,8 @@ int main() {
     assert(commits == (failure == Good) && b_bootTare == (failure != Good));
     assert(scale.offset == (failure == Good ? 0 : 123));
   }
+  checkTemporaryLoss();
+  checkBootRecovery();
 }
 """
 
@@ -249,6 +349,9 @@ def main():
         HARNESS,
         section("include/parameter.h", "struct ScaleSignalState", "AutoOffWeightActivityTracker autoOff"),
         '#include "scale_signal.h"',
+        section("include/usbcomm.h", "static inline uint16_t encodeScaledUInt16(", "struct UsbDecentCommandSink"),
+        section("include/usbcomm.h", "void buildAdsDebugPacket(", "void buildAdsResetResponsePacket("),
+        section("src/hds.ino", "const char* getAdcRecoveryDisplayText() {", "void drawButton()"),
         section("src/hds.ino", "static bool completeScaleTare() {", "bool pureScale("),
         section("src/hds.ino", "bool refreshScaleDatasetAfterDiscontinuity(", "void holdScaleOutputAtZero()"),
         section("src/hds.ino", "void restoreBootFreshTareSamples() {", "void consumeScaleTareStatus()"),

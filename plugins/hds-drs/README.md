@@ -4,9 +4,17 @@ SofronioDRS adds pour-over and espresso extraction screens to OpenScale and
 a WiFi dashboard at `/apps/hds-drs/`. You can use extraction on the scale with
 WiFi off.
 
+Standard 3.2.0 includes SofronioDRS, disabled on a new scale. Choose
+**SofronioDRS > Enable DRS** to use it instead of Grind by Weight or Pressensor.
+Updating keeps your existing selection. In a custom build, select the
+SofronioDRS plugin to include the feature and its matching app files.
+
 ## On-scale WiFi dashboard (main and v3.2.0)
 
-Custom builds from `main` and `v3.2.0` serve the 57-recipe dashboard at `/apps/hds-drs/`.
+The standard build and custom builds with DRS serve the 57-recipe dashboard
+at `/apps/hds-drs/` when the DRS API is set to WiFi. The default web apps
+hide the link when the API is set to BLE.
+
 It uses the scale's same-origin `/snapshot` WebSocket and
 `/api/drs/brew-config`, not Web Bluetooth. It reconnects without replaying
 brew commands. Recipe profiles and system fonts replace the external photos
@@ -147,8 +155,8 @@ Safari with [Beacio](https://apps.apple.com/gb/app/beacio/id6761301368)
 on iPhone. The iPhone bridge needs separate device validation. Use trusted
 HTTPS on a phone, or USB port forwarding to localhost on Android.
 
-Enable DRS and the BLE radio, then choose **SofronioDRS > API: BLE** on the
-scale. Select **Connect > Choose scale** or a previously authorized device.
+Enable DRS and the BLE radio, then choose **Settings > API: BLE** in the
+quick menu. Select **Connect > Choose scale** or a previously authorized device.
 The API row defaults to WiFi, persists across restarts and cannot change
 during a brew or transfer. BLE disables the internal DRS dashboard, DRS
 HTTP API and DRS WebSocket commands and fields. Other WiFi features stay
@@ -638,8 +646,8 @@ report the recipe `dose_g`, current `cue`, and optional `pace_g_s`.
 - Requires `webserver`, `websocket`, and `littlefs`.
 - Supports `main`, `v3.2.0`, `v3.1.18`, and `v3.1.17`. On these refs, it can share a build with
   `pressensor`, `grind-by-weight`, `energy-menu`, and `default-web-apps`.
-- Dashboard-controlled OLED guidance requires a custom build with the
-  updated `main`, `v3.2.0` or `v3.1.18` DRS patch. On `v3.1.17` the
+- Dashboard-controlled OLED guidance is built into standard 3.2.0 and
+  works in custom builds with DRS on `main`, `v3.2.0` or `v3.1.18`. On `v3.1.17` the
   browser editor, history, and reference overlay still work; scale transfer
   is unavailable.
 - Older guided builds still accept basic recipes. Mixed step timing, cues,
@@ -667,7 +675,7 @@ node plugins/hds-drs/test_flow_practice.cjs
 node plugins/hds-drs/test_recorder_reconnect.cjs
 ```
 
-The firmware patch includes host checks for extraction, recipe timing,
+The firmware includes host checks for extraction, recipe timing,
 idle-only transfer, custom-recipe storage, integration handoff, and OLED
 priority. The custom-build pipeline runs them with the plugin contract.
 These checks do not replace testing the OLED and buttons on a scale.

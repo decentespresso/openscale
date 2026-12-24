@@ -11,12 +11,22 @@ const path = require('node:path');
 const assets = process.argv[1];
 const html = fs.readFileSync(path.join(assets, 'index.html'), 'utf8');
 assert(html.includes('<script src="shared/reconnecting-websocket.js"></script>'));
-const start = html.indexOf('    const ws = ');
+const start = html.indexOf('    async function addPluginApps()');
 const end = html.indexOf('</script>', start);
 assert(start >= 0 && end > start, 'Dashboard WebSocket script is missing');
 const timers = new Map();
 const sockets = [];
 const elements = new Map();
+const appAttributes = new Set();
+const items = [];
+elements.set('app-list', {
+  append(item) { items.push(item); },
+  toggleAttribute(key, enabled) {
+    if (enabled) appAttributes.add(key);
+    else appAttributes.delete(key);
+  }
+});
+assert.match(html, /#app-list:not\(\[data-drs-wifi\]\) \[data-app="hds-drs"\]\s*\{\s*display: none;/);
 let timerId = 0;
 let polls = 0;
 class Socket {
@@ -29,10 +39,21 @@ class Socket {
 }
 const context = vm.createContext({
   WebSocket: Socket, alert() {},
-  document: { getElementById(id) {
-    if (!elements.has(id)) elements.set(id, {style: {}, addEventListener() {}});
-    return elements.get(id);
-  } },
+  async fetch(url) {
+    assert.equal(url, '/webapps.json');
+    return {ok: true, json: async () => ({schema: 1, apps: [
+      {id: 'hds-drs', name: 'SofronioDRS', href: '/apps/hds-drs/index.html'},
+      {id: 'other', name: 'Other', href: '/apps/other/index.html'},
+      {id: 'bad', name: 'Bad', href: '/wrong/index.html'}
+    ]})};
+  },
+  document: {
+    createElement() { return {dataset: {}, append(link) { this.link = link; }}; },
+    getElementById(id) {
+      if (!elements.has(id)) elements.set(id, {style: {}, addEventListener() {}});
+      return elements.get(id);
+    }
+  },
   setTimeout(callback, delay) { const id = ++timerId; timers.set(id, {callback, delay}); return id; },
   clearTimeout(id) { timers.delete(id); },
   setInterval() { ++polls; }
@@ -47,6 +68,10 @@ for (let cycle = 0; cycle < 3; ++cycle) {
   socket.emit('open');
   assert.deepEqual(socket.sent, ['status']);
   assert.equal(elements.get('weight-value').style.color, '');
+  for (const drs_enabled of [undefined, false, true, undefined, 'false']) {
+    socket.emit('message', {data: JSON.stringify({type: 'status', drs_enabled})});
+    assert.equal(appAttributes.has('data-drs-wifi'), typeof drs_enabled === 'boolean');
+  }
   socket.emit('message', {data: '{"grams":12.3}'});
   assert.equal(elements.get('weight-value').textContent, '12.3 g');
   socket.close();
@@ -60,7 +85,11 @@ for (let cycle = 0; cycle < 3; ++cycle) {
   assert.equal(sockets.length, cycle + 2);
 }
 assert.equal(polls, 1);
-console.log('Dashboard reconnects, requests status, restores readings, and keeps one polling loop');
+setImmediate(() => {
+  assert.deepEqual(items.map(item => item.dataset.app), ['hds-drs', 'other']);
+  assert.equal(items[0].link.href, '/apps/hds-drs/index.html');
+  console.log('Dashboard reconnects, restores readings and gates the DRS launcher on WiFi status');
+});
 '''
 
 

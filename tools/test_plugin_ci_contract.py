@@ -182,7 +182,7 @@ def main():
         "plugins/default-web-apps/assets/index.html"
     ]) == []
     assert changedPlugins.changedPluginMatrix([
-        "plugins/hds-drs/patches/main.patch"
+        "plugins/hds-drs/assets/wifi/index.html"
     ]) == [
         {"plugin": "hds-drs", "firmware_ref": "main"},
         {"plugin": "hds-drs", "firmware_ref": "v3.1.17"},

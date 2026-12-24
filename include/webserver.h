@@ -19,6 +19,9 @@
 #include <string.h>
 #include "wifi_setup_page.h"
 #include "wifi_setup_routes.h"
+#if HDS_ENABLE_HDS_DRS
+#include "hds_drs_guide_http.h"
+#endif
 
 static AsyncWebServer server(80);
 #if HDS_FEATURE_WEBSOCKET
@@ -63,6 +66,9 @@ void startWebServer() {
   static bool handlersRegistered = false;
   if (!handlersRegistered) {
     registerWifiSetupRoutes(server);
+#if HDS_ENABLE_HDS_DRS
+    hdsDrsGuideRegisterRoutes(server);
+#endif
     server.on("/setup/wifi.js", HTTP_GET, [](AsyncWebServerRequest *request) {
       request->send(200, "application/javascript", HDS_WIFI_SETUP_SCRIPT);
     });
@@ -146,6 +152,13 @@ void startWebServer() {
 
     server.addMiddleware([](AsyncWebServerRequest *request, ArMiddlewareNext next) {
       const String &url = request->url();
+#if HDS_ENABLE_HDS_DRS
+      if (drsApiBle && (url.indexOf("/hds-drs/") >= 0 || url.endsWith("/hds-drs") || url.startsWith("/api/drs"))) {
+        request->send(404);
+        return;
+      }
+      if (url == drsGuideConfigPath && !hdsDrsGuideHttpAllowed(request)) return;
+#endif
       const bool activeOtaUpload = b_ota && !b_pullOtaRunning &&
           (url == "/ota/upload" || url == "/ota/littlefs/status" ||
            url == "/ota/littlefs/block");

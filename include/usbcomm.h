@@ -5,8 +5,13 @@
 
 #include "ADS1232_ADC.h"
 #include "decent_protocol.h"
+#if HDS_ENABLE_HDS_DRS
+#include "hds_drs.h"
+#endif
 #include <math.h>
 #include <string.h>
+
+#include "scale_sample.h"
 
 extern ADS1232_ADC scale;
 
@@ -100,6 +105,9 @@ struct UsbDecentCommandSink {
   }
 
   void timerStart() {
+#if HDS_ENABLE_HDS_DRS
+    if (b_extraction) return hdsDrsTimerStart();
+#endif
     stopWatch.reset();
     stopWatch.start();
 #if HDS_ENABLE_ENERGY_MENU
@@ -108,6 +116,9 @@ struct UsbDecentCommandSink {
   }
 
   void timerStop() {
+#if HDS_ENABLE_HDS_DRS
+    if (b_extraction) return hdsDrsTimerStop();
+#endif
     stopWatch.stop();
 #if HDS_ENABLE_ENERGY_MENU
     recordEnergyActivity();
@@ -115,6 +126,9 @@ struct UsbDecentCommandSink {
   }
 
   void timerZero() {
+#if HDS_ENABLE_HDS_DRS
+    if (b_extraction) return hdsDrsTimerReset();
+#endif
     stopWatch.reset();
 #if HDS_ENABLE_ENERGY_MENU
     recordEnergyActivity();
@@ -742,7 +756,7 @@ void buildAdsDebugPacket(byte data[41]) {
   data[24] = g_resetReasonCode;
   memset(&data[25], 0, 13);
 
-  data[38] = (info.dataOutOfRange ? 0x01 : 0x00) |
+  data[38] = (scaleLastConversionOutOfRange(info) ? 0x01 : 0x00) |
              (info.signalTimeout ? 0x02 : 0x00);
 
   data[39] = 0;
