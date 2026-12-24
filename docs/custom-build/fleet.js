@@ -1,4 +1,4 @@
-import {buildLabel, buildSourceLabel, buildSummary, deploymentState, lastSeenLabel, shortHash} from "./fleet-state.mjs?v=4";
+import {buildLabel, buildSourceLabel, buildSummary, deploymentState, lastSeenLabel, shortHash} from "./fleet-state.mjs?v=5";
 import {startFleetPolling} from "./fleet-polling.mjs";
 
 const storageKey = "hds-custom-build-fleet-v2";
@@ -153,8 +153,8 @@ export function initFleet({apiBase, getReadyHash, showToast}) {
 
   const showApiError = error => {
     const messages = {
-      build_assigned: "Clear this build from assigned scales before removing it",
-      build_not_ready: "Only ready custom builds can be added or assigned",
+      build_assigned: "Clear assignments for this software before removing it",
+      build_not_ready: "Wait until your software is ready to save or assign it",
       cross_fleet_device: "One or more scales are linked elsewhere",
       device_not_found: "One or more scales are no longer linked",
       empty_target_set: "Select at least one scale",
@@ -179,9 +179,22 @@ export function initFleet({apiBase, getReadyHash, showToast}) {
     selectAll.indeterminate = selected > 0 && selected < scales.length;
     const readyHash = getReadyHash();
     const alreadyAdded = builds.some(build => build.combination_hash === readyHash);
+    document.querySelector("#restore-prompt").hidden = !readyHash || Boolean(fleetKey);
     addBuild.hidden = !readyHash;
     addBuild.disabled = !readyHash || savingBuild;
-    addBuild.textContent = savingBuild ? "Saving..." : alreadyAdded ? "My scales" : "Save build";
+    addBuild.textContent = savingBuild ? "Saving..." : alreadyAdded ? "Go to My scales" : "Save to My scales";
+    const pending = scales.filter(scale => scale.desired_combination === buildSelect.value &&
+      ["Update assigned", "Install pending"].includes(deploymentState(scale, buildStates)));
+    const help = document.querySelector("#assignment-help");
+    if (!scales.length) {
+      help.textContent = "Add your scale using the code shown on its display.";
+    } else if (!readyBuilds.length) {
+      help.textContent = "Save your software from Review and install before assigning it.";
+    } else if (pending.length && !selected) {
+      help.textContent = `On ${pending.map(scale => scale.name).join(", ")}, open Connections > Custom Build. Check the code ${shortHash(buildSelect.value, 8)} and hold Square to install. Keep the scale on USB power through all restarts.`;
+    } else {
+      help.textContent = "Choose your saved software and select a scale. Assigning software does not install it.";
+    }
   };
 
   const editingFleet = () => Boolean(consoleRoot.querySelector("input:not([type=checkbox]):focus, select:focus")) ||
@@ -217,7 +230,7 @@ export function initFleet({apiBase, getReadyHash, showToast}) {
       fleetStatus.textContent = scales.length
         ? `${scales.length} scale${scales.length === 1 ? "" : "s"}` : "No scales linked yet";
       buildStatus.textContent = builds.length
-        ? `${builds.length} saved build${builds.length === 1 ? "" : "s"}` : "No saved builds";
+        ? `${builds.length} saved version${builds.length === 1 ? "" : "s"}` : "No saved software";
       return true;
     } catch {
       if (currentGeneration !== generation) return;
@@ -230,7 +243,7 @@ export function initFleet({apiBase, getReadyHash, showToast}) {
     if (!builds.length) {
       const empty = document.createElement("li");
       empty.className = "fleet-empty-row";
-      empty.textContent = "No saved builds";
+      empty.textContent = "No saved software";
       buildList.replaceChildren(empty);
       renderControls();
       return;
@@ -239,7 +252,7 @@ export function initFleet({apiBase, getReadyHash, showToast}) {
       const row = document.createElement("li");
       row.className = "fleet-build-row";
       row.innerHTML = `
-        <div class="fleet-build-name"><input class="build-label" maxlength="40" aria-label="Build label"><span class="build-hash"></span></div>
+        <div class="fleet-build-name"><input class="build-label" maxlength="40" aria-label="Software name"><span class="build-hash"></span></div>
         <div class="fleet-build-version"><strong></strong><span class="fleet-build-source"></span><details><summary>Options</summary><span></span></details></div>
         <span class="deployment-state"></span>
         <div class="fleet-row-actions">
@@ -275,7 +288,7 @@ export function initFleet({apiBase, getReadyHash, showToast}) {
             const scale = scales.find(item => item.device_id === scaleRow.dataset.deviceId);
             if (scale) renderScaleStatus(scaleRow, scale);
           }
-          showToast("Build label saved");
+          showToast("Name saved");
         } catch (error) {
           label.value = previous;
           showApiError(error);
@@ -284,10 +297,10 @@ export function initFleet({apiBase, getReadyHash, showToast}) {
         }
       });
       row.querySelector(".remove-build").addEventListener("click", async () => {
-        if (!(await confirm("Remove saved build?", `${labelForBuild(build.combination_hash)} will remain available to existing installations.`, "Remove"))) return;
+        if (!(await confirm("Remove saved software?", `${labelForBuild(build.combination_hash)} will remain available to existing installations.`, "Remove"))) return;
         try {
           await api(`/api/v1/fleet/builds/${build.combination_hash}`, {method: "DELETE"});
-          showToast("Saved build removed");
+          showToast("Saved software removed");
           await loadFleet();
         } catch (error) {
           showApiError(error);
@@ -319,8 +332,8 @@ export function initFleet({apiBase, getReadyHash, showToast}) {
         <td class="scale-select"><input type="checkbox"></td>
         <td class="scale-identity"><input class="scale-name" maxlength="40"><span class="scale-hint"></span></td>
         <td class="scale-build" data-label="Installed"><strong></strong><span></span></td>
-        <td class="scale-build desired-build" data-label="Desired"><strong></strong></td>
-        <td data-label="Deployment"><span class="deployment-state"></span></td>
+        <td class="scale-build desired-build" data-label="Assigned software"><strong></strong></td>
+        <td data-label="Status"><span class="deployment-state"></span></td>
         <td class="last-seen" data-label="Last seen"></td>
         <td class="scale-actions"><button class="icon-button unpair-scale" type="button" title="Unpair scale"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></td>`;
       const checkbox = row.querySelector('[type="checkbox"]');
@@ -389,7 +402,8 @@ export function initFleet({apiBase, getReadyHash, showToast}) {
     const count = targets.all ? scales.length : targets.device_ids.length;
     if (count > 1 && !(await confirm(
       `${label} ${count} scales?`,
-      combinationHash ? "The selected build will become their desired deployment." : "Their desired deployment will be cleared.",
+      combinationHash ? `Make ${identityForBuild(combinationHash)} available on these scales? Confirm installation on each scale separately.`
+        : "This removes the pending update. It won't change the software already installed.",
       label,
     ))) return;
     try {
@@ -398,7 +412,7 @@ export function initFleet({apiBase, getReadyHash, showToast}) {
         body: JSON.stringify({combination_hash: combinationHash, ...targets}),
       });
       selectedDeviceIds = new Set();
-      showToast(`${label} complete`);
+      showToast(combinationHash ? "Software assigned. Confirm installation on your scale." : "Assignment cleared");
       await loadFleet();
     } catch (error) {
       showApiError(error);
@@ -417,6 +431,7 @@ export function initFleet({apiBase, getReadyHash, showToast}) {
     }
     fleetKey = candidateKey;
     setMode(true);
+    renderControls();
     setSettingsOpen(false);
     loadFleet();
     return true;
@@ -424,9 +439,13 @@ export function initFleet({apiBase, getReadyHash, showToast}) {
 
   document.querySelector("#start-fleet").addEventListener("click", () => {
     const key = encodeBase32(crypto.getRandomValues(new Uint8Array(20)));
-    if (activateKey(key)) showToast("Recovery key created");
+    if (activateKey(key)) showToast("Save a private copy of your recovery key in Scale settings");
   });
   settingsToggle.addEventListener("click", () => setSettingsOpen(settings.hidden));
+  document.querySelector("#restore-access").addEventListener("click", () => {
+    setSettingsOpen(true);
+    existingInput.focus();
+  });
   useFleet.addEventListener("submit", event => {
     event.preventDefault();
     activateKey(existingInput.value);
@@ -457,6 +476,8 @@ export function initFleet({apiBase, getReadyHash, showToast}) {
   });
   document.querySelector("#pair-scale").addEventListener("submit", async event => {
     event.preventDefault();
+    const retryHelp = document.querySelector("#pair-retry");
+    retryHelp.hidden = true;
     const pairCode = pairInput.value.trim().toUpperCase();
     if (!pairPattern.test(pairCode)) {
       showToast("Enter the pairing code shown on the scale");
@@ -469,9 +490,10 @@ export function initFleet({apiBase, getReadyHash, showToast}) {
       });
       pairInput.value = "";
       showToast("Scale linked");
-      await loadFleet();
+      if (await loadFleet() && buildSelect.value) buildSelect.focus();
     } catch {
-      showToast("Pairing code is invalid or expired");
+      retryHelp.hidden = false;
+      pairInput.focus();
     }
   });
   addBuild.addEventListener("click", async () => {
@@ -480,11 +502,14 @@ export function initFleet({apiBase, getReadyHash, showToast}) {
     if (!fleetKey && !activateKey(encodeBase32(crypto.getRandomValues(new Uint8Array(20))))) return;
     const showScales = () => {
       buildSelect.value = combinationHash;
-      document.querySelector(".fleet-scales-section").scrollIntoView({
+      renderControls();
+      const target = document.querySelector(scales.length ? ".fleet-scales-section" : "#pair-scale");
+      target.scrollIntoView({
         behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
         block: "start",
       });
-      buildSelect.focus({preventScroll: true});
+      const control = scales.length ? buildSelect : pairInput;
+      control.focus({preventScroll: true});
     };
     if (builds.some(build => build.combination_hash === combinationHash)) {
       showScales();
@@ -497,7 +522,7 @@ export function initFleet({apiBase, getReadyHash, showToast}) {
         method: "POST",
         body: JSON.stringify({combination_hash: combinationHash}),
       });
-      showToast("Build saved");
+      showToast("Software saved to My scales");
       if (await loadFleet() && getReadyHash() === combinationHash) showScales();
     } catch (error) {
       showApiError(error);

@@ -11,7 +11,10 @@ It uses the scale's same-origin `/snapshot` WebSocket and
 `/api/drs/brew-config`, not Web Bluetooth. It reconnects without replaying
 brew commands. Recipe profiles and system fonts replace the external photos
 and fonts. No simulator is installed on the scale. The main firmware has
-six presets. Tagged builds retain the classic dashboard and three presets.
+six presets. The classic dashboard is available on both older versions.
+`v3.1.18` has three on-scale presets. On `v3.1.17`, the browser editor
+and reference overlay work, but the scale cannot receive a guide.
+References below to tagged builds mean those two versions.
 
 WiFi can change the default doses for Manual. An espresso recipe sets the
 dose and yield target for one shot only. Pace is a dashboard guide, not an
@@ -481,7 +484,7 @@ and showing pace.
 Older firmware still uses **Prepare recipe**, **Tare**, and **Start recipe**
 when the scale shows `Square: Start`; follow its OLED for the recipe steps.
 
-On tagged builds, in **Settings > SofronioDRS > Brew**, choose free brewing, a built-in recipe,
+On `v3.1.18`, in **Settings > SofronioDRS > Brew**, choose free brewing, a built-in recipe,
 or your saved custom recipe. While weighing with SofronioDRS active, hold
 **Square** and **Circle** to open its menu directly. Select **Back** to return
 to weighing. Tap **Circle** to navigate and **Square** to cycle the **Brew** row.
@@ -523,7 +526,7 @@ On `main`, the three additional guides are **Kurasu Wave** (15 g / 250 g),
 **Switch Hybrid** (20 g / 320 g) and **Chemex 3-Cup** (26 g / 390 g).
 The dashboard lists the sources and preparation for each. The Switch
 guide previews valve changes and allows two seconds to close the valve.
-The following three guides are also available on tagged builds.
+The following three guides are also available on the scale on `v3.1.18`.
 
 Targets below are cumulative. The scale guides weight and timing; use the
 original recipe for grind, water temperature, and pouring technique. It
@@ -551,7 +554,7 @@ In Shot history, **Reference** marks the Ghost; **On chart** marks the
 saved shot currently being viewed. **Back to live** on the chart returns
 to the current brew without clearing the reference.
 
-In **Shot actions**, **Use on OLED** loads a single reference on the
+On guided firmware, **Shot actions > Use on OLED** loads a single reference on the
 scale instead of a recipe. It is not needed for the live dashboard comparison.
 It accepts a complete continuous trace with at least two usable
 one-second checkpoints and no more than ten minutes of recorded time.
@@ -567,6 +570,9 @@ durations before saving. Opening the draft does not change the original
 trace or the custom recipe on the scale.
 
 ## Reconnect after restart
+
+Scale transfers require guided firmware. On `v3.1.17`, use the browser
+editor and reference overlay without transferring a guide to the scale.
 
 From the dashboard on a trusted local WiFi network, choose **Use recipe**,
 **Use on OLED**, or **Free**. There is no confirmation step at the
@@ -631,9 +637,9 @@ report the recipe `dose_g`, current `cue`, and optional `pace_g_s`.
   recipes remain readable on both the updated scale and dashboard.
 - Uses existing WiFi setup and standard Decent BLE and USB interfaces.
   Only `main` supports the optional [DRS BLE API](BLE.md).
-- Stores dose defaults, startup and last completed selection on `main`, and
-  one explicitly saved custom recipe in the `hds-drs` NVS namespace. Missing
-  settings use pour-over mode and doses
+- Stores dose defaults in the `hds-drs` NVS namespace. Guided firmware also
+  stores one explicitly saved custom recipe. `main` stores the startup
+  option and last completed selection. Missing settings use pour-over mode and doses
   of 16 g and 18 g. DRS adds no required keys
   to the base settings store.
 - Earlier PR builds' shared `hds` entries are left untouched, not imported.

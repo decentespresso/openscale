@@ -229,6 +229,49 @@ void testUnavailableReturnDoesNotReportSuccess() {
   TEST_ASSERT_EQUAL_INT((int)WifiSetupError::Timeout, (int)change.error);
 }
 
+void testStationRetriesProtectAssociationAndDhcp() {
+  WifiStationRetry retry;
+  TEST_ASSERT_FALSE(retry.due(60000, false, true));
+  retry.start(60000);
+  TEST_ASSERT_FALSE(retry.due(79999, false, true));
+  TEST_ASSERT_TRUE(retry.due(80000, false, false));
+  retry.start(80000, WifiStationStart::Retry);
+  TEST_ASSERT_FALSE(retry.due(90000, false, false));
+  TEST_ASSERT_FALSE(retry.due(99999, false, false));
+  TEST_ASSERT_TRUE(retry.due(100000, false, false));
+  retry = {};
+  TEST_ASSERT_FALSE(retry.due(200000, false, true));
+}
+
+void testConfirmedFailuresBackOffAndRecover() {
+  WifiStationRetry retry;
+  retry.start(0);
+  TEST_ASSERT_FALSE(retry.due(1000, true, false));
+  unsigned long now = 2000;
+  TEST_ASSERT_FALSE(retry.due(now, false, true));
+  const unsigned long delays[] = {5000, 10000, 20000, 40000, 60000, 60000};
+  for (const unsigned long delayMs : delays) {
+    now += delayMs;
+    TEST_ASSERT_FALSE(retry.due(now - 1, false, true));
+    TEST_ASSERT_TRUE(retry.due(now, false, true));
+    retry.start(now, WifiStationStart::Retry);
+  }
+  TEST_ASSERT_FALSE(retry.due(now + 1000, true, false));
+  TEST_ASSERT_FALSE(retry.due(now + 2000, false, true));
+  TEST_ASSERT_TRUE(retry.due(now + 7000, false, true));
+}
+
+void testStationRetrySurvivesRolloverAndExplicitRestart() {
+  WifiStationRetry retry;
+  retry.start(ULONG_MAX - 10000);
+  TEST_ASSERT_FALSE(retry.due(9998, false, false));
+  TEST_ASSERT_TRUE(retry.due(9999, false, false));
+  retry.start(9999, WifiStationStart::Retry);
+  retry.start(11000);
+  TEST_ASSERT_FALSE(retry.due(21000, false, true));
+  TEST_ASSERT_TRUE(retry.due(31000, false, true));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(testUnicodeEdgesAreRemoved);
@@ -249,5 +292,8 @@ int main() {
   RUN_TEST(testSuccessfulTestReturnsWithoutSaving);
   RUN_TEST(testProvisioningTestReturnsToSetup);
   RUN_TEST(testUnavailableReturnDoesNotReportSuccess);
+  RUN_TEST(testStationRetriesProtectAssociationAndDhcp);
+  RUN_TEST(testConfirmedFailuresBackOffAndRecover);
+  RUN_TEST(testStationRetrySurvivesRolloverAndExplicitRestart);
   return UNITY_END();
 }

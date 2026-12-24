@@ -1,3 +1,15 @@
+void testFailedDisconnectWithdrawsBeforeRadioReset() {
+  const int previousStops = WiFi.radioStops;
+  WiFi.currentMode = WIFI_STA;
+  WiFi.disconnectOk = false;
+  mdnsRunning = true;
+  wifiStartStation("Saved", "password", WifiStationStart::Retry);
+  assert(WiFi.radioStops == previousStops + 1 && !mdnsRunning);
+  assert(WiFi.currentMode == WIFI_STA && WiFi.stationSsid == "Saved");
+  WiFi.disconnectOk = true;
+  stationStarts = 0;
+}
+
 void connectHandoffStation() {
   WiFi.stationStatus = WL_CONNECTED;
   WiFi.ip.value = 1;
@@ -155,6 +167,17 @@ void testWifiHandoffRuntime() {
 }
 
 void testSetupApFailureKeepsBrowserNetwork() {
+  const uint32_t activation = prepareHandoffTest(true);
+  const int starts = stationStarts;
+  const int stops = WiFi.apStops;
+  WiFi.modeOk = false;
+  activateHandoff(activation);
+  WiFi.modeOk = true;
+  assert(WiFi.currentMode == WIFI_AP && WiFi.apStops == stops && stationStarts == starts);
+  clockMs += WIFI_CONNECT_TIMEOUT_MS;
+  wifiProcessSetup();
+  assert(!wifiSetupBusy() && wifiReadSetupStatus().phase == WifiSwitchPhase::Failed);
+  assert(!params.hasCredentials() && storageWrites == 0 && WiFi.apStops == stops);
   for (const bool savedRecovery : {false, true}) {
     seedCredentials(!savedRecovery, !savedRecovery);
     wifiCancelSetup();

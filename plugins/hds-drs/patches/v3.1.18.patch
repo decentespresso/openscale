@@ -1764,7 +1764,7 @@ index 0000000..5accd83
 +#endif
 diff --git a/include/hds_drs_recipe_oled.h b/include/hds_drs_recipe_oled.h
 new file mode 100644
-index 0000000..257e032
+index 0000000..68b206d
 --- /dev/null
 +++ b/include/hds_drs_recipe_oled.h
 @@ -0,0 +1,177 @@
@@ -2666,7 +2666,7 @@ index a553c16..f68f667 100644
        if (!activeOtaUpload && (wifiSetupBusy() || b_ota) &&
            (url == "/setup/name" || url == "/setup/wifi" || url == "/setup/wifi/activate" ||
 diff --git a/include/websocket.h b/include/websocket.h
-index 78e3c23..773c901 100644
+index 78e3c23..7297da8 100644
 --- a/include/websocket.h
 +++ b/include/websocket.h
 @@ -5,6 +5,9 @@
@@ -2735,7 +2735,7 @@ index 78e3c23..773c901 100644
    uint32_t mask = b_ota ? (wsPendingMask & WSP_OTA_RESET) : wsPendingMask;
    uint8_t samplesInUse = pendingSamplesInUse;
    PullOtaTargetVersion otaTarget;
-@@ -413,25 +446,65 @@ void processWsPendingCmds() {
+@@ -413,25 +446,67 @@ void processWsPendingCmds() {
      refreshEnergyIdleWakeForRuntimeState();
  #endif
    }
@@ -2808,12 +2808,14 @@ index 78e3c23..773c901 100644
 +    }
    }
 +#if HDS_ENABLE_HDS_DRS && HDS_FEATURE_WEBSOCKET
-+  if ((mask & WSP_DRS_BREW_START) && !b_softSleep) sendWebsocketWeightAll(f_displayedValue, millis());
++  if ((mask & WSP_DRS_BREW_START) && !b_softSleep && !b_adc_recovery_active) {
++    sendWebsocketWeightAll(f_displayedValue, millis());
++  }
 +#endif
    if (mask & WSP_SET_SAMPLES) {
      if (setScaleSamplesInUseWhenReady(samplesInUse, "remote samples")) {
        Serial.print("Samples in use set to: ");
-@@ -527,9 +600,106 @@ const char *websocketWifiModeName() {
+@@ -527,9 +602,106 @@ const char *websocketWifiModeName() {
    return "off";
  }
  
@@ -2922,7 +2924,7 @@ index 78e3c23..773c901 100644
                   status,
                   FIRMWARE_VER,
                   f_displayedValue,
-@@ -537,8 +707,13 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+@@ -537,8 +709,13 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
                   websocketBatteryPercent(),
                   f_batteryVoltage,
                   websocketIsCharging() ? "true" : "false",
@@ -2936,7 +2938,7 @@ index 78e3c23..773c901 100644
                   b_u8g2Sleep ? "false" : "true",
                   b_websocketLowPowerEnabled ? "true" : "false",
                   b_softSleep ? "true" : "false",
-@@ -558,15 +733,31 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+@@ -558,15 +735,31 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
                   b_autoSleep ? "true" : "false",
                   b_quickBoot ? "true" : "false",
                   b_timeOnTop ? "true" : "false",
@@ -2969,7 +2971,7 @@ index 78e3c23..773c901 100644
    if (messageLength <= 0 ||
        static_cast<size_t>(messageLength) >= sizeof(message)) return;
    websocket.textAll(message, static_cast<size_t>(messageLength));
-@@ -706,6 +897,52 @@ bool handleWebsocketControlCommand(
+@@ -706,6 +899,52 @@ bool handleWebsocketControlCommand(
      return true;
    }
  
@@ -4947,10 +4949,10 @@ index 0000000..e412618
 +#endif
 diff --git a/tools/test_hds_drs_guide_transfer.py b/tools/test_hds_drs_guide_transfer.py
 new file mode 100644
-index 0000000..95a28a5
+index 0000000..c526250
 --- /dev/null
 +++ b/tools/test_hds_drs_guide_transfer.py
-@@ -0,0 +1,603 @@
+@@ -0,0 +1,630 @@
 +from pathlib import Path
 +import os
 +import shutil
@@ -5021,7 +5023,31 @@ index 0000000..95a28a5
 +bool wifiSetupBusy() { return wifiReserved; }
 +WS_CONTROL
 +
++constexpr float f_displayedValue = 15.4f;
++unsigned broadcasts;
++unsigned long millis() { return 100; }
++void sendWebsocketWeightAll(float weight, unsigned long at) {
++  assert(weight == f_displayedValue && at == millis());
++  ++broadcasts;
++}
++void broadcastBrewStart(uint32_t mask) {
++  BREW_BROADCAST
++}
++
 +void checkBrewStartQueue() {
++  broadcastBrewStart(WSP_DRS_BREW_START);
++  assert(broadcasts == 1);
++  b_adc_recovery_active = true;
++  broadcastBrewStart(WSP_DRS_BREW_START);
++  assert(broadcasts == 1);
++  b_adc_recovery_active = false;
++  b_softSleep = true;
++  broadcastBrewStart(WSP_DRS_BREW_START);
++  b_softSleep = false;
++  broadcastBrewStart(WSP_DRS_TIMER_STOP);
++  assert(broadcasts == 1);
++  broadcastBrewStart(WSP_DRS_BREW_START);
++  assert(broadcasts == 2);
 +  assert(wsQueueDrsBrewStart() && wsPendingMask == WSP_DRS_BREW_START);
 +  remoteReplacePending(WSP_DRS_TIMER_STOP, WSP_DRS_TIMER);
 +  assert(wsPendingMask == WSP_DRS_TIMER_STOP);
@@ -5539,6 +5565,9 @@ index 0000000..95a28a5
 +        dose_setter += signature + " {" + body(file, signature) + "}\n"
 +    source = HARNESS.replace("PARAMETER_GLOBALS", globals_).replace("HTTP_HANDLERS", routes[start:end])
 +    source = source.replace("WS_CONTROL", pending).replace("DOSE_SETTER", dose_setter)
++    dispatch = body(websocket, "void processWsPendingCmds()")
++    response = dispatch[dispatch.index("if ((mask & WSP_DRS_BREW_START)"):].split("#endif", 1)[0]
++    source = source.replace("BREW_BROADCAST", response)
 +    with tempfile.TemporaryDirectory(prefix="hds-drs-guide-") as temporary:
 +        cpp = Path(temporary) / "transfer.cpp"
 +        binary = cpp.with_suffix(".exe" if os.name == "nt" else "")
@@ -6771,7 +6800,7 @@ index 0000000..b12c83c
 +    main()
 diff --git a/tools/test_hds_drs_plugin_contract.py b/tools/test_hds_drs_plugin_contract.py
 new file mode 100644
-index 0000000..c60632a
+index 0000000..3e0add7
 --- /dev/null
 +++ b/tools/test_hds_drs_plugin_contract.py
 @@ -0,0 +1,167 @@

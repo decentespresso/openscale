@@ -76,6 +76,8 @@ inline void menuActionMessageChanged() {
 void waitForMenuButtonRelease() {
   while (digitalRead(BUTTON_CIRCLE) == LOW || digitalRead(BUTTON_SQUARE) == LOW) {
     if (b_ota) return;
+    if (!b_menu) return;
+    serviceMenuEditor();
     serviceFuelGauge();
     delay(20);
   }
@@ -139,6 +141,7 @@ void toggleGrinder();
 void grinderSelectPlugMenu();
 void grinderCancelPlugSelection();
 void grinderTargetMenu();
+void grinderMaxRateMenu();
 void grinderSafetyMenu();
 void grinderZeroRangeMenu();
 #endif
@@ -291,10 +294,12 @@ char menuGrinderZeroLabel[22] = "Zero Range: 1.0g";
 const Menu menuGrinderEnabled = { menuGrinderEnabledLabel, toggleGrinder, NULL, &menuGrinder };
 const Menu menuGrinderSelect = { "Select Plug", grinderSelectPlugMenu, NULL, &menuGrinder };
 const Menu menuGrinderTarget = { menuGrinderTargetLabel, grinderTargetMenu, NULL, &menuGrinder };
+const Menu menuGrinderMaxRate = { "Max Rate", grinderMaxRateMenu, NULL, &menuGrinder };
 const Menu menuGrinderSafety = { menuGrinderSafetyLabel, grinderSafetyMenu, NULL, &menuGrinder };
 const Menu menuGrinderZero = { menuGrinderZeroLabel, grinderZeroRangeMenu, NULL, &menuGrinder };
 const Menu *const grinderMenu[] = { &menuGrinderBack, &menuGrinderEnabled,
                                    &menuGrinderSelect, &menuGrinderTarget,
+                                   &menuGrinderMaxRate,
                                    &menuGrinderSafety, &menuGrinderZero };
 #endif
 
@@ -789,9 +794,9 @@ static inline float grinderClampDraft(float value, float minValue, float maxValu
   return value;
 }
 
-static inline void grinderDrawNumberEditor(const char *title, float value, uint8_t selected) {
+static inline void grinderDrawNumberEditor(const char *title, float value, uint8_t selected, const char *unit) {
   char valueLine[24];
-  snprintf(valueLine, sizeof(valueLine), "%.1fg Save", value);
+  snprintf(valueLine, sizeof(valueLine), "%.1f%s Save", value, unit);
   invalidateEnergyOledFrame();
   u8g2.firstPage();
   do {
@@ -812,17 +817,19 @@ static inline float grinderApplyDraftStep(float draft, float step, float minValu
   return grinderClampDraft(draft + step, minValue, maxValue);
 }
 
-static inline float grinderHandleDraftAdjust(const char *title, float draft, float step, float minValue, float maxValue, uint8_t selected) {
+static inline float grinderHandleDraftAdjust(const char *title, float draft, float step, float minValue, float maxValue, uint8_t selected, const char *unit) {
   const uint32_t startedAt = millis();
   uint32_t lastStepAt = 0;
   bool held = false;
   while (digitalRead(BUTTON_SQUARE) == LOW) {
     if (b_ota) return draft;
+    if (!b_menu) return draft;
+    serviceMenuEditor();
     power_off(-1);
     const uint32_t now = millis();
     if (now - startedAt >= 650 && now - lastStepAt >= 250) {
       draft = grinderApplyDraftStep(draft, step * 10.0f, minValue, maxValue);
-      grinderDrawNumberEditor(title, draft, selected);
+      grinderDrawNumberEditor(title, draft, selected, unit);
       lastStepAt = now;
       held = true;
     }
@@ -834,14 +841,16 @@ static inline float grinderHandleDraftAdjust(const char *title, float draft, flo
   return draft;
 }
 
-static inline bool grinderEditNumber(const char *title, float *output, float minValue, float maxValue) {
+static inline bool grinderEditNumber(const char *title, float *output, float minValue, float maxValue, const char *unit = "g") {
   float draft = *output;
   uint8_t selected = 0;
   waitForMenuButtonRelease();
   while (true) {
     if (b_ota) return false;
+    if (!b_menu) return false;
+    serviceMenuEditor();
     power_off(-1);
-    grinderDrawNumberEditor(title, draft, selected);
+    grinderDrawNumberEditor(title, draft, selected, unit);
     if (digitalRead(BUTTON_CIRCLE) == LOW) {
       selected = (selected + 1) % 4;
       waitForMenuButtonRelease();
@@ -852,9 +861,9 @@ static inline bool grinderEditNumber(const char *title, float *output, float min
         return false;
       }
       if (selected == 1) {
-        draft = grinderHandleDraftAdjust(title, draft, -0.1f, minValue, maxValue, selected);
+        draft = grinderHandleDraftAdjust(title, draft, -0.1f, minValue, maxValue, selected, unit);
       } else if (selected == 2) {
-        draft = grinderHandleDraftAdjust(title, draft, 0.1f, minValue, maxValue, selected);
+        draft = grinderHandleDraftAdjust(title, draft, 0.1f, minValue, maxValue, selected, unit);
       } else {
         *output = draft;
         waitForMenuButtonRelease();
@@ -883,6 +892,14 @@ void grinderSafetyMenu() {
     grinderResetAdaptiveSafety();
     grinderSaveSettings();
     grinderSetActionMessage("Safety Saved");
+  }
+}
+
+void grinderMaxRateMenu() {
+  float value = grinderSettings.maxRateGps;
+  if (grinderEditNumber("Max Rate", &value, GRINDER_MIN_RATE_GPS, GRINDER_MAX_RATE_GPS, " g/s")) {
+    const bool saved = grinderSaveMaxRateGps(roundf(value * 10.0f) / 10.0f);
+    grinderSetActionMessage(saved ? "Max Rate Saved" : "Save Failed");
   }
 }
 
@@ -956,6 +973,7 @@ void calibrationRestoreSampleWindow() {
 }
 
 void calibrationFinish(bool returnToMenu) {
+  const bool needsBootTare = b_bootTare && !b_calibrationZeroCaptured;
   const bool restoreMenu = returnToMenu || calibrationReturnToMenu;
   calibrationReturnToMenu = false;
   i_button_cal_status = 0;
@@ -964,6 +982,10 @@ void calibrationFinish(bool returnToMenu) {
   clearPendingAutomaticTareState();
   consumeScaleTareStatus();
   calibrationRestoreSampleWindow();
+  if (needsBootTare) {
+    b_bootTare = true;
+    t_bootTare = millis();
+  }
   if (restoreMenu) {
     b_menu = true;
     invalidateMenuFrame();
@@ -1183,19 +1205,25 @@ void calibrationFail(CalibrationRejectReason reason,
   calibrationFinish(false);
 }
 
-void calibrationSave(float previousCalibrationValue,
+bool calibrationSave(float previousCalibrationValue,
                      float newCalibrationValue,
                      const CalibrationRawCapture &zeroCapture,
                      const CalibrationRawCapture &loadCapture,
                      float verifiedWeight) {
+  const CalibrationRejectReason result = storageSaveCalibration(newCalibrationValue);
+  if (result != CAL_REJECT_NONE) {
+    calibrationFail(result, previousCalibrationValue, newCalibrationValue,
+                    &zeroCapture, &loadCapture, verifiedWeight);
+    return false;
+  }
   f_calibration_value = newCalibrationValue;
   scale.setCalFactor(f_calibration_value);
-  storagePutFloat(KEY_CAL1, f_calibration_value);
   calibrationRecordDiagnostics(CAL_REJECT_NONE, f_calibration_value,
                                &zeroCapture, &loadCapture, verifiedWeight);
   calibrationPrintDiagnostics(CAL_REJECT_NONE, previousCalibrationValue,
                               f_calibration_value, &zeroCapture, &loadCapture,
                               verifiedWeight);
+  return true;
 }
 
 void calibration(int input) {
@@ -1505,8 +1533,10 @@ void calibration(int input) {
           return;
         }
 
-        calibrationSave(previousCalibrationValue, candidateCalibrationValue,
-                        calibrationZeroCapture, loadCapture, verifiedWeight);
+        if (!calibrationSave(previousCalibrationValue, candidateCalibrationValue,
+                             calibrationZeroCapture, loadCapture, verifiedWeight)) {
+          return;
+        }
         Serial.print(F("New calibration value f: "));
         Serial.println(f_calibration_value);
         formatFloatSafe(c_calval, sizeof(c_calval), f_calibration_value, 2);
@@ -1672,6 +1702,9 @@ void enableDebug() {
 }
 
 void calibrateVoltage() {
+#ifdef ADS1115ADC
+  return;
+#endif
   if (!fuelGaugeLegacyHardware()) return;
   actionMessage = "Calibrate 4.2v";
   menuActionMessageChanged();
@@ -1851,12 +1884,12 @@ bool renderMenuInfoPage() {
   return true;
 }
 
-void drawMenuButtonIndicators() {
+void drawMenuButtonIndicators(int width) {
   u8g2.setDrawColor(2);
   if (digitalRead(BUTTON_CIRCLE) == LOW)
-    u8g2.drawBox(0, 0, 12, LCDHeight);
+    u8g2.drawBox(0, 0, width, LCDHeight);
   if (digitalRead(BUTTON_SQUARE) == LOW)
-    u8g2.drawBox(LCDWidth - 13, 0, 12, LCDHeight);
+    u8g2.drawBox(LCDWidth - width - 1, 0, width, LCDHeight);
   u8g2.setDrawColor(1);
 }
 
@@ -1876,6 +1909,7 @@ void showMenu() {
     u8g2.setDisplayRotation(U8G2_R2);
 
   u8g2.setFont(FONT_S);
+  const int buttonIndicatorWidth = u8g2.getStrWidth(">");
   invalidateEnergyOledFrame();
   u8g2.firstPage();
   do {
@@ -1894,22 +1928,28 @@ void showMenu() {
     } else {
       currentPage = currentIndex / linesPerPage + 1;
       totalPages = (currentMenuSize + linesPerPage - 1) / linesPerPage;
+      const int firstMenuIndex = (currentPage - 1) * linesPerPage;
+      const int lineHeight = u8g2.getMaxCharHeight();
+      const int labelX = 10;
       char pageInfo[10];
       snprintf(pageInfo, sizeof(pageInfo), "%d/%d", currentPage, totalPages);
-      if (totalPages > 1)
-        u8g2.drawStr(AR(pageInfo), u8g2.getMaxCharHeight(),
-                     pageInfo);
-      for (int i = 0; i < currentMenuSize; i++) {
-        if (currentMenu[i] == currentSelection) {
-          u8g2.drawStr(0, u8g2.getMaxCharHeight() * (i % linesPerPage + 1),
-                       ">");
+      bool pageInfoPending = totalPages > 1;
+      const int pageInfoX = pageInfoPending ? AR(pageInfo) - buttonIndicatorWidth - 1 : 0;
+      for (int row = 0; row < linesPerPage; row++) {
+        const int index = firstMenuIndex + row;
+        const Menu *entry = index < currentMenuSize ? currentMenu[index] : nullptr;
+        const int baseline = lineHeight * (row + 1);
+        if (pageInfoPending && (!entry || labelX + u8g2.getStrWidth(entry->name) < pageInfoX)) {
+          u8g2.drawStr(pageInfoX, baseline, pageInfo);
+          pageInfoPending = false;
         }
-        if (i >= (currentPage - 1) * linesPerPage && i < currentPage * linesPerPage)
-          u8g2.drawStr(10, u8g2.getMaxCharHeight() * (i % linesPerPage + 1),
-                       currentMenu[i]->name);
+        if (!entry) break;
+        if (entry == currentSelection)
+          u8g2.drawStr(0, baseline - 1, ">");
+        u8g2.drawStr(labelX, baseline, entry->name);
       }
     }
-    drawMenuButtonIndicators();
+    drawMenuButtonIndicators(buttonIndicatorWidth);
   } while (u8g2.nextPage());
   lastMenuFrameRender = now;
   menuFrameShowsActionMessage = actionMessageVisible;

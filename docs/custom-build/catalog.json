@@ -296,14 +296,14 @@
       },
       "asset_targets": [],
       "presentation": {
-        "handbook": "plugin-media/grind-by-weight/d218489d442226a385d05be9aa4699d233f52bf0fa30f02896dfa63878407b61.md"
+        "handbook": "plugin-media/grind-by-weight/9cf505a4a5d1043ae6cea6a0f37f46be38f524e96489bbb7892588280028b7fc.md"
       }
     },
     {
       "id": "hds-drs",
       "name": "SofronioDRS",
-      "description": "Adds extraction, shot comparison, pour-over targets and flow practice in the dashboard, plus OLED guidance on main and v3.1.18.",
-      "tooltip": "Record and compare brews at /apps/hds-drs/. On main and v3.1.18, choose one of three built-in recipes, save one custom recipe, or load a Ghost for OLED guidance.",
+      "description": "Adds extraction, shot comparison, pour-over targets and flow practice, with standalone brewing on main.",
+      "tooltip": "Record and compare brews at /apps/hds-drs/. Main offers six scale presets, recipe scaling and WiFi or BLE guidance. The v3.1.18 build has three presets and WiFi guidance.",
       "version": "0.1.0",
       "firmware_refs": [
         "main",

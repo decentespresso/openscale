@@ -187,7 +187,7 @@ test("status renderer explains source lookup errors and enables manual checks af
     pollRemaining: 300,
     updateBuildProgress: () => {},
     buildEstimate: () => "",
-    buildButton: {textContent: "Request build", disabled: false},
+    buildButton: {textContent: "Prepare my software", disabled: false},
     schedulePoll: () => {},
     document: {querySelector: element, dispatchEvent: () => {}},
     CustomEvent: class {},
@@ -198,17 +198,17 @@ test("status renderer explains source lookup errors and enables manual checks af
     renderStatus({state: "unavailable", errorCode, retryDelay: 2000}, 1);
     assert.equal(element("#build-state").textContent, "Reconnecting");
     assert.equal(context.buildButton.disabled, true);
-    assert.match(element("#status-message").textContent, /GitHub.*firmware source/);
+    assert.match(element("#status-message").textContent, /could not find this software version/);
     assert.match(element("#status-message").textContent, /Checking again in 2 seconds/);
     renderStatus({state: "unavailable", errorCode, retryDelay: 0}, 1);
-    assert.equal(context.buildButton.textContent, "Retry check");
+    assert.equal(context.buildButton.textContent, "Check again");
     assert.equal(context.buildButton.disabled, false);
   }
   renderStatus({state: "unavailable", retryDelay: 0}, 1);
-  assert.equal(element("#status-message").textContent, "Build availability could not be checked.");
+  assert.equal(element("#status-message").textContent, "We could not check your software. Check your connection and try again.");
   renderStatus({state: "checking"}, 1);
   assert.equal(context.buildButton.disabled, true);
   renderStatus({state: "missing"}, 1);
-  assert.equal(context.buildButton.textContent, "Request build");
+  assert.equal(context.buildButton.textContent, "Prepare my software");
   assert.equal(context.buildButton.disabled, false);
 });

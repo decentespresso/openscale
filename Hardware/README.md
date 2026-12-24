@@ -12,13 +12,13 @@ The firmware currently builds with `#define V8_1`. This is the reference hardwar
 |---|-----------|---------------|-----|-------|
 | 1 | **MCU** | ESP32 (ESP32-S3 target) | 1 | BLE + WiFi + USB Serial. PlatformIO build target is ESP32-S3. |
 | 2 | **Load-cell ADC** | ADS1232 (24-bit) | 1 | Primary ADC. Two channels supported: SCALE (DOUT=11, SCLK=12, PDWN=13) and SCALE2 (DOUT=47, SCLK=48, PDWN=9). Uses custom [`ADS1232_ADC`](../include/ADS1232_ADC.h) library. |
-| 3 | **Battery ADC** | ADS1115 (16-bit, I2C addr 0x48) | 1 | Reads battery voltage on channel A0 via I2C. Falls back to ESP32 internal ADC if not detected. |
+| 3 | **Battery ADC** | ADS1115 (16-bit, I2C addr 0x48) | 1 | Reads channel A0. On failure, retries every second and powers off after 30 failed reads on battery power. GPIO6 is not a battery input on these boards. |
 | 4 | **Display** | SH1106 128×64 OLED | 1 | Driven via HW_SPI (MOSI=7, SCLK=15, DC=16, RST=17, CS=18). Uses U8g2 library. Also supports SH1116 and SSD1306 on other revisions. |
 | 5 | **Accelerometer** | BMA400 (3-axis, I2C addr 0x14) | 1 | Orientation-aware power management (face-up/down auto-off). Used on V8.0. *V8.1 does not define an accelerometer; the gyro block is conditionally compiled out.* |
 | 6 | **Touch buttons** | TTP223 capacitive touch | 2 | `BUTTON_CIRCLE` (GPIO 1) for power, `BUTTON_SQUARE` (GPIO 2). AceButton library with configurable debounce/long-press/double-click. Link point A for active-low output. |
 | 7 | **Buzzer** | Active buzzer | 1 | GPIO 38 (on V8.0; V8.1 does not define `BUZZER`). |
 | 8 | **Battery** | Li-Po 503450 (3.7 V) | 1 | With protection board, 2-wire. Charging status on GPIO 10. |
-| 9 | **Voltage divider** | 100K + 100K (1/4 W) | 2 | For ESP32 internal ADC fallback battery reading. Older boards (V7.2) use 33K + 100K. |
+| 9 | **Voltage divider** | 100K + 100K (1/4 W) | 2 | For battery voltage measurement. Older boards (V7.2) use 33K + 100K. |
 | 10 | **Power MOSFET** | P-ch MOSFET (PWR_CTRL GPIO 3) | 1 | Gates main system power. Allows firmware-controlled shutdown. |
 | 11 | **Accel power gate** | ACC_PWR_CTRL (GPIO 14) | 1 | Independent power rail for the accelerometer so it can be turned off in deep sleep. |
 | 12 | **USB detection** | USB_DET (GPIO 8) | 1 | Digital input; high when USB is connected (V8.1+). |
@@ -54,8 +54,8 @@ The codebase supports multiple hardware choices selected at compile time via `#d
 
 | Define | Chip | Used On |
 |--------|------|---------|
-| `ADS1115ADC` | ADS1115 16-bit I2C | V7.5, V8.0, V8.1 |
-| *(none)* | ESP32 internal ADC + voltage divider | V4–V7.4 (fallback on all boards) |
+| `ADS1115ADC` | ADS1115 16-bit I2C | V8.0, V8.1 |
+| *(none)* | ESP32 internal ADC + voltage divider | V4–V7.5 |
 
 ### Display Controller
 

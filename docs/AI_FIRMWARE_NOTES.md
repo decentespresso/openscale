@@ -146,7 +146,11 @@ Light Sleep boosts CPU performance briefly after a button wake. `serviceScaleBut
 
 The WiFi initialization task stays alive as the WiFi worker. Only that task runs `wifiSupervise()`; calls from the main loop remain harmless. `wifi_setup_control.cpp` handles bounded requests and status snapshots; `wifi_scan.cpp` handles scans. Shared fields live in `include/parameter.h` behind `wifiSetupMux`. `wifiRadioMutex` serializes the worker with synchronous shutdown and OLED credential reset. Network callbacks record events without taking either blocking mutex. Information pages return to the main loop, and the worker remains independent of menu and OTA activity. Tests from a saved STA network use STA-only mode. Tests from the setup AP use AP+STA to keep the browser's network available, then return to that same AP without recreating it. A failed AP test reports on the AP even when older credentials remain saved. Final activation and direct switches use STA-only mode. The deferred saved-network retry clears test-only state before restoration, so retry success or timeout releases the WiFi reservation.
 
-During OTA the worker still retries the saved STA network with the existing startup grace and backoff. It does not process setup requests, scans, mDNS advertisement, or the heap reboot watchdog. OTA owns the WiFi operation reservation; official pull, assigned custom installs, pairing/relink, and firmware uploads must not start over an existing network switch. Non-rebooting OTA exits release their reservation.
+Set `WiFi.persistent(false)` before `WiFi.config()` starts the station so the driver does not persist test credentials. The worker uses `WiFi.isConnected()` because Arduino-ESP32 3.3.11 can leave `WiFi.status()` at `WL_CONNECTED` on authentication expiry. New GOT_IP events refresh the cached IP and SSID. The effective mDNS hostname is checked even when those fields are unchanged.
+
+The worker allows 20 seconds for startup and pending association or DHCP. After an established link drops, confirmed failures back off for 5, 10, 20, 40, then 60 seconds. Shutdown and setup AP mode disarm retries; an unexpected radio stop does not.
+
+During OTA the worker caps saved-network backoff at 20 seconds to allow a retry within the 45-second admission window. OTA checks the live link under the radio mutex. The worker does not process setup requests, scans, mDNS advertisement, or the heap reboot watchdog during OTA. OTA owns the WiFi operation reservation; official pull, assigned custom installs, pairing/relink, and firmware uploads must not start over an existing network switch. Non-rebooting OTA exits release their reservation.
 
 WiFi and BLE share the 2.4 GHz radio. Keep Arduino-ESP32 default modem sleep. Do not call `WiFi.setSleep(false)`.
 
@@ -280,7 +284,7 @@ if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TE
 | --- | --- |
 | Device is pingable but HTTP times out mid-body | AsyncTCP starvation from main-loop work or hardware work moved into the callback. |
 | `ping` shows duplicates or BLE has packet loss | Look for `WiFi.setSleep(false)`. |
-| Device is unreachable after flash but USB enumerates | WiFi association failed on this boot; reset and retry. |
+| Device is unreachable after flash but USB enumerates | Check the serial disconnect reason, reconnect attempts, and GOT_IP address before resetting. |
 | LittleFS is unavailable | The embedded HTTP setup page remains available; use the scale's WiFi OTA or Custom Build menu to install signed firmware and filesystem together. Firmware-only flashing does not update LittleFS. |
 | Flashing becomes much slower than usual | Firmware may be interfering with bootloader handshake. Treat as a serious firmware bug. |
 | Panic or abort under multi-client WiFi load | Check the WebSocket heap constants and serial patterns above for connection churn, skipped broadcasts, and critical heap. |

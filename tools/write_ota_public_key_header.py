@@ -23,9 +23,9 @@ def openssl_path():
     if git:
         git_root = Path(git).resolve().parent.parent
         for relative_path in (
-            "usr/bin/openssl.exe",
             "mingw64/bin/openssl.exe",
             "mingw32/bin/openssl.exe",
+            "usr/bin/openssl.exe",
         ):
             executable = git_root / relative_path
             if executable.is_file():

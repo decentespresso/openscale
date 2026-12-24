@@ -27,7 +27,7 @@ test("wizard navigates WiFi and USB steps without performing build actions", asy
   radio.value = "wifi";
   const document = {
     body: element("body"),
-    querySelector: selector => selector.includes(":checked") ? radio : element(selector),
+    querySelector: selector => selector.includes(":checked") ? radio : selector === "dialog[open]" ? null : element(selector),
     querySelectorAll: () => [radio],
     getElementById: element,
     createElement: name => element(`created-${name}`),
@@ -40,7 +40,9 @@ test("wizard navigates WiFi and USB steps without performing build actions", asy
   const guide = element("created-div");
   click("#start-wizard");
   for (let step = 1; step <= 5; step++) {
-    assert.equal(progress.textContent, `Step ${step} of 5`);
+    assert.equal(progress.textContent, step === 5 ? "WiFi installation" : `Step ${step} of 4`);
+    if (step === 2) assert.match(element(".wizard-explanation").textContent, /extras/);
+    if (step === 4) assert.match(element(".wizard-explanation").textContent, /My scales/);
     click('[data-action="next"]');
   }
   assert.equal(guide.hidden, true);
@@ -52,11 +54,12 @@ test("wizard navigates WiFi and USB steps without performing build actions", asy
   assert.equal(progress.textContent, "Step 1 of 4");
   radio.value = "wifi";
   radio.events.change();
-  assert.equal(progress.textContent, "Step 1 of 5");
+  assert.equal(progress.textContent, "Step 1 of 4");
   for (let step = 1; step < 5; step++) click('[data-action="next"]');
   radio.value = "usb";
   radio.events.change();
   assert.equal(progress.textContent, "Step 4 of 4");
+  assert.match(element(".wizard-explanation").textContent, /ZIP/);
   assert.equal(element('[data-action="next"]').textContent, "Finish");
   element("document").events.keydown({key: "Escape"});
   assert.equal(guide.hidden, true);

@@ -1,5 +1,5 @@
 diff --git a/include/ble.h b/include/ble.h
-index 0d15095..5112f13 100644
+index 0d15095c41dbdaede46dbd42e16e700dd93bbc8b..5112f13e159512f444aa3847cc0b5b52ebaf6c55 100644
 --- a/include/ble.h
 +++ b/include/ble.h
 @@ -38,8 +38,15 @@ void sendBleGyro();
@@ -29,7 +29,7 @@ index 0d15095..5112f13 100644
    pAdvertising = BLEDevice::getAdvertising();
    pAdvertising->addServiceUUID(pService->getUUID());
 diff --git a/include/config.h b/include/config.h
-index 4d91a07..73e20a8 100644
+index 4d91a07852be092900b7335e0933457eda89c42e..73e20a83a6e647f9f769e31515d93f326451cbca 100644
 --- a/include/config.h
 +++ b/include/config.h
 @@ -34,6 +34,14 @@
@@ -48,7 +48,7 @@ index 4d91a07..73e20a8 100644
  #define NegativeTolerance 5   // negative tolerance range in grams
  #define OledTolerance 0.09
 diff --git a/include/finger_detection.h b/include/finger_detection.h
-index 91a43cd..e8afcf1 100644
+index 71c135cafc3322075ee7cb90a05cbc0a9fb856b9..4414267eba1b49ffbac7a4dc84cd82a0602f21f4 100644
 --- a/include/finger_detection.h
 +++ b/include/finger_detection.h
 @@ -4,6 +4,9 @@
@@ -95,7 +95,7 @@ index 91a43cd..e8afcf1 100644
      t_tareByButton = millis();
 diff --git a/include/hds_drs.h b/include/hds_drs.h
 new file mode 100644
-index 0000000..0f72a10
+index 0000000000000000000000000000000000000000..0f72a107e942aa46873edc571523d2ea7e743594
 --- /dev/null
 +++ b/include/hds_drs.h
 @@ -0,0 +1,751 @@
@@ -852,7 +852,7 @@ index 0000000..0f72a10
 +#endif
 diff --git a/include/hds_drs_ble.h b/include/hds_drs_ble.h
 new file mode 100644
-index 0000000..ef9a49f
+index 0000000000000000000000000000000000000000..48a3a4452b71c41a278c3a2a0bd176121fbe227f
 --- /dev/null
 +++ b/include/hds_drs_ble.h
 @@ -0,0 +1,273 @@
@@ -889,7 +889,7 @@ index 0000000..ef9a49f
 +    if (!desc || desc->role != BLE_GAP_ROLE_SLAVE) return;
 +    portENTER_CRITICAL(&bleFff4Mux);
 +    if (desc->conn_handle == connId) {
-+      drsSubscriber = (value & 1) ? connId : 0xffff;
++      drsSubscriber = (value & 1) ? desc->conn_handle : 0xffff;
 +      drsInboxSize = 0;
 +      drsSubscription = drsSubscription + 1;
 +    }
@@ -1131,7 +1131,7 @@ index 0000000..ef9a49f
 +}
 diff --git a/include/hds_drs_brew_start.h b/include/hds_drs_brew_start.h
 new file mode 100644
-index 0000000..2f0ee5f
+index 0000000000000000000000000000000000000000..2f0ee5f8869a0131cd1a2a0a6ad25cd2b3420aa6
 --- /dev/null
 +++ b/include/hds_drs_brew_start.h
 @@ -0,0 +1,86 @@
@@ -1223,7 +1223,7 @@ index 0000000..2f0ee5f
 +#endif
 diff --git a/include/hds_drs_controls.h b/include/hds_drs_controls.h
 new file mode 100644
-index 0000000..3131605
+index 0000000000000000000000000000000000000000..3131605c3593ac8189c7789e9053f5f1785496b7
 --- /dev/null
 +++ b/include/hds_drs_controls.h
 @@ -0,0 +1,59 @@
@@ -1288,7 +1288,7 @@ index 0000000..3131605
 +};
 diff --git a/include/hds_drs_guide.h b/include/hds_drs_guide.h
 new file mode 100644
-index 0000000..49ed68b
+index 0000000000000000000000000000000000000000..49ed68bd35f38b6bd616538f223788cb0f2bc0e0
 --- /dev/null
 +++ b/include/hds_drs_guide.h
 @@ -0,0 +1,245 @@
@@ -1539,7 +1539,7 @@ index 0000000..49ed68b
 +#endif
 diff --git a/include/hds_drs_guide_http.h b/include/hds_drs_guide_http.h
 new file mode 100644
-index 0000000..9bb4a9a
+index 0000000000000000000000000000000000000000..9bb4a9a4803a08085fd38b8810ec50e665b4d08c
 --- /dev/null
 +++ b/include/hds_drs_guide_http.h
 @@ -0,0 +1,235 @@
@@ -1780,7 +1780,7 @@ index 0000000..9bb4a9a
 +#endif
 diff --git a/include/hds_drs_guide_transfer.h b/include/hds_drs_guide_transfer.h
 new file mode 100644
-index 0000000..8c55d88
+index 0000000000000000000000000000000000000000..8c55d8838b63325f917dda7ad9a806bfa68aa006
 --- /dev/null
 +++ b/include/hds_drs_guide_transfer.h
 @@ -0,0 +1,319 @@
@@ -2105,7 +2105,7 @@ index 0000000..8c55d88
 +#endif
 diff --git a/include/hds_drs_guide_transfer_types.h b/include/hds_drs_guide_transfer_types.h
 new file mode 100644
-index 0000000..d142cdb
+index 0000000000000000000000000000000000000000..d142cdbc96292cf122ec32d91eb573737eb34600
 --- /dev/null
 +++ b/include/hds_drs_guide_transfer_types.h
 @@ -0,0 +1,52 @@
@@ -2163,7 +2163,7 @@ index 0000000..d142cdb
 +#endif
 diff --git a/include/hds_drs_menu_oled.h b/include/hds_drs_menu_oled.h
 new file mode 100644
-index 0000000..87246dd
+index 0000000000000000000000000000000000000000..87246dd41d0b336fa90dbbd5bda50ccb84dc7020
 --- /dev/null
 +++ b/include/hds_drs_menu_oled.h
 @@ -0,0 +1,114 @@
@@ -2283,7 +2283,7 @@ index 0000000..87246dd
 +}
 diff --git a/include/hds_drs_recipe_oled.h b/include/hds_drs_recipe_oled.h
 new file mode 100644
-index 0000000..50fc6ed
+index 0000000000000000000000000000000000000000..50fc6ed8607b2f74893b1bf72206f1b07e94511e
 --- /dev/null
 +++ b/include/hds_drs_recipe_oled.h
 @@ -0,0 +1,215 @@
@@ -2504,7 +2504,7 @@ index 0000000..50fc6ed
 +#endif
 diff --git a/include/hds_drs_standalone.h b/include/hds_drs_standalone.h
 new file mode 100644
-index 0000000..e8b99a9
+index 0000000000000000000000000000000000000000..e8b99a9ca9662035fd820167c700c1983d62d6b8
 --- /dev/null
 +++ b/include/hds_drs_standalone.h
 @@ -0,0 +1,258 @@
@@ -2768,7 +2768,7 @@ index 0000000..e8b99a9
 +}
 diff --git a/include/hds_drs_storage.h b/include/hds_drs_storage.h
 new file mode 100644
-index 0000000..955b336
+index 0000000000000000000000000000000000000000..955b336f7dc674f33402050289db4cb08639e317
 --- /dev/null
 +++ b/include/hds_drs_storage.h
 @@ -0,0 +1,73 @@
@@ -2847,7 +2847,7 @@ index 0000000..955b336
 +#endif
 diff --git a/include/hds_drs_wire.h b/include/hds_drs_wire.h
 new file mode 100644
-index 0000000..3c1bfba
+index 0000000000000000000000000000000000000000..3c1bfba583d4265db0d20bab1ed7e5f6dbb94f25
 --- /dev/null
 +++ b/include/hds_drs_wire.h
 @@ -0,0 +1,132 @@
@@ -2984,7 +2984,7 @@ index 0000000..3c1bfba
 +};
 +}
 diff --git a/include/integration_settings.h b/include/integration_settings.h
-index 31e4002..650356f 100644
+index 31e4002a098c19140d6f979a7d7eb370fd5faa5e..650356f1a4c9107d06091e2426f85986d58d97e7 100644
 --- a/include/integration_settings.h
 +++ b/include/integration_settings.h
 @@ -13,6 +13,11 @@ inline bool integrationAvailable(IntegrationMode mode) {
@@ -3010,7 +3010,7 @@ index 31e4002..650356f 100644
    if (!stored && grinderSettings.enabled && grinderSettings.previousWifiOnBootSaved &&
        !storagePutBool(KEY_WIFI_BOOT, grinderSettings.previousWifiOnBoot)) return false;
 diff --git a/include/integration_state.h b/include/integration_state.h
-index 4a40df7..5e36cd3 100644
+index 4a40df7df16b7a06cd52c5d0878f063e6f91ae36..5e36cd31ade2e0b128ae1838c08bb50a5cce69fb 100644
 --- a/include/integration_state.h
 +++ b/include/integration_state.h
 @@ -3,20 +3,21 @@
@@ -3041,7 +3041,7 @@ index 4a40df7..5e36cd3 100644
  
  inline bool integrationRestartSafe(bool shutdownUnconfirmed, bool relayOn,
 diff --git a/include/menu.h b/include/menu.h
-index ccde835..e97032f 100644
+index a992787260c18fd22449bed5b065c54003ff8d7c..a94dbadbe553db3f5bf29b72c0cd4071624de0c3 100644
 --- a/include/menu.h
 +++ b/include/menu.h
 @@ -5,6 +5,10 @@
@@ -3055,7 +3055,7 @@ index ccde835..e97032f 100644
  #if HDS_FEATURE_WIFI
  #include "mdns_name.h"
  #include "wifi_setup.h"
-@@ -282,6 +286,13 @@ int powerMenuSize() {
+@@ -285,6 +289,13 @@ int powerMenuSize() {
  const Menu menuInfoBack = { "Back", NULL, NULL, &menuInfo };
  const Menu *const infoMenu[] = { &menuInfoBack, &menuStatus, &menuAbout, &menuBatInfo };
  
@@ -3069,7 +3069,7 @@ index ccde835..e97032f 100644
  #if HDS_ENABLE_GRINDER
  const Menu menuGrinderBack = { "Back", NULL, NULL, &menuGrinder };
  char menuGrinderEnabledLabel[] = "Enabled o";
-@@ -302,6 +313,9 @@ const Menu *const mainMenu[] = {
+@@ -307,6 +318,9 @@ const Menu *const mainMenu[] = {
    &menuExit,
    &menuScale,
    &menuConnections,
@@ -3079,7 +3079,7 @@ index ccde835..e97032f 100644
    &menuDisplay,
    &menuPower,
  #if HDS_ENABLE_GRINDER
-@@ -335,6 +349,9 @@ void exitMenu() {
+@@ -340,6 +354,9 @@ void exitMenu() {
    grinderResumeAfterMenu();
  #endif
    leaveMenu();
@@ -3089,7 +3089,7 @@ index ccde835..e97032f 100644
  #if HDS_ENABLE_GRINDER
    b_grinderMenuDirectEntry = false;
  #endif
-@@ -364,7 +381,7 @@ void toggleAppText() {
+@@ -369,7 +386,7 @@ void toggleAppText() {
    invalidateEnergyOledFrame();
  }
  
@@ -3098,7 +3098,7 @@ index ccde835..e97032f 100644
  void blockIntegrationChange() {
  #if HDS_ENABLE_GRINDER
    if (grinderRuntime.shutdownUnconfirmed && grinderRuntime.state == GRINDER_STATE_ERROR) {
-@@ -387,6 +404,14 @@ void toggleIntegration(IntegrationMode mode) {
+@@ -392,6 +409,14 @@ void toggleIntegration(IntegrationMode mode) {
      showStoredAction("Integration", next != IntegrationMode::None, false);
      return;
    }
@@ -3113,7 +3113,7 @@ index ccde835..e97032f 100644
  #if HDS_ENABLE_GRINDER
    grinderFlushSettingsIfDirty();
    grinderSettings.enabled = false;
-@@ -410,6 +435,10 @@ void toggleIntegration(IntegrationMode mode) {
+@@ -415,6 +440,10 @@ void toggleIntegration(IntegrationMode mode) {
    pressensorSettings.enabled = next == IntegrationMode::Pressensor;
    pressensorShot.pressureReady = true;
    if (pressensorSettings.enabled) pressensorApplyLinkTarget();
@@ -3124,7 +3124,7 @@ index ccde835..e97032f 100644
  #endif
    refreshMenuRows();
    showStoredAction("Integration", next != IntegrationMode::None, true);
-@@ -1697,6 +1726,40 @@ void calibrateVoltage() {
+@@ -1730,6 +1759,40 @@ void calibrateVoltage() {
    Serial.println(f_batteryCalibrationFactor);
  }
  
@@ -3165,7 +3165,7 @@ index ccde835..e97032f 100644
  void refreshMenuRows() {
    updateToggleLabel(menuAppTextLabel, appTextIsEnabled());
    updateToggleLabel(menuHeartbeatLabel, b_requireHeartBeat);
-@@ -1744,6 +1807,9 @@ void navigateMenu(int direction) {
+@@ -1777,6 +1840,9 @@ void navigateMenu(int direction) {
    processMenuInfoPageExit();
    recordEnergyActivity();
    if (menuInfoPageActive()) return;
@@ -3175,7 +3175,7 @@ index ccde835..e97032f 100644
  #if HDS_ENABLE_GRINDER
    if (grinderPlugPicker != GrinderPlugPicker::Idle) {
      if (grinderPlugPicker == GrinderPlugPicker::Choosing) {
-@@ -1773,6 +1839,9 @@ void backMenu() {
+@@ -1806,6 +1872,9 @@ void backMenu() {
      exitMenu();
      return;
    }
@@ -3185,7 +3185,7 @@ index ccde835..e97032f 100644
  #if HDS_ENABLE_GRINDER
    if (currentMenu == grinderMenu && b_grinderMenuDirectEntry) {
      exitMenu();
-@@ -1794,6 +1863,13 @@ void selectMenu() {
+@@ -1827,6 +1896,13 @@ void selectMenu() {
    processMenuInfoPageExit();
  #if HDS_ENABLE_ENERGY_MENU
    recordEnergyActivity();
@@ -3199,7 +3199,7 @@ index ccde835..e97032f 100644
  #endif
    if (menuInfoPageActive()) {
      dismissMenuInfoPage();
-@@ -1813,6 +1889,13 @@ void selectMenu() {
+@@ -1846,6 +1922,13 @@ void selectMenu() {
      } else if (currentSelection == &menuConnections) {
        currentMenu = connectionsMenu;
        currentMenuSize = connectionsMenuSize();
@@ -3213,7 +3213,7 @@ index ccde835..e97032f 100644
      } else if (currentSelection == &menuDisplay) {
        currentMenu = displayMenu;
        currentMenuSize = getMenuSize(displayMenu);
-@@ -1891,7 +1974,11 @@ void showMenu() {
+@@ -1925,7 +2008,11 @@ void showMenu() {
          u8g2.drawStr(AC(actionMessage2.c_str()), AM() + 12,
                       actionMessage2.c_str());
        }
@@ -3225,12 +3225,12 @@ index ccde835..e97032f 100644
 +    else {
        currentPage = currentIndex / linesPerPage + 1;
        totalPages = (currentMenuSize + linesPerPage - 1) / linesPerPage;
-       char pageInfo[10];
+       const int firstMenuIndex = (currentPage - 1) * linesPerPage;
 diff --git a/include/parameter.h b/include/parameter.h
-index 9b82ae5..feb8397 100644
+index 6ffa9137dc920c2458fe88632775e456accf85e9..45c132d751c0ba3b0a9b1fca7c0f5d0dd60800a2 100644
 --- a/include/parameter.h
 +++ b/include/parameter.h
-@@ -185,6 +185,166 @@ inline bool websocketHasClients() {
+@@ -192,6 +192,166 @@ inline bool websocketHasClients() {
  volatile bool g_timerRunning = false;
  volatile unsigned long g_timerElapsed = 0;
  
@@ -3397,7 +3397,7 @@ index 9b82ae5..feb8397 100644
  // Websocket pending-command mask. Set on the AsyncTCP task by the WS event
  // callback; drained on the main loop. Defers hardware-touching ops (u8g2,
  // stopWatch, power-rail GPIOs) so they never race the main loop.
-@@ -204,6 +364,24 @@ const uint32_t WSP_RESET       = 1u << 12;
+@@ -211,6 +371,24 @@ const uint32_t WSP_RESET       = 1u << 12;
  const uint32_t WSP_BLE_GYRO    = 1u << 13;
  const uint32_t WSP_OTA_RESET   = 1u << 14;
  const uint32_t WSP_DISPLAY_RESTORE = 1u << 15;
@@ -3411,8 +3411,8 @@ index 9b82ae5..feb8397 100644
 +const uint32_t WSP_DRS_TIMER_STOP     = 1u << 22;
 +const uint32_t WSP_DRS_TIMER_ZERO     = 1u << 23;
 +const uint32_t WSP_DRS_TARE           = 1u << 24;
-+const uint32_t WSP_DRS_RECIPE_START   = 1u << 25;
-+const uint32_t WSP_DRS_BREW_START     = 1u << 26;
++const uint32_t WSP_DRS_RECIPE_START   = 1u << 29;
++const uint32_t WSP_DRS_BREW_START     = 1u << 28;
 +volatile DrsWire::EspressoProfile pendingDrsProfile{};
 +constexpr uint32_t WSP_DRS_EXTRACTION = WSP_DRS_EXTRACT_ON | WSP_DRS_EXTRACT_OFF | WSP_DRS_EXTRACT_TOGGLE;
 +constexpr uint32_t WSP_DRS_MODE = WSP_DRS_MODE_POUR | WSP_DRS_MODE_ESPRESSO;
@@ -3422,7 +3422,7 @@ index 9b82ae5..feb8397 100644
  portMUX_TYPE wsPendingMux = portMUX_INITIALIZER_UNLOCKED;
  volatile uint32_t wsPendingMask = 0;
  volatile uint8_t pendingSamplesInUse = 0;
-@@ -308,6 +486,9 @@ unsigned long t_power_on_button = 0;  // Variable to store the timestamp when th
+@@ -315,6 +493,9 @@ unsigned long t_power_on_button = 0;  // Variable to store the timestamp when th
  bool b_button_pressed = false;        // Boolean flag to indicate whether the button is currently pressed
  bool b_buttonChordSuppressUntilRelease = false;
  unsigned long menuChordPressedAt = 0;
@@ -3433,7 +3433,7 @@ index 9b82ae5..feb8397 100644
  bool b_grinderMenuDirectEntry = false;
  #endif
 diff --git a/include/tap_detection.h b/include/tap_detection.h
-index 05ec99b..a0e9304 100644
+index 05ec99b52d6cdae919a6e0d94693a319413a5965..a0e93042a1c9130dc0b318ecbb8d76545011644e 100644
 --- a/include/tap_detection.h
 +++ b/include/tap_detection.h
 @@ -15,6 +15,10 @@ static inline void runTapLocalAction(bool tripleTap) {
@@ -3458,7 +3458,7 @@ index 05ec99b..a0e9304 100644
  #ifdef BUZZER
      buzzer.beep(1, BUZZER_DURATION);
 diff --git a/include/usbcomm.h b/include/usbcomm.h
-index 7f73789..10c56a0 100644
+index 9d323067e6bd013fa809afcca067bf53beeee417..cd624998fe5b37ac00887cc732199c6e70083713 100644
 --- a/include/usbcomm.h
 +++ b/include/usbcomm.h
 @@ -3,6 +3,9 @@
@@ -3502,7 +3502,7 @@ index 7f73789..10c56a0 100644
  #if HDS_ENABLE_ENERGY_MENU
      recordEnergyActivity();
 diff --git a/include/webserver.h b/include/webserver.h
-index a553c16..b593f07 100644
+index a553c16ce13a5a9d53f2eb3929bff59ec0df1ed2..b593f07751da5d38f562cd195f8e3c0d6ddf2c12 100644
 --- a/include/webserver.h
 +++ b/include/webserver.h
 @@ -19,6 +19,9 @@
@@ -3540,7 +3540,7 @@ index a553c16..b593f07 100644
        if (!activeOtaUpload && (wifiSetupBusy() || b_ota) &&
            (url == "/setup/name" || url == "/setup/wifi" || url == "/setup/wifi/activate" ||
 diff --git a/include/websocket.h b/include/websocket.h
-index 78e3c23..c04970d 100644
+index fc4abb55d9573b196b229cc58f0eda827149953d..42fa2de3d113c531d14fa429fb596361bbce25ee 100644
 --- a/include/websocket.h
 +++ b/include/websocket.h
 @@ -5,6 +5,9 @@
@@ -3657,7 +3657,7 @@ index 78e3c23..c04970d 100644
    uint32_t mask = b_ota ? (wsPendingMask & WSP_OTA_RESET) : wsPendingMask;
    uint8_t samplesInUse = pendingSamplesInUse;
    PullOtaTargetVersion otaTarget;
-@@ -413,25 +494,38 @@ void processWsPendingCmds() {
+@@ -414,25 +495,41 @@ void processWsPendingCmds() {
      refreshEnergyIdleWakeForRuntimeState();
  #endif
    }
@@ -3703,12 +3703,15 @@ index 78e3c23..c04970d 100644
 +    }
    }
 +#if HDS_ENABLE_HDS_DRS && HDS_FEATURE_WEBSOCKET
-+  if ((mask & WSP_DRS_BREW_START) && !b_softSleep) sendWebsocketWeightAll(f_displayedValue, millis());
++  if ((mask & WSP_DRS_BREW_START) && !b_softSleep && !scaleSignal.invalid && !b_adc_recovery_active) {
++    const unsigned long now = millis();
++    if (now - scaleSignal.lastSampleAt <= DEFAULT_SIGNAL_TIMEOUT_MS) sendWebsocketWeightAll(f_displayedValue, now);
++  }
 +#endif
    if (mask & WSP_SET_SAMPLES) {
      if (setScaleSamplesInUseWhenReady(samplesInUse, "remote samples")) {
        Serial.print("Samples in use set to: ");
-@@ -527,9 +621,111 @@ const char *websocketWifiModeName() {
+@@ -528,9 +625,111 @@ const char *websocketWifiModeName() {
    return "off";
  }
  
@@ -3822,7 +3825,7 @@ index 78e3c23..c04970d 100644
                   status,
                   FIRMWARE_VER,
                   f_displayedValue,
-@@ -537,8 +733,13 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+@@ -538,8 +737,13 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
                   websocketBatteryPercent(),
                   f_batteryVoltage,
                   websocketIsCharging() ? "true" : "false",
@@ -3836,7 +3839,7 @@ index 78e3c23..c04970d 100644
                   b_u8g2Sleep ? "false" : "true",
                   b_websocketLowPowerEnabled ? "true" : "false",
                   b_softSleep ? "true" : "false",
-@@ -558,15 +759,37 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+@@ -559,15 +763,37 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
                   b_autoSleep ? "true" : "false",
                   b_quickBoot ? "true" : "false",
                   b_timeOnTop ? "true" : "false",
@@ -3875,7 +3878,7 @@ index 78e3c23..c04970d 100644
    if (messageLength <= 0 ||
        static_cast<size_t>(messageLength) >= sizeof(message)) return;
    websocket.textAll(message, static_cast<size_t>(messageLength));
-@@ -676,6 +899,13 @@ bool handleWebsocketControlCommand(
+@@ -677,6 +903,13 @@ bool handleWebsocketControlCommand(
      return true;
    }
  
@@ -3889,7 +3892,7 @@ index 78e3c23..c04970d 100644
    if (websocketEqualsIgnoreCase(command, "tare")) {
      requestRemoteTare();
      sendWebsocketStatus(client, "ok");
-@@ -706,6 +936,57 @@ bool handleWebsocketControlCommand(
+@@ -707,6 +940,57 @@ bool handleWebsocketControlCommand(
      return true;
    }
  
@@ -3948,7 +3951,7 @@ index 78e3c23..c04970d 100644
      if (websocketEqualsIgnoreCase(action, "on")) {
        Serial.println("Websocket display on detected.");
 diff --git a/platformio.ini b/platformio.ini
-index 3afe261..2ad9432 100644
+index 3afe261fe463d3298f0e8260e568b5b0117ea371..2ad9432e6ec39937a3f306e912883d140260c77b 100644
 --- a/platformio.ini
 +++ b/platformio.ini
 @@ -103,6 +103,12 @@ build_flags =
@@ -3965,7 +3968,7 @@ index 3afe261..2ad9432 100644
  extends = env:esp32s3
  custom_sdkconfig = file://sdkconfig.energy-menu.defaults
 diff --git a/src/hds.ino b/src/hds.ino
-index 305e028..c1e4f43 100644
+index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a161103f377 100644
 --- a/src/hds.ino
 +++ b/src/hds.ino
 @@ -4,6 +4,10 @@
@@ -3979,9 +3982,9 @@ index 305e028..c1e4f43 100644
  #if HDS_ENABLE_ENERGY_MENU
  #include "energy_idle_wake.h"
  void applyEnergyDisplayCommand(bool enabled);
-@@ -60,6 +64,9 @@ static bool grinderAutoTareScale();
- #include "timing.h"
- #include "tap_detection.h"
+@@ -63,6 +67,9 @@ static void serviceMenuEditor();
+ #include "scale_signal.h"
+ #include "weighing_frame.h"
  #include "boot_startup.h"
 +#if HDS_ENABLE_HDS_DRS
 +#include "hds_drs_recipe_oled.h"
@@ -3989,7 +3992,7 @@ index 305e028..c1e4f43 100644
  
  #if HDS_ENABLE_GRINDER
  #ifndef GRINDER_MENU_CHORD_HOLD_MS
-@@ -373,6 +380,14 @@ unsigned long energyMainLoopWaitMs(unsigned long now) {
+@@ -376,6 +383,14 @@ unsigned long energyMainLoopWaitMs(unsigned long now) {
        waitMs = EnergyRuntimePolicy::earlier(
          waitMs, EnergyRuntimePolicy::timeUntil(now, t_oled_refresh, scrollWait));
      }
@@ -4004,7 +4007,7 @@ index 305e028..c1e4f43 100644
    }
    waitMs = EnergyRuntimePolicy::earlier(waitMs, 200);
    if (!b_softSleep) {
-@@ -537,6 +552,25 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
+@@ -540,6 +555,25 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
  #endif
    int pin = button->getPin();
    if (handleMenuInfoPageButton(pin, eventType)) return;
@@ -4030,7 +4033,7 @@ index 305e028..c1e4f43 100644
    switch (eventType) {
      case AceButton::kEventPressed:
  #if HDS_ENABLE_ENERGY_MENU
-@@ -624,7 +658,18 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
+@@ -627,7 +661,18 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
    }
  }
  
@@ -4050,7 +4053,7 @@ index 305e028..c1e4f43 100644
    if (stopWatch.isRunning() == false) {
      if (stopWatch.elapsed() == 0) {
        stopWatch.start();
-@@ -643,6 +688,17 @@ void scaleTimer() {
+@@ -646,6 +691,17 @@ void scaleTimer() {
    }
  }
  
@@ -4068,7 +4071,7 @@ index 305e028..c1e4f43 100644
  void enterUsbStandby() {
    b_powerOff = false;
    if (b_menu || b_calibration) return;
-@@ -754,7 +810,11 @@ void buttonSquare_Pressed() {
+@@ -759,7 +815,11 @@ void buttonSquare_Pressed() {
      Serial.print("i_button_cal_status:");
      Serial.println(i_button_cal_status);
    }
@@ -4081,7 +4084,7 @@ index 305e028..c1e4f43 100644
      Serial.println("Going to sleep now by SquarePress");
      b_powerOff = true;
    }
-@@ -834,6 +894,9 @@ void buttonSquare_DoubleClicked() {
+@@ -839,6 +899,9 @@ void buttonSquare_DoubleClicked() {
  }
  
  bool appTextScreenAvailable() {
@@ -4091,7 +4094,7 @@ index 305e028..c1e4f43 100644
  #if HDS_ENABLE_GRINDER
    if (grinderSettings.enabled && grinderRuntime.state >= GRINDER_STATE_ARMED) return false;
  #endif
-@@ -858,6 +921,16 @@ void buttonCircle_LongPressed() {
+@@ -863,6 +926,16 @@ void buttonCircle_LongPressed() {
      if (GPIO_power_on_with == BATTERY_CHARGING) {
        wakeFromChargingUi(BUTTON_CIRCLE);
      }
@@ -4108,7 +4111,7 @@ index 305e028..c1e4f43 100644
    }
  }
  
-@@ -870,6 +943,14 @@ void buttonSquare_LongPressed() {
+@@ -875,6 +948,14 @@ void buttonSquare_LongPressed() {
      if (GPIO_power_on_with == BATTERY_CHARGING) {
        wakeFromChargingUi(BUTTON_SQUARE);
      }
@@ -4123,7 +4126,7 @@ index 305e028..c1e4f43 100644
    }
  }
  
-@@ -881,6 +962,29 @@ bool handleMenuChord() {
+@@ -886,6 +967,29 @@ bool handleMenuChord() {
  #else
    const bool grinderMenuRequested = false;
    const unsigned long holdMs = 500;
@@ -4153,7 +4156,7 @@ index 305e028..c1e4f43 100644
  #endif
    if (!bothPressed || b_menu || b_calibration ||
        (!grinderMenuRequested && !usbPowerKeepsAwake())) {
-@@ -910,6 +1014,9 @@ bool handleMenuChord() {
+@@ -915,6 +1019,9 @@ bool handleMenuChord() {
      currentMenuSize = getMenuSize(grinderMenu);
    }
    grinderPauseForMenu();
@@ -4163,7 +4166,7 @@ index 305e028..c1e4f43 100644
  #endif
    currentIndex = 0;
    currentSelection = currentMenu[currentIndex];
-@@ -1055,6 +1162,10 @@ void setup() {
+@@ -1060,6 +1167,10 @@ void setup() {
      Serial.println("Integration settings init failed!");
      while (true) delay(1000);
    }
@@ -4174,7 +4177,7 @@ index 305e028..c1e4f43 100644
  #endif
  
    b_quickBoot = storageGetBool(KEY_QUICK_BOOT, false);
-@@ -1068,7 +1179,7 @@ void setup() {
+@@ -1073,7 +1184,7 @@ void setup() {
    usbCallbacks.setTrackingUpdateInterval = setTrackingUpdateInterval;
    usbCallbacks.buttonSquare_Pressed = buttonSquare_Pressed;
    usbCallbacks.buttonCircle_Pressed = buttonCircle_Pressed;
@@ -4183,7 +4186,7 @@ index 305e028..c1e4f43 100644
  #ifdef ESP32
    releaseWakePinsFromRtcMode();
  #endif
-@@ -1314,6 +1425,12 @@ void setup() {
+@@ -1319,6 +1430,12 @@ void setup() {
    b_autoSleep = storageGetBool(KEY_AUTO_SLEEP, true);
    b_tapTareEnabled = storageGetBool(KEY_TAP_TARE, false);
    b_tapTimerEnabled = storageGetBool(KEY_TAP_TIMER, false);
@@ -4196,7 +4199,7 @@ index 305e028..c1e4f43 100644
    if (b_mode > 1) {
      b_mode = 0;
      storagePutInt(KEY_MODE, b_mode);
-@@ -1718,6 +1835,9 @@ void pureScale() {
+@@ -1722,6 +1839,9 @@ bool pureScale(bool menuSample = false) {
  #endif
    static unsigned long t_zeroDisplayMismatch = 0;
  
@@ -4206,7 +4209,7 @@ index 305e028..c1e4f43 100644
    if (t_lastScaleData == 0) {
      t_lastScaleData = millis();
    }
-@@ -1735,6 +1855,9 @@ void pureScale() {
+@@ -1738,6 +1858,9 @@ bool pureScale(bool menuSample = false) {
          grinderRuntime.state != GRINDER_STATE_DISABLED) {
        grinderEnterError("ADC timeout");
      }
@@ -4216,33 +4219,32 @@ index 305e028..c1e4f43 100644
  #endif
      b_adc_recovery_active = true;
      if (i_adc_recovery_count < 255) {
-@@ -1828,10 +1951,34 @@ void pureScale() {
+@@ -1834,9 +1957,33 @@ bool pureScale(bool menuSample = false) {
+         t_last_status_display = current_time;
        }
      }
- 
 +#if HDS_ENABLE_HDS_DRS
-+    if (b_extraction && !drsWebTarePending) {
++    if (!menuSample && b_extraction && !drsWebTarePending) {
 +      const bool brewButtonActive = (hdsDrsBrewStartBusy() || stopWatch.isRunning()) &&
 +        (square_press_data.active || circle_press_data.active || anyScaleButtonPressed());
 +      drsEspressoCupTareRequested = hdsDrsSample(temperature_compensated, brewButtonActive);
 +    }
 +#endif
-     b_newDataReady = false;
    }
  
 +#if HDS_ENABLE_HDS_DRS
-+  if (drsWebTarePending) {
++  if (!menuSample && drsWebTarePending) {
 +    drsWebTarePending = false;
 +    if (hdsDrsIsActive() && !b_bootTare && !b_adc_recovery_active && !b_tareByButton) {
 +      hdsDrsPrepareManualTare();
 +      recordEnergyActivity();
 +      tareScaleWhenAdcReady("DRS web tare");
 +    }
-+  } else {
++  } else if (!menuSample) {
 +    hdsDrsApplyEspressoPrimeTare();
 +  }
-+  hdsDrsServiceRecipeStart();
-+  if (completeScaleTare() && hdsDrsIsActive()) {
++  if (!menuSample) hdsDrsServiceRecipeStart();
++  if (!menuSample && completeScaleTare() && hdsDrsIsActive()) {
 +    hdsDrsOnTareComplete(drsEspressoCupTareRequested);
 +  }
 +#else
@@ -4251,22 +4253,22 @@ index 305e028..c1e4f43 100644
    if (b_weight_quick_zero && millis() - t_quickZeroStart > QUICK_ZERO_HOLD_TIMEOUT) {
      Serial.println("Quick zero timeout. Releasing display zero hold.");
      b_weight_quick_zero = false;
-@@ -1848,6 +1995,14 @@ void pureScale() {
+@@ -1853,6 +2000,14 @@ bool pureScale(bool menuSample = false) {
      f_displayedValue = 0.0;
      resetDriftCompensation();
    }
 +#if HDS_ENABLE_HDS_DRS
-+  if (hdsDrsIsActive()) {
++  if (!menuSample && hdsDrsIsActive()) {
 +    if (b_extraction && stopWatch.isRunning()) {
 +      if (const auto *recipe = hdsDrsSelectedRecipe()) drsGuideTick(drsGuideRun, *recipe, millis());
 +    }
 +    hdsDrsRefreshSnapshots();
 +  }
 +#endif
+   return b_newDataReady;
  }
  
- float getTemperatureDriftCompensation() {
-@@ -1934,6 +2089,13 @@ void resetScaleOutputAfterAdcDiscontinuity() {
+@@ -1940,6 +2095,13 @@ void resetScaleOutputAfterAdcDiscontinuity() {
    resetStableOutput();
    resetDriftCompensation();
    f_displayedValue = 0.0;
@@ -4280,7 +4282,7 @@ index 305e028..c1e4f43 100644
  #if HDS_ENABLE_GRINDER
    f_grinder_fast_weight = 0.0f;
  #endif
-@@ -2438,6 +2600,32 @@ void loop() {
+@@ -2474,6 +2636,32 @@ void loop() {
    }
  #endif
    processWsPendingCmds();
@@ -4313,7 +4315,7 @@ index 305e028..c1e4f43 100644
    if (b_ota) {
      if (b_softSleep) wakeScaleFromSoftSleep("OTA wake");
      fuelGaugeRequestQuiesce();
-@@ -2661,7 +2849,11 @@ void loop() {
+@@ -2702,7 +2890,11 @@ void loop() {
                weightTickCount % max(1UL, weightUsbNotifyInterval / WEIGHT_BASE_INTERVAL_MS) == 0;
  #if HDS_FEATURE_WEBSOCKET
              const bool websocketDue = b_wifiEnabled &&
@@ -4325,9 +4327,9 @@ index 305e028..c1e4f43 100644
  #endif
              if (textDue) sendUsbTextWeight();
              if (bleDue) sendBleWeight();
-@@ -2689,6 +2881,9 @@ void loop() {
+@@ -2731,6 +2923,9 @@ void loop() {
            }
-         } else if (hasRemoteTareRequest()) {
+         } else if (!scaleSignal.invalid && hasRemoteTareRequest()) {
            uint8_t remoteTareRequests = consumeRemoteTareRequests();
 +#if HDS_ENABLE_HDS_DRS
 +          hdsDrsPrepareManualTare();
@@ -4335,7 +4337,7 @@ index 305e028..c1e4f43 100644
            bool tareDone = tareScaleWhenAdcReady("remote tare", true);
            if (tareDone) {
              Serial.print("Tare by remote command");
-@@ -2734,10 +2929,130 @@ void chargingOLED(int perc, float voltage) {
+@@ -2776,12 +2971,132 @@ void chargingOLED(int perc, float voltage) {
  }
  
  
@@ -4439,8 +4441,7 @@ index 305e028..c1e4f43 100644
 +
  void updateOled() {
    const AppPromptState promptFrame = snapshotAppPrompt();
--  const bool showPrompt = promptFrame.active && appTextScreenAvailable();
-   const unsigned long frameNow = millis();
++  const unsigned long frameNow = millis();
 +#if HDS_ENABLE_HDS_DRS
 +  const bool drsActive = hdsDrsIsActive();
 +  if (drsActive && b_shutdownFailBle && frameNow - t_shutdownFailBle >= 3000) {
@@ -4452,6 +4453,7 @@ index 305e028..c1e4f43 100644
 +      (!drsActive || stockWeight <= OVER_WEIGHT);
 +  const bool showDrs = drsActive && !showPrompt && !b_debug && !b_about &&
 +      !b_adc_recovery_active && stockWeight <= OVER_WEIGHT;
++  const bool showStock = !showDrs && !b_debug && !b_adc_recovery_active;
 +  const bool showRecipe = showDrs && hdsDrsSelectedRecipe();
 +  const bool hadCue = drsGuideCueScroll.visible;
 +  const auto lastCueStep = drsGuideCueScroll.generation;
@@ -4460,14 +4462,16 @@ index 305e028..c1e4f43 100644
 +  const int cueX = cue ? drsCueX(frameNow) : 0;
 +  const bool cueMoved = cue && cueX != drsCueX(t_oled_refresh);
 +#else
-+  const float stockWeight = f_displayedValue;
-+  const bool showPrompt = promptFrame.active && appTextScreenAvailable();
+   const float stockWeight = f_displayedValue;
+   const bool showStock = !b_debug && !b_adc_recovery_active;
+   const bool showPrompt = promptFrame.active && appTextScreenAvailable();
+-  const unsigned long frameNow = millis();
 +  constexpr bool cueChanged = false, cueMoved = false;
 +#endif
    const bool promptChanged = showPrompt != appPromptScrollState.visible ||
      (showPrompt && promptFrame.displayGeneration != appPromptScrollState.generation);
    if (promptChanged) {
-@@ -2752,8 +3067,11 @@ void updateOled() {
+@@ -2796,8 +3111,11 @@ void updateOled() {
    const int promptX = appPromptTextX(appPromptScrollState, promptWidth, LCDWidth, frameNow);
    const bool scrollMoved = showPrompt && promptX !=
      appPromptTextX(appPromptScrollState, promptWidth, LCDWidth, t_oled_refresh);
@@ -4480,7 +4484,7 @@ index 305e028..c1e4f43 100644
  
  #if HDS_ENABLE_ENERGY_MENU
      const bool oledRedraw = energyPolicy.featureEnabled(EnergyFeature::OledRedraw);
-@@ -2767,6 +3085,19 @@ void updateOled() {
+@@ -2811,6 +3129,19 @@ void updateOled() {
          signature = mixEnergyDisplayText(signature, promptFrame.text);
          signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(promptX));
        }
@@ -4500,7 +4504,18 @@ index 305e028..c1e4f43 100644
        if (!energyRuntime.oledFrames.shouldRender(
              true, signature, frameNow, 1000)) {
          return;
-@@ -2782,30 +3113,37 @@ void updateOled() {
+@@ -2821,6 +3152,10 @@ void updateOled() {
+     const auto weighingFrame = showStock
+         ? prepareWeighingFrame(stockWeight, showPrompt ? 0 : stopWatch.elapsed(), b_timeOnTop)
+         : WeighingFrame{};
++#if HDS_ENABLE_HDS_DRS
++    if (showDrs) u8g2.setFont(FONT_S);
++    const int buttonIndicatorWidth = showDrs ? u8g2.getStrWidth(">") : 0;
++#endif
+     u8g2.firstPage();
+     do {
+       if (b_screenFlipped)
+@@ -2829,11 +3164,18 @@ void updateOled() {
          u8g2.setDisplayRotation(U8G2_R2);
        u8g2.setFontMode(1);
        u8g2.setDrawColor(1);
@@ -4513,7 +4528,7 @@ index 305e028..c1e4f43 100644
 +      if (showDrs) {
 +        if (drsUi.confirming) drsDrawConfirmation();
 +        else drawDrsOledPage(frameNow, recipeFrame, cueX);
-+        drawMenuButtonIndicators();
++        drawMenuButtonIndicators(buttonIndicatorWidth);
 +      } else
 +#endif
 +      {
@@ -4521,13 +4536,11 @@ index 305e028..c1e4f43 100644
 +          if (b_adc_recovery_active) {
 +            drawAdcRecovery();
 +          } else if (showPrompt) {
-             drawWeightAt(f_displayedValue, LCDHeight - 30);
+             drawWeight(weighingFrame, LCDHeight - 30);
              u8g2.setFont(u8g2_font_6x10_tr);
              u8g2.drawStr(promptX, LCDHeight - 16, promptFrame.text);
-           } else {
--            drawWeight(f_displayedValue);
-+            drawWeight(stockWeight);
-             drawTime();
+@@ -2842,17 +3184,17 @@ void updateOled() {
+             drawTime(weighingFrame);
            }
          }
 -      }
@@ -4552,7 +4565,7 @@ index 305e028..c1e4f43 100644
        drawShutdownFail();
        drawAbout();
        drawDebug();
-@@ -2814,6 +3152,178 @@ void updateOled() {
+@@ -2861,6 +3203,178 @@ void updateOled() {
    }
  }
  
@@ -4733,10 +4746,10 @@ index 305e028..c1e4f43 100644
      u8g2.setFont(FONT_S);
 diff --git a/tools/test_hds_drs_ble.h b/tools/test_hds_drs_ble.h
 new file mode 100644
-index 0000000..9c307ad
+index 0000000000000000000000000000000000000000..37c6182442dde59e9b7a45d816dd6d5276778723
 --- /dev/null
 +++ b/tools/test_hds_drs_ble.h
-@@ -0,0 +1,234 @@
+@@ -0,0 +1,256 @@
 +#pragma once
 +
 +#include "hds_drs_wire.h"
@@ -4744,7 +4757,12 @@ index 0000000..9c307ad
 +DrsWire::Session drsSession;
 +unsigned long drsLastFrame;
 +uint8_t drsFrameId, drsGuideBrewChoice, drsInbox[DrsWire::maxWrite], drsInboxSize;
-+uint16_t connId = 9, drsSubscriber = 0xffff;
++volatile std::atomic<uint16_t> connId{9};
++volatile uint16_t drsSubscriber = 0xffff;
++constexpr uint8_t BLE_GAP_ROLE_SLAVE = 1;
++struct BLECharacteristic {};
++struct ble_gap_conn_desc { uint16_t conn_handle; uint8_t role; };
++void onSubscribe(BLECharacteristic *, ble_gap_conn_desc *, uint16_t);
 +uint32_t drsInboxGeneration, bleFff4ConnectionGeneration, drsSubscription, drsActiveSubscription;
 +struct { uint32_t bootId = 123; } drsGuideTransferShared;
 +struct Characteristic { uint16_t getHandle() const { return 42; } } characteristic;
@@ -4801,6 +4819,23 @@ index 0000000..9c307ad
 +
 +inline void serviceDrsBle();
 +inline bool drsWebsocketWeightDue(unsigned long tick, unsigned long interval);
++
++void testDrsSubscription() {
++  ble_gap_conn_desc peer{8, BLE_GAP_ROLE_SLAVE};
++  drsInboxSize = 1;
++  const auto initial = drsSubscription;
++  onSubscribe(nullptr, nullptr, 1);
++  onSubscribe(nullptr, &peer, 1);
++  peer = {9, 0};
++  onSubscribe(nullptr, &peer, 1);
++  assert(drsSubscriber == 0xffff && drsInboxSize == 1 && drsSubscription == initial);
++  peer.role = BLE_GAP_ROLE_SLAVE;
++  onSubscribe(nullptr, &peer, 1);
++  assert(drsSubscriber == 9 && !drsInboxSize && drsSubscription == initial + 1);
++  drsInboxSize = 1;
++  onSubscribe(nullptr, &peer, 0);
++  assert(drsSubscriber == 0xffff && !drsInboxSize && drsSubscription == initial + 2);
++}
 +
 +void testDrsWholeFrames() {
 +  uint8_t chunk[DrsWire::maxWrite + 1] = {1, DrsWire::Chunk, 1, 1, 0};
@@ -4973,10 +5008,10 @@ index 0000000..9c307ad
 +}
 diff --git a/tools/test_hds_drs_extraction.py b/tools/test_hds_drs_extraction.py
 new file mode 100644
-index 0000000..bdc7896
+index 0000000000000000000000000000000000000000..1cc57ca099e60e7ff4b8864ac3d6ef32d1668074
 --- /dev/null
 +++ b/tools/test_hds_drs_extraction.py
-@@ -0,0 +1,775 @@
+@@ -0,0 +1,778 @@
 +import os
 +import re
 +import shutil
@@ -5000,6 +5035,7 @@ index 0000000..bdc7896
 +)
 +
 +GLOBALS = r"""
++#include <atomic>
 +#include <cassert>
 +#include <cmath>
 +#include <cstdio>
@@ -5101,7 +5137,7 @@ index 0000000..bdc7896
 +  b_wifiOnBoot, b_ble_enabled, deviceConnected, b_btnFuncWhileConnected, b_requireHeartBeat,
 +  b_autoSleep, b_quickBoot, b_timeOnTop;
 +float f_batteryVoltage, f_maxDriftCompensation;
-+bool drsApiBle = false;
++volatile std::atomic<bool> drsApiBle{false};
 +
 +class AsyncWebSocketClient {
 +public:
@@ -5683,6 +5719,7 @@ index 0000000..bdc7896
 +  assert(websocket.frame.find("\"shot_id\":" + std::to_string(finished.shotTiming.id) + ",\"phase\":3") != std::string::npos);
 +  hdsDrsRequestBrewStart();
 +  assert(snapshot().shotPhase == DrsShotPhase::Idle && !drsBrewResult.valid);
++  testDrsSubscription();
 +  testBleDiagnostics();
 +}
 +"""
@@ -5700,6 +5737,7 @@ index 0000000..bdc7896
 +    ble = (ROOT / "include" / "hds_drs_ble.h").read_text(encoding="utf-8")
 +    ble_transport = [
 +        '#include "test_hds_drs_ble.h"',
++        re.search(r"^  void onSubscribe\(.*?^  \}", ble, re.M | re.S).group().replace(" override", ""),
 +        ble[ble.index("inline bool drsBleButtons"):ble.index("struct DrsJsonReader")],
 +        ble[ble.index("struct __attribute__((packed)) DrsFrame"):],
 +    ]
@@ -5754,7 +5792,7 @@ index 0000000..bdc7896
 +    main()
 diff --git a/tools/test_hds_drs_guide.cpp b/tools/test_hds_drs_guide.cpp
 new file mode 100644
-index 0000000..edb2713
+index 0000000000000000000000000000000000000000..edb271379348b24136a4093499de5e4644210f37
 --- /dev/null
 +++ b/tools/test_hds_drs_guide.cpp
 @@ -0,0 +1,217 @@
@@ -5977,7 +6015,7 @@ index 0000000..edb2713
 +}
 diff --git a/tools/test_hds_drs_guide_scenarios.h b/tools/test_hds_drs_guide_scenarios.h
 new file mode 100644
-index 0000000..a26989b
+index 0000000000000000000000000000000000000000..a26989bf883e263ace5531365df4c2dbd8a8a02a
 --- /dev/null
 +++ b/tools/test_hds_drs_guide_scenarios.h
 @@ -0,0 +1,280 @@
@@ -6263,10 +6301,10 @@ index 0000000..a26989b
 +#endif
 diff --git a/tools/test_hds_drs_guide_transfer.py b/tools/test_hds_drs_guide_transfer.py
 new file mode 100644
-index 0000000..f88ee9e
+index 0000000000000000000000000000000000000000..8d56072cd0e3f31c8225bfe89ef1c43cee5d0ae6
 --- /dev/null
 +++ b/tools/test_hds_drs_guide_transfer.py
-@@ -0,0 +1,667 @@
+@@ -0,0 +1,711 @@
 +from pathlib import Path
 +import os
 +import shutil
@@ -6340,6 +6378,20 @@ index 0000000..f88ee9e
 +bool wifiSetupBusy() { return wifiReserved; }
 +WS_CONTROL
 +
++struct { bool invalid; unsigned long lastSampleAt; } scaleSignal;
++constexpr unsigned long DEFAULT_SIGNAL_TIMEOUT_MS = 300;
++constexpr float f_displayedValue = 15.4f;
++unsigned long nowMs = 1000;
++unsigned broadcasts;
++unsigned long millis() { return nowMs; }
++void sendWebsocketWeightAll(float weight, unsigned long at) {
++  assert(weight == f_displayedValue && at == nowMs);
++  ++broadcasts;
++}
++void broadcastBrewStart(uint32_t mask) {
++WS_BREW_RESPONSE
++}
++
 +DrsWire::Session drsSession;
 +portMUX_TYPE bleFff4Mux = 0;
 +uint8_t drsInboxSize = 5;
@@ -6370,6 +6422,33 @@ index 0000000..f88ee9e
 +}
 +
 +void checkBrewStartQueue() {
++  scaleSignal = {false, 700};
++  broadcastBrewStart(WSP_DRS_BREW_START);
++  assert(broadcasts == 1);
++  scaleSignal.invalid = true;
++  broadcastBrewStart(WSP_DRS_BREW_START);
++  assert(broadcasts == 1);
++  scaleSignal.invalid = false;
++  b_adc_recovery_active = true;
++  broadcastBrewStart(WSP_DRS_BREW_START);
++  b_adc_recovery_active = false;
++  ++nowMs;
++  broadcastBrewStart(WSP_DRS_BREW_START);
++  assert(broadcasts == 1);
++  scaleSignal.lastSampleAt = nowMs;
++  broadcastBrewStart(WSP_DRS_TIMER_STOP);
++  b_softSleep = true;
++  broadcastBrewStart(WSP_DRS_BREW_START);
++  b_softSleep = false;
++  assert(broadcasts == 1);
++  broadcastBrewStart(WSP_DRS_BREW_START);
++  assert(broadcasts == 2);
++  nowMs = 10;
++  scaleSignal.lastSampleAt = nowMs - DEFAULT_SIGNAL_TIMEOUT_MS;
++  broadcastBrewStart(WSP_DRS_BREW_START);
++  ++nowMs;
++  broadcastBrewStart(WSP_DRS_BREW_START);
++  assert(broadcasts == 3);
 +  for (auto args : {"", "160", "16 20", "160  20", "160 20x", "-10 20", "10000 20", "160 09", "160 41"}) {
 +    assert(!wsDrsProfile(args).valid());
 +  }
@@ -6919,6 +6998,9 @@ index 0000000..f88ee9e
 +    menu = (ROOT / "include/menu.h").read_text(encoding="utf-8")
 +    source = source.replace("API_SWITCH", "void toggleDrsApi() {" + body(menu, "void toggleDrsApi()") + "}")
 +    source = source.replace("WS_CONTROL", pending).replace("DOSE_SETTER", dose_setter)
++    dispatch = body(websocket, "void processWsPendingCmds()")
++    response = dispatch.split("#if HDS_ENABLE_HDS_DRS && HDS_FEATURE_WEBSOCKET", 1)[1].split("#endif", 1)[0]
++    source = source.replace("WS_BREW_RESPONSE", response)
 +    with tempfile.TemporaryDirectory(prefix="hds-drs-guide-") as temporary:
 +        cpp = Path(temporary) / "transfer.cpp"
 +        binary = cpp.with_suffix(".exe" if os.name == "nt" else "")
@@ -6936,7 +7018,7 @@ index 0000000..f88ee9e
 +    main()
 diff --git a/tools/test_hds_drs_handoff.py b/tools/test_hds_drs_handoff.py
 new file mode 100644
-index 0000000..aeef491
+index 0000000000000000000000000000000000000000..aeef4917f0a7e5ee80b5de660859d9e21220102d
 --- /dev/null
 +++ b/tools/test_hds_drs_handoff.py
 @@ -0,0 +1,129 @@
@@ -7071,7 +7153,7 @@ index 0000000..aeef491
 +    main()
 diff --git a/tools/test_hds_drs_menu_chord.py b/tools/test_hds_drs_menu_chord.py
 new file mode 100644
-index 0000000..7c034da
+index 0000000000000000000000000000000000000000..7c034da3b2d146b725304ba60838dbfe9f0360e5
 --- /dev/null
 +++ b/tools/test_hds_drs_menu_chord.py
 @@ -0,0 +1,431 @@
@@ -7508,10 +7590,10 @@ index 0000000..7c034da
 +    main()
 diff --git a/tools/test_hds_drs_oled.py b/tools/test_hds_drs_oled.py
 new file mode 100644
-index 0000000..b530888
+index 0000000000000000000000000000000000000000..5651eb514e067273723f6a643971e3a9d4a94943
 --- /dev/null
 +++ b/tools/test_hds_drs_oled.py
-@@ -0,0 +1,785 @@
+@@ -0,0 +1,786 @@
 +from pathlib import Path
 +import re
 +import shutil
@@ -7562,7 +7644,7 @@ index 0000000..b530888
 +unsigned long t_tareStatus = 0, drsRecipeStartAt = 0;
 +bool b_extraction = false, b_debug = false, b_about = false, b_adc_recovery_active = false;
 +bool b_menu = false, b_calibration = false, b_ota = false, b_softSleep = false, b_bootTare = false;
-+bool b_shutdownFailBle = false, b_ble_enabled = false;
++bool b_shutdownFailBle = false, b_ble_enabled = false, b_timeOnTop = false;
 +bool drsEspressoAwaitingDrop = false;
 +bool b_u8g2Sleep = false;
 +int GPIO_power_on_with = 0;
@@ -7730,10 +7812,11 @@ index 0000000..b530888
 +  return static_cast<uint32_t>(f_displayedValue * 10) + (b_shutdownFailBle ? 1 : 0) +
 +         (b_adc_recovery_active ? 2 : 0);
 +}
-+void drawWeight(float value) { u8g2.drawStr(0, 0, value > OVER_WEIGHT ? "Over Weight" : "Stock"); }
-+void drawWeightAt(float value, int) { drawWeight(value); }
++using WeighingFrame = float;
++WeighingFrame prepareWeighingFrame(float value, unsigned long, bool) { return value; }
++void drawWeight(float value, int = -1) { u8g2.drawStr(0, 0, value > OVER_WEIGHT ? "Over Weight" : "Stock"); }
 +void drawAdcRecovery() { u8g2.drawStr(0, 0, "ADC Recover"); }
-+void drawTime() {}
++void drawTime(float) {}
 +void drawBattery(unsigned long) {}
 +void drawButton() {}
 +void drawBle(unsigned long) {}
@@ -7783,7 +7866,8 @@ index 0000000..b530888
 +    assert "menuDrsEspressoStart" not in menu
 +    controls = (ROOT / "include" / "hds_drs_standalone.h").read_text(encoding="utf-8")
 +    source += "inline bool drsStoppedEarly() {" + body(controls, "inline bool drsStoppedEarly()") + "}\n"
-+    source += "void drawMenuButtonIndicators() {" + body(menu, "void drawMenuButtonIndicators()") + "}\n"
++    indicators = "void drawMenuButtonIndicators(int width)"
++    source += indicators + " {" + body(menu, indicators) + "}\n"
 +    for signature in (
 +        "uint32_t mixEnergyDisplaySignature(uint32_t signature, uint32_t value)",
 +        "uint32_t mixEnergyDisplayText(uint32_t signature, const char *text)",
@@ -8294,12 +8378,11 @@ index 0000000..b530888
 +        subprocess.run([str(binary)], check=True)
 +    print("DRS OLED priority, timed and weight-guided frames, result hold, target warning, and energy redraw passed")
 +
-+
 +if __name__ == "__main__":
 +    main()
 diff --git a/tools/test_hds_drs_plugin_contract.py b/tools/test_hds_drs_plugin_contract.py
 new file mode 100644
-index 0000000..3e0add7
+index 0000000000000000000000000000000000000000..3e0add7b432677bf7f71d73d7316ac0a99c9df86
 --- /dev/null
 +++ b/tools/test_hds_drs_plugin_contract.py
 @@ -0,0 +1,167 @@
@@ -8472,7 +8555,7 @@ index 0000000..3e0add7
 +    main()
 diff --git a/tools/test_hds_drs_storage.py b/tools/test_hds_drs_storage.py
 new file mode 100644
-index 0000000..beb38ad
+index 0000000000000000000000000000000000000000..beb38ada8070ac22fcc152c264996c76d7eba516
 --- /dev/null
 +++ b/tools/test_hds_drs_storage.py
 @@ -0,0 +1,230 @@
@@ -8707,7 +8790,7 @@ index 0000000..beb38ad
 +if __name__ == "__main__":
 +    main()
 diff --git a/tools/test_menu_memory_contract.py b/tools/test_menu_memory_contract.py
-index c222ddf..db81c64 100644
+index a41867a740212403d2a244fddf6161e36a46bff1..547210f1fb62397f01af2a785e274ae351c79c16 100644
 --- a/tools/test_menu_memory_contract.py
 +++ b/tools/test_menu_memory_contract.py
 @@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
