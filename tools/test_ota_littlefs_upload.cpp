@@ -1,5 +1,6 @@
 #include <atomic>
 #include <cassert>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -13,6 +14,7 @@ struct String : std::string {
 };
 
 bool pending, paused, canStore, mountable, mounted, corrupt, writeError;
+bool failPendingRead, failPausedRead, failClear;
 bool b_ota, b_pullOtaRunning, b_buttonChordSuppressUntilRelease, runtimePaused;
 bool success, reboot, square, circle;
 unsigned long now;
@@ -45,11 +47,26 @@ bool filesystemRecoveryStore(bool active) {
 
 struct Preferences {
   bool begin(const char *, bool) { return true; }
-  bool isKey(const char *) { return pending; }
-  bool getBool(const std::string &key, bool) { return key == "pending" ? pending : paused; }
-  bool clear() { pending = paused = false; return true; }
+  bool isKey(const char *) { return pending && !failPendingRead; }
+  bool getBool(const std::string &key, bool fallback) {
+    if (key == "pending") return failPendingRead ? fallback : pending;
+    return failPausedRead ? fallback : paused;
+  }
+  bool clear() {
+    if (failClear) return false;
+    pending = paused = false;
+    return true;
+  }
   void end() {}
 };
+
+bool filesystemReadFlag(const char *name, const char *key, bool &value) {
+  assert(strcmp(name, "ota_fs") == 0);
+  const bool isPending = strcmp(key, "pending") == 0;
+  assert(isPending || strcmp(key, "paused") == 0);
+  value = isPending ? pending : paused;
+  return isPending ? !failPendingRead : !failPausedRead;
+}
 
 struct {
   void setDisplayRotation(int) {}
@@ -122,6 +139,7 @@ void start(bool recovery = false) {
   littleFsUploadWork = false;
   webFilesystemReaders = 0;
   success = reboot = square = circle = b_ota = pending = paused = false;
+  failPendingRead = failPausedRead = failClear = false;
   runtimePaused = corrupt = writeError = false;
   mounted = webFilesystemReady = !recovery;
   filesystemRecoveryActive = recovery;
@@ -221,5 +239,35 @@ int main() {
     littleFsUploadStatus(&status);
     assert(status.status == (ok ? 201 : 400));
   }
+  start();
+  confirmUpload();
+  for (size_t offset = 0; offset < flash.size() && !reboot; offset += blockSize) sendBlock();
+  assert(reboot && success && !filesystemRecoveryActive);
+  start(true);
+  pending = failPendingRead = true;
+  confirmUpload();
+  sendBlock();
+  const bool refused = !writes && !success && filesystemRecoveryActive && pending;
+  if (!refused) std::fprintf(stderr, "Unreadable pending flag: %u unexpected writes\n", writes);
+  bool retained = true;
+  for (int fault = 0; fault < 3; ++fault) {
+    start(true);
+    pending = paused = true;
+    confirmUpload();
+    for (size_t offset = 0; offset < flash.size() && !reboot; offset += blockSize) {
+      if (offset + blockSize == flash.size()) {
+        failPausedRead = fault == 0;
+        failPendingRead = fault == 1;
+        failClear = fault == 2;
+      }
+      sendBlock();
+    }
+    if (!reboot || success || !filesystemRecoveryActive || !pending || !paused) {
+      std::fprintf(stderr, "Final metadata fault %d: success=%d recovery=%d pending=%d\n",
+                   fault, success, filesystemRecoveryActive.load(), pending);
+      retained = false;
+    }
+  }
   delete littleFsUpload;
+  return refused && retained ? 0 : 1;
 }

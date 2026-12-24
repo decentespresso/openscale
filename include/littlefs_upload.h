@@ -23,6 +23,13 @@ struct LittleFsUpload {
   unsigned long heldAt = 0;
   unsigned long startedAt = millis();
 
+  bool signedStateAllowsUpload(bool &paused) const {
+    bool pending;
+    return filesystemReadFlag("ota_fs", "pending", pending) &&
+           filesystemReadFlag("ota_fs", "paused", paused) &&
+           (!pending || (paused && filesystemRecoveryActive.load()));
+  }
+
   bool prepare() {
     partition = esp_partition_find_first(ESP_PARTITION_TYPE_DATA,
                                          ESP_PARTITION_SUBTYPE_DATA_SPIFFS, "spiffs");
@@ -30,12 +37,8 @@ struct LittleFsUpload {
         memcmp(block + 8, "littlefs", 8) != 0 || webFilesystemReaders.load()) {
       return false;
     }
-    Preferences state;
-    if (!state.begin("ota_fs", false)) return false;
-    const bool pending = state.isKey("pending") && state.getBool("pending", true);
-    const bool paused = filesystemRecoveryActive.load() && state.getBool("paused", false);
-    state.end();
-    if (pending && !paused) return false;
+    bool paused;
+    if (!signedStateAllowsUpload(paused)) return false;
     if (!filesystemRecoveryStore(true)) return false;
     webFilesystemReady.store(false);
     LittleFS.end();
@@ -50,11 +53,16 @@ struct LittleFsUpload {
       return false;
     }
     LittleFS.end();
-    Preferences state;
-    if (!state.begin("ota_fs", false)) return false;
-    const bool cleared = !state.getBool("paused", false) || state.clear();
-    state.end();
-    return cleared && filesystemRecoveryStore(false);
+    bool paused;
+    if (!signedStateAllowsUpload(paused)) return false;
+    if (paused) {
+      Preferences state;
+      if (!state.begin("ota_fs", false)) return false;
+      const bool cleared = state.clear();
+      state.end();
+      if (!cleared) return false;
+    }
+    return filesystemRecoveryStore(false);
   }
 
   bool writeBlock() {

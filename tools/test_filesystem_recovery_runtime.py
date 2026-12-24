@@ -71,7 +71,7 @@ def main():
 #define CONFIG_APP_ROLLBACK_ENABLE 1
 using String = std::string;
 volatile std::atomic<bool> filesystemRecoveryActive{false}, webFilesystemReady{true};
-std::map<String, bool> nvs;
+std::map<String, uint8_t> nvs;
 std::map<String, String> strings;
 std::map<String, uint32_t> numbers;
 std::vector<String> events;
@@ -82,6 +82,19 @@ bool b_ota = true;
 bool pauseReady = true;
 bool otaRuntimeIsPaused() { return pauseReady; }
 const int ESP_OK = 0;
+using esp_err_t = int;
+using nvs_handle_t = String;
+const int NVS_READONLY = 0, ESP_ERR_NVS_NOT_FOUND = 1;
+int nvs_open(const char *name, int, nvs_handle_t *handle) {
+  *handle = name;
+  return storageOk ? ESP_OK : -1;
+}
+int nvs_get_u8(nvs_handle_t handle, const char *key, uint8_t *out) {
+  if (!nvs.count(handle + key)) return ESP_ERR_NVS_NOT_FOUND;
+  *out = nvs.at(handle + key);
+  return ESP_OK;
+}
+void nvs_close(nvs_handle_t) {}
 const int HDS_OTA_FORWARD_RECOVERY_VERSION = 1;
 bool pullOtaShaLooksValid(const String &value) {
   return value.size() == 64 && value.find_first_not_of("0123456789abcdef") == String::npos;
@@ -194,6 +207,16 @@ void reset() {
     source += r'''
 int main() {
   const String buildA(64, 'a'), buildB(64, 'b');
+  reset();
+  filesystemRecoveryLoad();
+  assert(!filesystemRecoveryActive.load());
+  nvs["ota_recoveryactive"] = 2;
+  filesystemRecoveryLoad();
+  assert(filesystemRecoveryActive.load());
+  reset();
+  storageOk = false;
+  filesystemRecoveryLoad();
+  assert(filesystemRecoveryActive.load());
   reset();
   pauseReady = false;
   assert(!pullOtaResumePendingLittleFs() && attempts == 0);
