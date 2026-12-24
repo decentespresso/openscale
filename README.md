@@ -23,6 +23,7 @@ After this, one can simply use `$pio run -t upload` and platformio will build an
 # Planned for 3.1.19 (unreleased)
 
 - The scale checks fresh weight readings before taring or sending data. Calibration and saved settings are better protected when storage reads or writes fail.
+- [Grind by Weight](plugins/grind-by-weight/README.md) adds an adjustable maximum grind rate. For Bluetooth control, install [Tasmota Auto Doser v2.0.1](https://github.com/decentespresso/tasmota-auto-doser/releases/tag/v2.0.1) on the plug, not the scale. Test with a lamp before connecting the grinder.
 - WiFi setup and reconnection, BLE notifications, and USB command handling now work more reliably when connections change or the scale is busy.
 - [Weigh and Save](plugins/default-web-apps/assets/Weigh_Save/) adds each reading without rebuilding the history table. Install the matching app files to get this change.
 - [Browser app-file uploads](docs/wifi-ota.md) require confirmation on the scale. This manual path is unsigned. Use a trusted network and a matching `littlefs.bin`; signed WiFi updates remain the recommended path.
