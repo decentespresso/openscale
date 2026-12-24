@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import shutil
 import tempfile
+from unittest import TestCase
 from unittest.mock import patch
 
 import configure_custom_build as builder
@@ -43,6 +44,10 @@ def checkStockAssets(root):
     sentinel = customData / "index.html"
     sentinel.write_bytes(b"custom")
     (root / "custom-build.json").write_bytes(b"not a stock input")
+    with patch.object(builder, "ROOT", customData.resolve()):
+        with TestCase().assertRaisesRegex(ValueError, "firmware checkout"):
+            stageStockAssets(root)
+    assert not (workspace / "stock-data").exists()
     with patch.object(builder, "ROOT", root.resolve()):
         stock = stageStockAssets(root)
         assert stock == workspace / "stock-data"

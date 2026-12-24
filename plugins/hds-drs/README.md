@@ -4,7 +4,7 @@ SofronioDRS adds pour-over and espresso extraction screens to OpenScale and
 a WiFi dashboard at `/apps/hds-drs/`. You can use extraction on the scale with
 WiFi off.
 
-Standard 3.2.0 includes SofronioDRS. It starts off on a new scale. Choose
+Standard 3.2.0 includes SofronioDRS, disabled on a new scale. Choose
 **SofronioDRS > Enable DRS** to use it instead of Grind by Weight or Pressensor.
 Updating keeps your existing selection. In a custom build, select the
 SofronioDRS plugin to include the feature and its matching app files.
@@ -12,8 +12,9 @@ SofronioDRS plugin to include the feature and its matching app files.
 ## On-scale WiFi dashboard (main)
 
 The standard build and custom builds with DRS serve the 57-recipe dashboard
-at `/apps/hds-drs/` when the DRS API is set to WiFi. The home page hides the
-link when the API is set to BLE.
+at `/apps/hds-drs/` when the DRS API is set to WiFi. The default web apps
+hide the link when the API is set to BLE.
+
 It uses the scale's same-origin `/snapshot` WebSocket and
 `/api/drs/brew-config`, not Web Bluetooth. It reconnects without replaying
 brew commands. Recipe profiles and system fonts replace the external photos
@@ -643,8 +644,8 @@ report the recipe `dose_g`, current `cue`, and optional `pace_g_s`.
 - Requires `webserver`, `websocket`, and `littlefs`.
 - Supports `main`, `v3.1.18`, and `v3.1.17`. On these refs, it can share a build with
   `pressensor`, `grind-by-weight`, `energy-menu`, and `default-web-apps`.
-- Dashboard-controlled OLED guidance requires a custom build with the
-  updated `main` or `v3.1.18` DRS patch. On `v3.1.17` the
+- Dashboard-controlled OLED guidance is built into standard 3.2.0 and
+  works in custom builds with DRS on `main` or `v3.1.18`. On `v3.1.17` the
   browser editor, history, and reference overlay still work; scale transfer
   is unavailable.
 - Older guided builds still accept basic recipes. Mixed step timing, cues,
