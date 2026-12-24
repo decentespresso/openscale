@@ -48,11 +48,12 @@ unsigned long t_oled_refresh = 0, i_oled_print_interval = 100;
 int i_adc_recovery_count = 0;
 constexpr int ADC_ERROR_RECOVERY_COUNT = 2;
 constexpr unsigned long DEFAULT_SIGNAL_TIMEOUT_MS = 300;
-struct { unsigned long lastSampleAt; uint32_t lastConversionSequence; } scaleSignal;
+struct { unsigned long lastWeightAt; bool hasDisplayWeight; } scaleSignal;
 int recoveryFrames = 0, pressensorCells = 0;
 const char *recoveryText = "";
 bool checkScale = false;
 int weightFrames = 0;
+float shownWeight = 0;
 bool saturated = false;
 bool scaleRangeFaultActive() { return saturated; }
 const char *getAdcRecoveryDisplayText();
@@ -87,7 +88,7 @@ struct {
   void setDrawColor(int) {}
   int getStrWidth(const char *text) { widthReads++; return static_cast<int>(std::strlen(text)) * 6; }
   void drawStr(int x, int y, const char *text) {
-    if (y == 20 || y == 32) {
+    if (y == 20) {
       recoveryText = text;
       recoveryFrames++;
       return;
@@ -119,9 +120,9 @@ long map(long x, long inMin, long inMax, long outMin, long outMax) {
 #define AM() (LCDHeight / 2)
 void drawPressensorCell(int, int, const char *, const char *) { pressensorCells++; }
 void drawPressensorSmall(int, int, const char *) {}
-struct WeighingFrame {};
-WeighingFrame prepareWeighingFrame(float, unsigned long, bool) { return {}; }
-void drawWeight(WeighingFrame, int = -1) { ++weightFrames; }
+using WeighingFrame = float;
+WeighingFrame prepareWeighingFrame(float weight, unsigned long, bool) { return weight; }
+void drawWeight(WeighingFrame weight, int = -1) { ++weightFrames; shownWeight = weight; }
 void drawTime(WeighingFrame) {}
 void drawBattery(unsigned long) {}
 void drawButton() {}
@@ -249,28 +250,40 @@ void testTransientAdc(bool redraw) {
   connected = true;
   b_adc_recovery_active = false;
   i_adc_recovery_count = 0;
-  now = 10000;
-  scaleSignal = {now, 1};
+  now = ~0UL - 150;
+  scaleSignal = {now, true};
+  f_displayedValue = 99.9f;
   t_oled_refresh = now - 100;
   updateOled();
-  const int initial = weightFrames;
+  assert(shownWeight == 99.9f);
   for (int rejected : {1, 4}) {
     saturated = b_adc_recovery_active = true;
-    const int before = weightFrames;
+    const float prior = shownWeight;
+    const int heldFrom = weightFrames;
     for (int n = 1; n <= rejected; ++n) {
       now += 100;
       updateOled();
-      assert(weightFrames == before);
-      assert(!std::strcmp(recoveryText, n <= 3 ? "--" : "ADC RANGE"));
-      assert(checkScale == (n > 3));
+      assert(weightFrames > heldFrom && shownWeight == prior);
+      assert(!std::strcmp(recoveryText, n < 3 ? "" : "ADC RANGE"));
+      assert(checkScale == (n >= 3));
     }
     now += 100;
     saturated = b_adc_recovery_active = false;
-    scaleSignal.lastSampleAt = now;
+    scaleSignal.lastWeightAt = now;
+    scaleSignal.hasDisplayWeight = true;
+    f_displayedValue += 1.0f;
+    const int before = weightFrames;
     updateOled();
     assert(weightFrames == before + 1 && !checkScale && !*recoveryText);
+    assert(shownWeight == f_displayedValue);
   }
-  assert(weightFrames == initial + 2);
+  scaleSignal.hasDisplayWeight = false;
+  saturated = b_adc_recovery_active = true;
+  now += 100;
+  updateOled();
+  assert(checkScale && !std::strcmp(recoveryText, "ADC RANGE"));
+  saturated = b_adc_recovery_active = false;
+  f_displayedValue = 0;
 }
 
 int main() {

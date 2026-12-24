@@ -196,7 +196,7 @@ and `tools/test_tare_freshness_runtime.py`.
 
 The shared USB/BLE ADS debug packet keeps its 41-byte framing and checksum. Byte 24 is the raw reset reason captured at boot. Bytes 25-37 are zero-filled because the current library does not precompute stats. Byte 38 bit 0 describes the last raw conversion even after discarding its sample window, which clears the driver's range flag but retains the raw value. A timeout sets bit 1 independently.
 
-Reject invalid samples immediately. While the last valid conversion is at most 300 ms old, show `--` instead of a weight or a fault message. Without a prior valid sample, after that window or after a failed recovery, show `ADC RANGE` for a recent signed 24-bit limit. Missing conversions use `ADC RECOVER` or `ADC ERROR`. The first accepted sample clears the warning without a button press. This does not rearm the grinder or bypass the fresh startup tare.
+Reject invalid samples immediately. Only the OLED can hold the last good weight, until 300 ms after the sample. Tare, failed recovery and startup without a good weight do not use that hold. Repeated bad samples never extend it. Show `ADC RANGE` for a recent signed 24-bit limit and `ADC RECOVER` or `ADC ERROR` for missing conversions. The first accepted sample clears the warning without a button press. This does not rearm the grinder or bypass the fresh startup tare.
 
 ## Scale-Top Taps
 

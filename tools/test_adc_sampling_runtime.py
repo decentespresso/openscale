@@ -207,6 +207,7 @@ void checkTemporaryLoss() {
     now = ULONG_MAX - 150;
     scale.powerUp();
     assert(scale.update() && acceptScaleReading(0));
+    const auto lastGood = scaleSignal.lastSampleAt;
     const unsigned before = sent;
     for (int n = 1; n <= badReadings; ++n) {
       delay(100);
@@ -217,8 +218,9 @@ void checkTemporaryLoss() {
       assert(!acceptScaleReading(scale.info.rawValue));
       sendWeights();
       assert(scaleSignal.invalid && b_adc_recovery_active && sent == before);
+      assert(scaleSignal.lastSampleAt == lastGood);
       assert(!remote && !b_tareByButton && !powerCycles && !commits);
-      assert(!std::strcmp(getAdcRecoveryDisplayText(), n <= 3 ? "" : "ADC RANGE"));
+      if (n >= 3) assert(!std::strcmp(getAdcRecoveryDisplayText(), "ADC RANGE"));
     }
     delay(100);
     checkScaleSignalBeforeTare();
