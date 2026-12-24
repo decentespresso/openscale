@@ -107,9 +107,16 @@ time and weight follow the ratio. In the preview, the weight plan sits
 beside the recipe values below the photo.
 Dashed espresso lines are estimates.
 
-On a 4 KiB block filesystem the main test image (DRS only, with the
-launcher and gzip siblings) used 112 non-erased blocks, 448 KiB in total.
-This fills the 448 KiB plugin budget. Recheck the image size after changes.
+The ESP32-S3 custom build with DRS used 54,400 more program flash bytes
+and 3,096 more static RAM bytes than the same build with WiFi, web server,
+WebSocket and LittleFS but no plugin. The firmware image grew by 57,328
+bytes. The plugin budgets are 64 KiB of flash and 3.5 KiB of static RAM.
+
+The main DRS-only test image with launcher and gzip siblings used 106
+non-erased 4 KiB blocks (424 KiB). An earlier test used all 112 blocks of
+the 448 KiB estimate. The default apps alone used 100 blocks (400 KiB);
+both together used 204 (816 KiB). Recheck the actual images after changes.
+These estimates do not change the partition layout or measure runtime heap.
 
 After editing shared dashboard sources in `external/`, run
 `node plugins/hds-drs/build_wifi.cjs` and check with `--check`.
