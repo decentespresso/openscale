@@ -165,7 +165,7 @@ def main():
     assert '"Relink", customBuildRelinkMenu' in menu
     assert "getMenuSize(connectionsMenu) - (customBuildRelinkAvailable() ? 0 : 1)" in menu
     assert menu.count("currentMenuSize = connectionsMenuSize();") == 2
-    require("src/hds.ino", '#include "custom_build_ota.h"')
+    require("src/hds.ino", '#include "custom_build_ota.h"\n#elif HDS_CUSTOM_BUILD\n#include "custom_ota_public_key.h"\n#endif')
     require(".github/workflows/custom-build.yml", "HDS_CUSTOM_OTA_SIGNING_KEY_PEM")
     release = require(".github/workflows/release.yml", "python tools/write_custom_ota_public_key_header.py")
     assert "HDS_CUSTOM_OTA_SIGNING_KEY_PEM" not in release

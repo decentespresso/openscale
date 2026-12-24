@@ -341,10 +341,13 @@ def main():
     assert serviceCatalog["firmware"]["v3.1.14-preview.3"]["custom_version"] == "3.1.14-preview.3-custom"
     assert customBuild.customFirmwareVersion("v3.1.14-preview.4", "") == "3.1.14-preview.4-custom"
     assert serviceCatalog["firmware"]["v3.1.14-preview.4"]["custom_version"] == "3.1.14-preview.4-custom"
-    assert customBuild.customFirmwareVersion(
-        "main", '#define HDS_FIRMWARE_VERSION "3.1.16"'
-    ) == "3.1.16-main-custom"
-    assert serviceCatalog["firmware"]["main"]["custom_version"] == "3.1.18-main-custom"
+    for base, tag in (("3.1.16", "3.1.15"), ("9.8.7", "4.5.6")):
+        header = f'#define HDS_FIRMWARE_VERSION "{base}"'
+        assert customBuild.customFirmwareVersion("main", header) == f"{base}-main-custom"
+        assert customBuild.customFirmwareVersion(f"v{tag}", header) == f"{tag}-custom"
+    config = (customBuild.ROOT / "include/config.h").read_text(encoding="utf-8")
+    base = customBuild.DEFAULT_FIRMWARE_VERSION_PATTERN.search(config).group(1)
+    assert serviceCatalog["firmware"]["main"]["custom_version"] == f"{base}-main-custom"
     assert customBuild.customFirmwareVersion(
         "v3.1.14-preview.1", '#define HDS_FIRMWARE_VERSION "3.1.14-preview.1"'
     ) == "3.1.14-preview.1-custom"

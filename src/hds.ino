@@ -50,6 +50,8 @@ static bool grinderAutoTareScale();
 #include "pull_ota.h"
 #include "ota_rollback.h"
 #include "custom_build_ota.h"
+#elif HDS_CUSTOM_BUILD
+#include "custom_ota_public_key.h"
 #endif
 
 

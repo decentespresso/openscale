@@ -40,6 +40,7 @@ Do not add an environment merely because it exists. Changes limited to ADS1232 b
 - `ELEGANTOTA_USE_ASYNC_WEBSERVER=1` is set; `ElegantOTA.loop()` runs in `loop()`.
 - PlatformIO applies the browser checksum and restart-message backport to the pinned [ElegantOTA 3.1.7 portal](https://github.com/ayushsharma82/ElegantOTA/tree/3.1.7) in each environment's project-local library directory. It verifies the upstream HTML before patching and does not modify the shared package cache.
 - `include/hds_features.h` keeps the normal `esp32s3` feature defaults. `esp32s3-custom` reads `custom-build.json` through `tools/configure_custom_build.py` and stages generated headers and filesystem data under `.pio.nosync`.
+- The generated `custom_ota_public_key.h` also carries the combination hash. Include it for Menu About in custom builds without Pull OTA, including the minimal build. This does not enable OTA or WiFi.
 - `tools/build_custom_firmware.py` resolves an allowed firmware ref to an exact commit, verifies the exact trusted builder commit, builds in a temporary checkout, applies plugin dependencies before dependents, and publishes firmware, LittleFS, dependency, and provenance artifacts only after the full build succeeds. It injects the trusted builder's custom configurator and version generator into the source checkout and rejects source revisions without the compatible `esp32s3-custom` hooks.
 - `tools/build_custom_firmware.py --verify-plugin-environment esp32s3-<plugin-id>` applies one selected target plugin and its dependencies in an isolated checkout, runs its matching contract scripts, and builds its dedicated validation environment without publishing artifacts.
 - Custom builds inject a version ending in `-custom`. A stable tag such as `v3.1.14` reports `3.1.14-custom`; `main` appends `-main-custom` to the version declared in `include/config.h`, distinguishing development builds in saved builds and the About menu.
@@ -88,8 +89,8 @@ the energy-menu build and `build\normal-core` for the normal build, setting
 The builder derives tagged versions from the tag rather than the source header. `v3.1.14` produces `3.1.14-custom`; `v3.1.14-preview.3` produces `3.1.14-preview.3-custom`. Custom preview builds have their own signed manifests and combination hashes. The non-custom preview.3 release has no signed rollback manifest; official preview.4 has signed firmware/LittleFS recovery assets.
 
 A complete stable release advances the base version in `include/config.h` before
-freezing its candidate. The `3.1.18` candidate requires `3.1.18-main-custom` for
-main custom builds; `3.1.18-custom` remains gated on the real release tag.
+freezing its candidate. The `3.1.19` candidate requires `3.1.19-main-custom` for
+main custom builds; `3.1.19-custom` remains gated on the real release tag.
 Tagging does not update the header. Keep workflow version injection and regenerate
 affected catalogs after the base-version edit. See the completion requirements in
 `docs/AI_RELEASE_NOTES.md`; do not leave the old main version as the finished
