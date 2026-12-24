@@ -8,6 +8,7 @@
 #endif
 
 void initializeBootDisplay() {
+  installOledTransport();
   u8g2.begin();
   b_u8g2Sleep = false;
   u8g2.enableUTF8Print();

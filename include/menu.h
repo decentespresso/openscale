@@ -795,6 +795,7 @@ static inline float grinderClampDraft(float value, float minValue, float maxValu
 }
 
 static inline void grinderDrawNumberEditor(const char *title, float value, uint8_t selected, const char *unit) {
+  if (oledTransport.asleep) return;
   char valueLine[24];
   snprintf(valueLine, sizeof(valueLine), "%.1f%s Save", value, unit);
   invalidateEnergyOledFrame();
@@ -1241,6 +1242,7 @@ void calibration(int input) {
           b_calibrationZeroCaptured = false;
         }
         calibrationEnsureSampleWindow();
+        if (oledTransport.asleep) return;
         invalidateEnergyOledFrame();
         u8g2.firstPage();
         do {
@@ -1898,6 +1900,7 @@ void showMenu() {
 #if HDS_ENABLE_GRINDER
   if (grinderRenderPlugSelection()) return;
 #endif
+  if (oledTransport.asleep) return;
   if (renderMenuInfoPage()) return;
   const unsigned long now = millis();
   if (!menuFrameNeedsRender(now)) return;

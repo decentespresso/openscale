@@ -34,6 +34,8 @@ bool b_about = false, b_timeOnTop = false, b_adc_recovery_active = false;
 bool b_heartBeatIcon = false, usbConnected = false, batteryCharging = false;
 unsigned long t_tareStatus = 0, t_shutdownFailBle = 0, t_oled_refresh = 0;
 unsigned long currentTime = 0;
+constexpr unsigned long OLED_CHARGING_INTERVAL_MS = 500;
+struct { bool asleep = false; } oledTransport;
 int i_adc_recovery_count = 0, percent = 0;
 struct { uint32_t batterySampleSequence = 0; } powerCadence;
 struct { unsigned long elapsed() { return 0; } } stopWatch;
@@ -105,7 +107,11 @@ void checkStandby(unsigned long now, const unsigned char *expected) {
   t_oled_refresh = now - 1000;
   const bool previousCharging = b_is_charging;
   const int previousFrames = u8g2.frames;
-  chargingOLED(percent, 4.1f);
+  oledTransport.asleep = true;
+  chargingOLED();
+  assert(u8g2.frames == previousFrames);
+  oledTransport.asleep = false;
+  chargingOLED();
   assert(u8g2.frames == previousFrames + 1);
   assert(!u8g2.pageActive);
   assert(u8g2.bitmap == expected);
@@ -160,7 +166,7 @@ int main() {
   };
   for (int index = 0; index < 5; ++index) {
     currentTime = standbyTimes[index];
-    chargingOLED(percent, 3.4f);
+    chargingOLED();
     assert(u8g2.frames == previousFrames + index / 2 + 1);
     assert(u8g2.bitmap == standbyImages[index]);
   }
@@ -237,7 +243,7 @@ def main():
     ))
     battery_start = firmware.index("void drawBattery(unsigned long now)")
     functions += "\n" + firmware[battery_start:firmware.index("void drawAbout()", battery_start)]
-    functions += "\n" + extract_function(firmware, "void chargingOLED(int perc, float voltage)")
+    functions += "\n" + extract_function(firmware, "void chargingOLED()")
     with tempfile.TemporaryDirectory(prefix="battery-display-startup-") as directory:
         cpp = Path(directory) / "battery_display.cpp"
         binary = Path(directory) / ("battery-display.exe" if os.name == "nt" else "battery-display")

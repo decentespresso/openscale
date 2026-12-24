@@ -43,6 +43,7 @@ WifiSetupRuntime wifiSetupRuntime;
 
 #include "auto_off_activity.h"
 #include "energy_runtime_policy.h"
+#include "oled_transport.h"
 #include "pull_ota_target.h"
 #include "fuel_gauge.h"
 #if HDS_ENABLE_ENERGY_MENU
@@ -339,6 +340,8 @@ bool b_chargingOLED = true;
 bool b_heartBeatIcon = false; //debug ble heart icon
 unsigned long t_shutdownFailBle = 0;  //for popping up shut down fail due to ble is connected.
 bool b_shutdownFailBle = false;
+OledTransport oledTransport;
+constexpr unsigned long OLED_CHARGING_INTERVAL_MS = 500;
 // volatile: now also written from the AsyncTCP task (WS display/sleep commands).
 volatile bool b_u8g2Sleep = true;
 

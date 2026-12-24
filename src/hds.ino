@@ -2635,10 +2635,7 @@ void loop() {
 #endif
       if ((digitalRead(BATTERY_CHARGING) == LOW || usbPowerKeepsAwake()) && !b_calibration) {
         b_showChargingUI = b_chargingOLED;
-        if (b_chargingOLED) {
-          float perc = batteryPercent();
-          chargingOLED((int)perc, f_batteryVoltage);
-        }
+        if (b_chargingOLED) chargingOLED();
       } else {
         b_showChargingUI = false;
         bool b_usbDisconnected = false;
@@ -2780,9 +2777,10 @@ void updateOledChargingState() {
 #endif
 }
 
-void chargingOLED(int perc, float voltage) {
+void chargingOLED() {
+  if (oledTransport.asleep) return;
   const unsigned long now = millis();
-  if (now - t_oled_refresh >= 500) {
+  if (now - t_oled_refresh >= OLED_CHARGING_INTERVAL_MS) {
     t_oled_refresh = now;
     invalidateEnergyOledFrame();
     u8g2.firstPage();
@@ -2796,7 +2794,12 @@ void chargingOLED(int perc, float voltage) {
 void updateOled() {
   const unsigned long frameNow = millis();
   const bool refreshDue = frameNow - t_oled_refresh >= i_oled_print_interval;
-  if (refreshDue) updateOledOverlays(frameNow);
+  if (refreshDue) {
+    updateOledOverlays(frameNow);
+    updateOledChargingState();
+    t_oled_refresh = frameNow;
+  }
+  if (oledTransport.asleep) return;
   const AppPromptState promptFrame = snapshotAppPrompt();
   const float stockWeight = f_displayedValue;
   const bool showStock = !b_debug && !b_adc_recovery_active;
@@ -2817,13 +2820,10 @@ void updateOled() {
     appPromptTextX(appPromptScrollState, promptWidth, LCDWidth, t_oled_refresh);
   if (refreshDue || promptChanged || scrollMoved) {
     t_oled_refresh = frameNow;
-    updateOledChargingState();
+    if (!refreshDue) updateOledChargingState();
 
 #if HDS_ENABLE_ENERGY_MENU
     const bool oledRedraw = energyPolicy.featureEnabled(EnergyFeature::OledRedraw);
-    if (energyRuntime.displayMode == DisplayIdleMode::Off) {
-      return;
-    }
     if (oledRedraw) {
       uint32_t signature = energyDisplaySignature(frameNow);
       signature = mixEnergyDisplaySignature(signature, showPrompt);

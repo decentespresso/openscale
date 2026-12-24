@@ -349,7 +349,7 @@ class EnergyLightSleepContractTests(unittest.TestCase):
         self.assertIn("energyDisplaySignature(frameNow)", update)
         self.assertIn("drawBattery(frameNow)", update)
         self.assertIn("drawBle(frameNow)", update)
-        self.assertIn("energyRuntime.displayMode == DisplayIdleMode::Off", update)
+        self.assertLess(update.index("if (oledTransport.asleep) return;"), update.index("u8g2.firstPage()"))
         self.assertNotIn("EnergyFeature::OledStatic", update)
 
     def test_oled_boot_state_and_idle_policy(self):

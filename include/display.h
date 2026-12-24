@@ -93,6 +93,26 @@ static inline void formatFloatSafe(char* buffer, size_t len, float value, int pr
 }
 
 
+inline void invalidateMenuFrame();
+
+inline uint8_t handleOledMessage(u8x8_t *display, uint8_t message, uint8_t value, void *data) {
+  const bool wasAsleep = oledTransport.asleep;
+  const uint8_t handled = oledTransport.send(display, message, value, data);
+  if (wasAsleep && !oledTransport.asleep) {
+    t_oled_refresh = millis() - OLED_CHARGING_INTERVAL_MS;
+    appPromptScrollState = {};
+    invalidateMenuFrame();
+  }
+  return handled;
+}
+
+inline void installOledTransport() {
+  auto *display = u8g2.getU8x8();
+  if (display->display_cb == handleOledMessage) return;
+  oledTransport.driver = display->display_cb;
+  display->display_cb = handleOledMessage;
+}
+
 void refreshOLED(char* input) {
 #if HDS_ENABLE_ENERGY_MENU
   invalidateEnergyOledFrame();

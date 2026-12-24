@@ -52,6 +52,12 @@ Do not nest page loops. A helper called from `updateOled()` draws into the exist
 
 All `u8g2.*`, SPI, I2C, and display-power operations remain on the main loop task. AsyncTCP and WebSocket callbacks may update protected state or queue work, but must not render.
 
+Use `oledTransport.asleep` on the main task to skip rendering. It follows power
+commands accepted by the U8x8 driver, not the requested `b_u8g2Sleep` status.
+Wake makes the next weighing or charging frame due, restarts App Text scrolling
+and marks the current menu dirty. Never skip control work (including calibration
+or discovery) just because the display is asleep.
+
 ## Main Weighing Frame
 
 Normal display flow:

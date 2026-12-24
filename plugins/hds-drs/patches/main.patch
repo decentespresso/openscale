@@ -1696,7 +1696,7 @@ index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426
            bool tareDone = tareScaleWhenAdcReady("remote tare", true);
            if (tareDone) {
              Serial.print("Tare by remote command");
-@@ -2734,14 +2809,91 @@ void chargingOLED(int perc, float voltage) {
+@@ -2734,19 +2809,96 @@ void chargingOLED() {
  }
  
  
@@ -1768,7 +1768,12 @@ index 305e028c88e3a66770483a8bdf82aa28759a73f3..52050cb5805ce52eb38c7d0f9b3e3426
  void updateOled() {
    const unsigned long frameNow = millis();
    const bool refreshDue = frameNow - t_oled_refresh >= i_oled_print_interval;
-   if (refreshDue) updateOledOverlays(frameNow);
+   if (refreshDue) {
+     updateOledOverlays(frameNow);
+     updateOledChargingState();
+     t_oled_refresh = frameNow;
+   }
+   if (oledTransport.asleep) return;
    const AppPromptState promptFrame = snapshotAppPrompt();
 -  const float stockWeight = f_displayedValue;
 -  const bool showStock = !b_debug && !b_adc_recovery_active;
@@ -2633,7 +2638,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d577350fbe0f0
 --- /dev/null
 +++ b/tools/test_hds_drs_oled.py
-@@ -0,0 +1,318 @@
+@@ -0,0 +1,319 @@
 +from pathlib import Path
 +import re
 +import shutil
@@ -2666,6 +2671,7 @@ index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d5773
 +constexpr int U8G2_R0 = 0, U8G2_R2 = 2, BATTERY_CHARGING = 3, LOW = 0;
 +constexpr int BUTTON_SQUARE = 2;
 +bool b_is_charging = false;
++struct { bool asleep = false; } oledTransport;
 +constexpr unsigned char image_battery_0[1] = {}, image_battery_1[1] = {}, image_battery_2[1] = {};
 +constexpr unsigned char image_battery_3[1] = {}, image_battery_4[1] = {};
 +constexpr unsigned char image_battery_charging[1] = {}, image_ble_enabled[1] = {};
@@ -2908,12 +2914,12 @@ index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d5773
 +  now += 100;
 +  updateOled();
 +  assert(u8g2.has("Power off with app") && !u8g2.has("Scale prompt"));
-+  energyRuntime.displayMode = DisplayIdleMode::Off;
++  oledTransport.asleep = true;
 +  frames = u8g2.frames;
 +  now += 3000;
 +  updateOled();
 +  assert(!b_shutdownFailBle && u8g2.frames == frames);
-+  energyRuntime.displayMode = DisplayIdleMode::Active;
++  oledTransport.asleep = false;
 +  promptState.active = false;
 +  b_extraction = false;
 +  drsContainerCapture = true;

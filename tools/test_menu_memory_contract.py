@@ -143,6 +143,7 @@ unsigned long clockMs = 5000, t_actionMessage = 0;
 int t_actionMessageDelay = 1000;
 constexpr unsigned long MENU_SAFETY_REFRESH_INTERVAL_MS = 100;
 bool menuFrameDirty = true, menuFrameShowsActionMessage = false;
+struct { bool asleep = false; } oledTransport;
 unsigned long lastMenuFrameRender = 0;
 unsigned long millis() { return clockMs; }
 void delay(int) { assert(false); }

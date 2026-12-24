@@ -36,6 +36,7 @@ bool b_shutdownFailBle = false, b_screenFlipped = false, b_debug = false;
 bool b_about = false, b_timeOnTop = false, b_adc_recovery_active = false;
 bool b_heartBeatIcon = false;
 bool b_is_charging = false, usbConnected = false, squarePressed = false;
+struct { bool asleep = false; } oledTransport;
 bool b_menu = false, b_calibration = false, b_softSleep = false;
 bool b_ota = false, b_u8g2Sleep = false;
 int GPIO_power_on_with = -1;
@@ -204,6 +205,8 @@ int main() {
     render();
     assert(b_about && b_shutdownFailBle && !b_is_charging);
     usbConnected = squarePressed = true;
+    oledTransport.asleep = true;
+    const unsigned beforeOff = u8g2.frames;
     now += 2900;
     render();
     assert(!b_about && b_shutdownFailBle && b_is_charging);
@@ -211,6 +214,13 @@ int main() {
     now += 100;
     render();
     assert(!b_shutdownFailBle && !b_is_charging);
+    assert(u8g2.frames == beforeOff);
+    oledTransport.asleep = false;
+    b_u8g2Sleep = true;
+    now += 100;
+    render();
+    assert(u8g2.frames == beforeOff + 1);
+    b_u8g2Sleep = false;
   }
   for (auto render : {updatePressensorOled0, updatePressensorOled1,
                       updatePressensorOled2, updatePressensorOled3}) {
