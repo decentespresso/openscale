@@ -208,6 +208,18 @@ jobs:
       - name: Test SofronioDRS dashboard
         if: matrix.plugin == 'hds-drs'
         run: node plugins/hds-drs/test_web.cjs
+      - name: Test DRS workflows and history
+        if: matrix.plugin == 'hds-drs'
+        run: |
+          node plugins/hds-drs/test_dashboard_boot.cjs
+          node plugins/hds-drs/test_recipes.cjs
+          node plugins/hds-drs/test_recipe_plan.cjs
+          node plugins/hds-drs/test_ghost.cjs
+          node plugins/hds-drs/test_flow_practice.cjs
+          node plugins/hds-drs/test_practice_lifecycle.cjs
+          node plugins/hds-drs/test_weight_targets.cjs
+          node plugins/hds-drs/test_recorder_reconnect.cjs
+          node plugins/hds-drs/test_history_capture.cjs
       - name: Create test custom OTA key for combined integrations
         if: (matrix.plugin == 'pressensor' || matrix.plugin == 'hds-drs') && (matrix.firmware_ref == 'main' || matrix.firmware_ref == 'v3.1.17' || matrix.firmware_ref == 'v3.1.18')
         run: |
