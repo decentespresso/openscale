@@ -1861,6 +1861,7 @@ static bool completeScaleTare() {
     return false;
   }
   scaleSignal.tareConfirmed = false;
+  scaleSignal.hasDisplayWeight = false;
   t_tareStatus = millis();
   b_weight_quick_zero = false;
   resetTracking();
@@ -1955,6 +1956,8 @@ bool pureScale(bool menuSample = false) {
     (void)menuSample;
 #endif
     float stable_output = applyStableOutput(tracking_compensated, temperature_compensated);
+    scaleSignal.lastWeightAt = scaleSignal.lastSampleAt;
+    scaleSignal.hasDisplayWeight = !menuSample;
 
     if (stable_output >= -0.14 && stable_output <= 0.14) {
       f_displayedValue = 0.0;
@@ -2048,6 +2051,7 @@ bool pureScale(bool menuSample = false) {
 
 
   if (b_weight_quick_zero || b_bootTare) {
+    scaleSignal.hasDisplayWeight = false;
     f_displayedValue = 0.0;
     resetDriftCompensation();
   }
@@ -2146,6 +2150,7 @@ bool refreshScaleDatasetAfterDiscontinuity(const char *context) {
 
 void resetScaleOutputAfterAdcDiscontinuity() {
   scaleSignal.invalid = true;
+  scaleSignal.hasDisplayWeight = false;
   resetTracking();
   resetStableOutput();
   resetDriftCompensation();
@@ -2163,6 +2168,7 @@ void resetScaleOutputAfterAdcDiscontinuity() {
 }
 
 void holdScaleOutputAtZero() {
+  scaleSignal.hasDisplayWeight = false;
   resetDriftCompensation();
   f_displayedValue = 0.0;
 }
@@ -3138,6 +3144,10 @@ static uint32_t drsOledSignature(uint32_t signature, unsigned long now) {
 void updateOled() {
   const AppPromptState promptFrame = snapshotAppPrompt();
   const unsigned long frameNow = millis();
+  const bool showAdc = b_adc_recovery_active &&
+      (i_adc_recovery_count || !scaleSignal.hasDisplayWeight ||
+       frameNow - scaleSignal.lastWeightAt >= DEFAULT_SIGNAL_TIMEOUT_MS);
+  if (showAdc) scaleSignal.hasDisplayWeight = false;
 #if HDS_ENABLE_HDS_DRS
   const bool drsActive = hdsDrsIsActive();
   if (drsActive && b_shutdownFailBle && frameNow - t_shutdownFailBle >= 3000) {
@@ -3148,8 +3158,8 @@ void updateOled() {
   const bool showPrompt = promptFrame.active && appTextScreenAvailable() &&
       (!drsActive || stockWeight <= OVER_WEIGHT);
   const bool showDrs = drsActive && !showPrompt && !b_debug && !b_about &&
-      !b_adc_recovery_active && stockWeight <= OVER_WEIGHT;
-  const bool showStock = !showDrs && !b_debug && !b_adc_recovery_active;
+      !showAdc && stockWeight <= OVER_WEIGHT;
+  const bool showStock = !showDrs && !b_debug && !showAdc;
   const bool showRecipe = showDrs && hdsDrsSelectedRecipe();
   const bool hadCue = drsGuideCueScroll.visible;
   const auto lastCueStep = drsGuideCueScroll.generation;
@@ -3159,7 +3169,7 @@ void updateOled() {
   const bool cueMoved = cue && cueX != drsCueX(t_oled_refresh);
 #else
   const float stockWeight = f_displayedValue;
-  const bool showStock = !b_debug && !b_adc_recovery_active;
+  const bool showStock = !b_debug && !showAdc;
   const bool showPrompt = promptFrame.active && appTextScreenAvailable();
   constexpr bool cueChanged = false, cueMoved = false;
 #endif
@@ -3186,7 +3196,7 @@ void updateOled() {
 #endif
   if (frameDue) {
     t_oled_refresh = frameNow;
-    const char *adcWarning = b_adc_recovery_active ? getAdcRecoveryDisplayText() : nullptr;
+    const char *adcWarning = showAdc ? getAdcRecoveryDisplayText() : nullptr;
 #if HDS_ENABLE_HDS_DRS
     const auto recipeFrame = showRecipe ? makeDrsRecipeOledFrame(frameNow, cue) : DrsRecipeOledFrame{};
 #endif
@@ -3467,19 +3477,12 @@ void drawShutdownFail() {
 
 void drawAdcRecovery(const char *line1) {
   u8g2.setFont(FONT_S);
-  if (!line1[0]) {
-    u8g2.drawStr(AC("--"), AM(), "--");
-    return;
-  }
   const char* line2 = "CHECK SCALE";
   u8g2.drawStr(AC(line1), AM() - 12, line1);
   u8g2.drawStr(AC(line2), AM() + 12, line2);
 }
 
 const char* getAdcRecoveryDisplayText() {
-  const bool hadSample = scaleSignal.lastSampleAt || scaleSignal.lastConversionSequence;
-  if (hadSample && !i_adc_recovery_count &&
-      millis() - scaleSignal.lastSampleAt <= DEFAULT_SIGNAL_TIMEOUT_MS) return "";
   if (scaleRangeFaultActive()) return "ADC RANGE";
   return i_adc_recovery_count >= ADC_ERROR_RECOVERY_COUNT ? "ADC ERROR" : "ADC RECOVER";
 }

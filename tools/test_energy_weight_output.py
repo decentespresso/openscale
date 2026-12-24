@@ -72,8 +72,10 @@ def checkOutput(energy):
       const auto epoch = clockValue - 100;
       for (int tick = 1; tick <= 10; ++tick) {
         clockValue = epoch + 100 * tick + (tick == 5 ? 1 : 0);
+        scaleSignal.lastSampleAt = clockValue;
         scale.raw = tick < 5 ? 0.0f : 12.3f;
         step();
+        assert(scaleSignal.hasDisplayWeight && scaleSignal.lastWeightAt == clockValue);
         assert(ble == tick && ws == tick / 5);
         if (tick >= 5) assert(receivedBle == 12.3f && receivedWs == 12.3f);
       }
@@ -85,10 +87,13 @@ def checkOutput(energy):
       b_adc_recovery_active = true;
       step();
       assert(ble == 11);
+      assert(scaleSignal.hasDisplayWeight && f_displayedValue == 12.3f);
+      assert(clockValue - scaleSignal.lastWeightAt == 200);
       b_adc_recovery_active = false;
       scaleSignal.invalid = true;
       resetScaleOutputAfterAdcDiscontinuity();
       step();
+      assert(!scaleSignal.hasDisplayWeight);
       assert(ble == 11 && receivedBle == 12.3f && ws == 2);
       scaleSignal.invalid = false;
       scale.ready = true;
@@ -99,6 +104,7 @@ def checkOutput(energy):
       b_tareByButton = remoteTare = true;
       step();
       assert(tares == 1 && remoteTare && !b_tareByButton);
+      assert(!scaleSignal.hasDisplayWeight);
       assert(ble == 13 && receivedBle == 0);
       clockValue += 100;
       step();
@@ -109,6 +115,11 @@ def checkOutput(energy):
       clockValue += 100;
       step();
       assert(ble == 16 && ws == 2);
+      scale.ready = b_bootTare = true;
+      step();
+      assert(!scaleSignal.hasDisplayWeight);
+      b_bootTare = false;
+      assert(pureScale(true) && !scaleSignal.hasDisplayWeight);
     }
     """
     runCpp(replaySource(test, header).replace(
