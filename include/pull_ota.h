@@ -997,14 +997,12 @@ bool pullOtaEnsureWifi(unsigned long timeoutMs = HDS_OTA_WIFI_TIMEOUT_MS) {
     wifi_init();
   }
   unsigned long startedAt = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - startedAt < timeoutMs) {
+  while (millis() - startedAt < timeoutMs) {
+    if (wifiStationReadyForOta()) return true;
     wifiSupervise();
     delay(100);
   }
-  if (WiFi.status() != WL_CONNECTED) {
-    return pullOtaFail("WiFi failed", "Try again");
-  }
-  return true;
+  return wifiStationReadyForOta() || pullOtaFail("WiFi failed", "Try again");
 }
 
 bool pullOtaClearPendingLittleFs() {

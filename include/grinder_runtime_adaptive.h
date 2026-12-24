@@ -35,6 +35,7 @@ static inline void grinderLearnAdaptiveSafety() {
   const GrinderAdaptiveSafetyResult result = grinderAdaptiveSafetyCalculate(previousSafety,
                                                                            grinderSettings.targetGrams,
                                                                            maxSafety,
+                                                                           grinderSettings.maxRateGps,
                                                                            &grinderRuntime.adaptiveShot);
   if (!result.valid) {
     Serial.printf("[grinder] safety learn skipped reason=%s final=%.2f target=%.2f avg=%.2f\n",

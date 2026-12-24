@@ -1,0 +1,212 @@
+[hidden] { display: none !important; }
+html { scroll-padding-top: 88px; }
+html[data-theme="light"] { --muted: #52635c; --faint: #586860; }
+.page { padding-top: 28px; }
+.intro { display: block; margin-bottom: 20px; }
+.intro h2 { font-size: 2rem; }
+.intro-copy { max-width: none; margin: 8px 0 0; }
+.panel h3 { font-size: 1.17rem; }
+.panel-note, .field-label, .option-description, .install-option small,
+.install-method > p, #status-message { font-size: .88rem; line-height: 1.5; }
+.field-label, .meta-label { text-transform: none; letter-spacing: 0; }
+.field-label, .meta-label, .install-option small { color: var(--muted); }
+.install-option strong, .option-name { font-size: .98rem; }
+.install-method { min-width: 0; margin-top: 14px; }
+.firmware-row .select-wrap { width: 100%; }
+.install-option { padding: 14px; }
+.install-option input { margin-top: 3px; align-self: start; }
+.install-option:has(input:checked) { border-color: var(--green); }
+.stack { min-width: 0; gap: 0; }
+.stack .panel, html[data-theme="dark"] .stack .panel {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.stack .panel + .panel { border-top: 1px solid var(--line-strong); }
+.panel-body { padding: 24px 0; }
+.stack .panel:first-child .panel-body { padding-top: 0; }
+.panel-head { margin-bottom: 14px; gap: 10px; }
+.wizard-step-number {
+  display: inline-block;
+  margin: 0 10px 0 0;
+  color: var(--green-text-strong);
+  font-size: .86rem;
+  font-weight: 720;
+  vertical-align: 2px;
+}
+.review-link { display: none; }
+.option-card, .plugin-grid .option-card, .has-recommendation .check-target { min-height: 0; }
+.option-card { display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); }
+.option-card:has(.example) { grid-template-columns: minmax(0, 1fr) 182px; }
+.check-target { padding: 16px 16px 6px; min-height: 0; gap: 10px; }
+.option-card.is-disabled .check-target { opacity: 1; }
+.technical summary { width: fit-content; }
+#features .technical { margin-top: auto; }
+.status-badge {
+  border-radius: 5px;
+  font-size: .78rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.native-check:focus-visible + .check-target .check-box,
+html[data-theme="dark"] .native-check:focus-visible + .check-target .check-box,
+:where(button, a, summary):focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
+.example {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  align-self: center;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: zoom-in;
+  margin: 12px 14px 12px 0;
+  color: var(--muted);
+  font-size: .75rem;
+  font-weight: 600;
+}
+.example img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+}
+.option-card .example img {
+  height: 83px;
+  object-fit: cover;
+  margin-bottom: 4px;
+  object-position: center;
+}
+[data-id="default-web-apps"] .example img { object-position: top; }
+.example:hover img { border-color: var(--green); }
+.technical, .plugin-actions { grid-column: 1; margin: 0 14px 10px 48px; }
+.technical, .plugin-actions button { font-size: .82rem; }
+.technical { overflow-wrap: anywhere; color: var(--muted); line-height: 1.5; }
+.technical p { margin: 3px 0 4px; }
+summary { color: var(--green-text-strong); font-weight: 620; cursor: pointer; padding: 7px 0; }
+summary:hover { text-decoration: underline; }
+#integration-note { color: var(--amber); margin-top: 14px; }
+#review { min-width: 0; scroll-margin-top: 8px; }
+.summary-panel { max-height: calc(100dvh - 112px); overflow-y: auto; }
+.summary-panel.wizard-active { max-height: none; }
+.sidebar:has(.wizard-active) { position: static; }
+.summary-kicker { flex-wrap: wrap; }
+.summary-meta { margin: 0; }
+.meta-item { padding: 0; background: none; }
+.meta-label, .summary-label { font-size: .83rem; color: var(--muted); font-weight: 600; }
+.meta-value { font-size: .9rem; }
+.summary-label { margin: 18px 0 3px; }
+.summary-panel ul { margin: 0 0 8px; padding-left: 18px; }
+.summary-panel li, .summary-panel details, #example-caption { font-size: .88rem; line-height: 1.5; }
+.summary-panel ul li::marker { color: var(--green); }
+.summary-top { padding-bottom: 12px; }
+.service-section { padding-top: 16px; }
+#status-message { margin: 0; color: var(--ink); }
+.pull-ota-warning { margin: 14px 0 0; font-size: .82rem; line-height: 1.5; }
+.actions:has(#request-build[hidden] + #add-fleet-build[hidden]) { display: none; }
+.actions .primary-button { width: 100%; font-size: .95rem; }
+#restore-access {
+  color: var(--green-text-strong);
+  border: none;
+  padding: 3px 0;
+  background: none;
+  font-weight: 650;
+  text-decoration: underline;
+  cursor: pointer;
+}
+#install-guide { margin-top: 10px; }
+#install-guide ol { padding-left: 20px; }
+#install-guide li { margin-bottom: 10px; }
+#install-guide a, #open-updater, .review-link { color: var(--green-text-strong); font-weight: 650; }
+#install-guide .example { display: block; margin: 10px auto; width: 100%; }
+#open-updater { display: block; margin: 14px 0; text-align: center; }
+#downloads { display: block; margin-top: 12px; }
+#downloads:empty { display: none; }
+#downloads a {
+  display: block;
+  padding: 11px;
+  color: white;
+  background: var(--green);
+  text-align: center;
+  font: 650 .95rem/1.5 system-ui, sans-serif;
+}
+#downloads a:hover, html[data-theme="dark"] #downloads a:hover { background: #085f43; color: white; }
+#grinder-setup { display: block; width: min(100%, 520px); margin: 0 auto 15px; color: var(--ink); }
+#grinder-setup text { fill: currentColor; font: 600 13px system-ui, sans-serif; }
+#wifi-download { margin-top: 10px; }
+#wifi-download a { font: 600 .82rem/1.5 system-ui, sans-serif; }
+#fleet-settings-toggle { display: inline-flex; gap: 6px; align-items: center; }
+#fleet-settings-toggle svg { width: 18px; height: 18px; }
+.fleet-head > div { min-width: min(250px, 100%); }
+.toast { width: max-content; max-width: calc(100vw - 32px); padding: 10px 14px; height: auto; }
+.toast svg { flex: none; }
+.wizard-guide { scroll-margin-top: 6px; }
+.stack .wizard-guide { margin-bottom: 14px; }
+#review .wizard-guide { scroll-margin-top: 0; }
+#example-caption { margin: 16px 0 0; }
+#pair-help, #assignment-help { margin-bottom: 14px; overflow-wrap: anywhere; }
+#fleet-onboarding p { margin-bottom: 12px; }
+#pair-scale, .fleet-section { scroll-margin-top: 12px; }
+#fleet-panel .fleet-head, .fleet-section-head { flex-wrap: wrap; }
+.fleet-head > div { flex: 1; }
+@media (max-width: 1050px) {
+  .panel h3 { font-size: 1.05rem; }
+  .option-card:has(.example) { grid-template-columns: minmax(0, 1fr) 155px; }
+}
+@media (max-width: 930px) {
+  .summary-panel { max-height: none; }
+  .review-link { display: inline-block; font-size: .88rem; }
+  .topbar-links .workflow-link:last-child { display: none; }
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+@media (max-width: 760px) {
+  .topbar-links { display: none; }
+  .topbar-inner { height: auto; min-height: 60px; gap: 8px; flex-wrap: wrap; }
+  .topbar-actions { gap: 14px; }
+  #start-wizard { width: auto; background: none; font-size: .86rem; }
+  #start-wizard span { display: inline; }
+  .brand { gap: 6px; }
+  .brand-name { font-size: 1rem; }
+  .theme-toggle, .theme-toggle svg { width: 46px; }
+  .page { padding-top: 20px; }
+  .intro h2 { font-size: 1.65rem; }
+  .intro-copy { font-size: .9rem; }
+  .firmware-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .firmware-row .ghost-bordered-button { padding: 0 10px; font-size: .8rem; }
+  .firmware-row select { font-size: .85rem; padding-left: 10px; padding-right: 28px; }
+  .install-option { padding: 10px 12px; min-height: 0; }
+  .panel-head { flex-wrap: wrap; }
+  .panel-title-wrap { flex: 1 1 230px; }
+  .count-pill { font-size: .75rem; }
+  .panel-body { padding-block: 18px; }
+}
+@media (max-width: 550px) {
+  .option-card:has(.example) { grid-template-columns: minmax(0, 1fr); }
+  .option-card .example {
+    grid-column: 1;
+    grid-row: auto;
+    margin: 5px 16px 12px 46px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .option-card .example img { width: 128px; height: 64px; margin: 0; }
+  .technical { margin-bottom: 1px; }
+  #features .technical { margin-bottom: 8px; }
+  .check-target, .has-recommendation .check-target { padding-bottom: 3px; }
+  .plugin-actions button { min-height: 36px; }
+  .wizard-step-number { display: block; margin-bottom: 3px; }
+  .summary-kicker { gap: 8px; }
+}
+@media (max-width: 380px) {
+  .deployment-toolbar { grid-template-columns: minmax(0, 1fr); }
+  .deployment-toolbar button { white-space: normal; }
+  .brand-mark, #start-wizard svg { display: none; }
+  .topbar-actions { gap: 10px; }
+  .firmware-row { grid-template-columns: minmax(0, 1fr); }
+  .firmware-row button { min-height: 38px; }
+}

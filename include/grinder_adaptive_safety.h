@@ -5,7 +5,6 @@
 #include <stdint.h>
 
 #define GRINDER_ADAPTIVE_SAFETY_HISTORY_SIZE 3
-#define GRINDER_ADAPTIVE_MAX_AVERAGE_RATE_GPS 6.0f
 #define GRINDER_ADAPTIVE_MAX_SINGLE_STEP_GRAMS 2.0f
 #define GRINDER_ADAPTIVE_MAX_TARGET_ERROR_GRAMS 5.0f
 #define GRINDER_ADAPTIVE_MIN_SPAN_GRAMS 2.0f
@@ -254,6 +253,7 @@ static inline void grinderAdaptiveShotMarkOff(GrinderAdaptiveShot *shot,
 static inline GrinderAdaptiveSafetyResult grinderAdaptiveSafetyCalculate(float currentSafetyGrams,
                                                                          float targetGrams,
                                                                          float maxSafetyGrams,
+                                                                         float maxRateGps,
                                                                          const GrinderAdaptiveShot *shot) {
   GrinderAdaptiveSafetyResult result;
   result.recommendationGrams = currentSafetyGrams;
@@ -288,7 +288,7 @@ static inline GrinderAdaptiveSafetyResult grinderAdaptiveSafetyCalculate(float c
     return result;
   }
   result.averageRateGps = spanGrams / ((float)durationMs / 1000.0f);
-  if (result.averageRateGps <= 0.0f || result.averageRateGps > GRINDER_ADAPTIVE_MAX_AVERAGE_RATE_GPS) {
+  if (result.averageRateGps <= 0.0f || result.averageRateGps > maxRateGps) {
     result.skipReason = GRINDER_ADAPTIVE_SKIP_RATE;
     return result;
   }

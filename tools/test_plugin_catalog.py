@@ -270,10 +270,12 @@ def main():
     indexPage = (pageRoot / "index.html").read_text(encoding="utf-8")
     appScript = (pageRoot / "app.js").read_text(encoding="utf-8")
     fleetScript = (pageRoot / "fleet.js").read_text(encoding="utf-8")
-    assert 'type="module" src="app.js?v=42"' in indexPage
+    assert 'type="module" src="app.js?v=43"' in indexPage
     assert 'href="styles.css?v=19"' in indexPage
     assert 'href="fleet.css?v=9"' in indexPage
     assert 'href="preview.css?v=2"' in indexPage
+    assert 'href="guide.css?v=1"' in indexPage
+    assert 'guide.mjs?v=1' in appScript
     assert 'id="plugin-preview"' in indexPage
     assert 'id="plugin-preview-handbook"' in indexPage
     assert 'data-preview-plugin' in appScript
@@ -285,7 +287,7 @@ def main():
     assert "openscale-custom-builds.odevstudio.workers.dev" in appScript
     assert "catalog.features.filter(item => !item.hidden)" in appScript
     assert "buildEstimate(result, currentSelection)" in appScript
-    assert 'build-estimate.mjs?v=1' in appScript
+    assert 'build-estimate.mjs?v=2' in appScript
     assert "error.status === 429" in appScript
     assert "weekly build limit" in appScript.lower()
     assert "daily build limit" not in appScript.lower()
@@ -293,7 +295,7 @@ def main():
     assert "firmwareRefLabel(ref)" in appScript
     assert "firmwareRefLabel(selected.firmware_ref)" in appScript
     assert 'selection.mjs?v=7' in appScript
-    assert 'fleet.js?v=17' in appScript
+    assert 'fleet.js?v=18' in appScript
     assert 'fleetPanel.hidden = installMethod !== "wifi"' in appScript
     assert "sessionStorage.setItem(storageKey" not in fleetScript
     assert "localStorage.setItem(storageKey" in fleetScript

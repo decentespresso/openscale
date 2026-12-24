@@ -7,7 +7,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 library = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / ".pio.nosync/libdeps/esp32s3/U8g2/src/clib"
 sketch = (ROOT / "src/hds.ino").read_text(encoding="utf-8")
-assert "drawWeightAt(f_displayedValue, LCDHeight - 30);" in sketch
+assert "drawWeight(weighingFrame, LCDHeight - 30);" in sketch
 assert "LCDHeight - 16, promptFrame.text" in sketch
 program = r'''
 #include <cassert>
