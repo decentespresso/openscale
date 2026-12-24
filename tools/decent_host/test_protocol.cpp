@@ -137,8 +137,13 @@ static void checkDispatch(bool usb) {
 static void checkResponses() {
   byte packet[7];
   buildLedResponsePacket(packet);
-  const byte led[] = {3, 0x0a, 0, 0xb9, 0xff, 3, 0x1d};
+  const byte led[] = {3, 0x0a, 0, 0xb9, 0xff};
   assert(!memcmp(packet, led, sizeof(led)));
+  int major, minor, patch;
+  assert(sscanf(LINE1, "FW: %d.%d.%d", &major, &minor, &patch) == 3);
+  assert((packet[5] >> 4) * 10 + (packet[5] & 0x0f) == major);
+  assert((packet[6] >> 4) == minor);
+  assert((packet[6] & 0x0f) == patch);
   buildWeightPacket(packet);
   const byte weight[] = {3, 0xce, 0, 0xb9, 0, 0, 0x74};
   assert(!memcmp(packet, weight, sizeof(weight)));

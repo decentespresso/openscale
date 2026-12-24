@@ -54,7 +54,7 @@ On BLE firmware, repeat with Windows Decaid connected to the physical scale over
 
 From the normal weight view, hold both buttons for 500 ms to open the `Grind by weight` menu when the feature is enabled. Use `Target g` there for quick target changes.
 
-On `main` and in HDS 3.1.19, `Max Rate` sets the fastest average weight gain the scale accepts as grinding. It saves in 0.1 g/s steps from 3.0 to 15.0 g/s. Set it just above your grinder's normal flow. Too low can block automatic cutoff; too high can make added setup weight look like grinding. Repeat the dry test after changing it. Older builds use a fixed 6.0 g/s limit.
+On `main` and in HDS 3.2.0, `Max Rate` sets the fastest average weight gain the scale accepts as grinding. It saves in 0.1 g/s steps from 3.0 to 15.0 g/s. Set it just above your grinder's normal flow. Too low can block automatic cutoff; too high can make added setup weight look like grinding. Repeat the dry test after changing it. Older builds use a fixed 6.0 g/s limit.
 
 Defaults:
 
