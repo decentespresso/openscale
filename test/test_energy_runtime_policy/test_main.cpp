@@ -12,6 +12,24 @@ void testOledRedrawSkipsUnchangedFrames() {
   TEST_ASSERT_TRUE(gate.shouldRender(false, 2, 202));
 }
 
+void testWeighingFrameTracksRoundedTenthsAndTimer() {
+  OledFrameGate gate;
+  gate.trackWeighingFrame(0.0f, 4, true);
+  gate.trackWeighingFrame(0.049f, 4, false);
+  TEST_ASSERT_FALSE(gate.weighingFramePending);
+  gate.trackWeighingFrame(0.05f, 4, false);
+  TEST_ASSERT_TRUE(gate.weighingFramePending);
+  gate.trackWeighingFrame(-0.049f, 4, false);
+  TEST_ASSERT_FALSE(gate.weighingFramePending);
+  gate.trackWeighingFrame(-0.05f, 4, false);
+  TEST_ASSERT_TRUE(gate.weighingFramePending);
+  gate.trackWeighingFrame(-0.05f, 4, true);
+  gate.trackWeighingFrame(-0.1f, 4, false);
+  TEST_ASSERT_FALSE(gate.weighingFramePending);
+  gate.trackWeighingFrame(-0.1f, 5, false);
+  TEST_ASSERT_TRUE(gate.weighingFramePending);
+}
+
 void testOledIdleTransitionsAndExplicitOffPrecedence() {
   TEST_ASSERT_EQUAL_UINT8(static_cast<uint8_t>(DisplayIdleMode::Active),
                           static_cast<uint8_t>(EnergyRuntimePolicy::displayMode(true, false, false, 29999)));
@@ -71,6 +89,7 @@ void testIdleDeadlineSelectsEarlierWork() {
 int main(int argc, char **argv) {
   UNITY_BEGIN();
   RUN_TEST(testOledRedrawSkipsUnchangedFrames);
+  RUN_TEST(testWeighingFrameTracksRoundedTenthsAndTimer);
   RUN_TEST(testOledIdleTransitionsAndExplicitOffPrecedence);
   RUN_TEST(testCadenceRunsExactlyAtDeadlineAndAcrossRollover);
   RUN_TEST(testBatteryConfirmationUsesDistinctSamples);
