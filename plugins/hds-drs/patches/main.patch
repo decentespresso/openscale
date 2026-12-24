@@ -4744,6 +4744,30 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
  void drawShutdownFail() {
    if (b_shutdownFailBle && millis() - t_shutdownFailBle < 3000 && millis() - t_menuExitTime > 1000) {
      u8g2.setFont(FONT_S);
+diff --git a/tools/test_calibration_entry.py b/tools/test_calibration_entry.py
+index 27d6920301c6ecdea7bba3c02c0399c603b82bc2..c1ac2ab76a60e9962f75d351c4178c49ea3e04bf 100644
+--- a/tools/test_calibration_entry.py
++++ b/tools/test_calibration_entry.py
+@@ -25,6 +25,7 @@ const int BATTERY_CHARGING = 10;
+ int GPIO_power_on_with = BUTTON_SQUARE;
+ bool chargingUiActive() { @CHARGING_UI@ }
+ unsigned long t_shutdownFailBle = 0, t_menuExitTime = 0;
++bool b_shutdownFailBle = false;
+ int sampledPresses = 0, chargingWakes = 0, menuActions = 0, timerToggles = 0;
+ unsigned long millis() { return 10000; }
+ bool bleHasLiveClient() { return false; }
+diff --git a/tools/test_calibration_mode_runtime.py b/tools/test_calibration_mode_runtime.py
+index fdefc41802c61181e5aee08de6a570e7201f4a03..06cb638e4294ae7826887b53a16ff52672b01dda 100644
+--- a/tools/test_calibration_mode_runtime.py
++++ b/tools/test_calibration_mode_runtime.py
+@@ -43,6 +43,7 @@ int calibrationFrames = 0, chargingFrames = 0, adcWakes = 0, adcResets = 0;
+ int restartRequests = 0, restoredSamples = 0, menuInvalidations = 0;
+ int otaStarts = 0;
+ unsigned long t_shutdownFailBle = 9000, t_menuExitTime = 0;
++bool b_shutdownFailBle = true;
+ float f_batteryVoltage = 4.2f, showEmptyBatteryBelowVoltage = 3.2f, showFullBatteryAboveVoltage = 4.2f;
+ unsigned long millis() { return 10000; }
+ bool bleHasLiveClient() { return bleClientLive; }
 diff --git a/tools/test_hds_drs_ble.h b/tools/test_hds_drs_ble.h
 new file mode 100644
 index 0000000000000000000000000000000000000000..37c6182442dde59e9b7a45d816dd6d5276778723
@@ -8801,3 +8825,16 @@ index a41867a740212403d2a244fddf6161e36a46bff1..547210f1fb62397f01af2a785e274ae3
      "menuConnections": "menuConnectionsBack",
      "menuDisplay": "menuDisplayBack",
      "menuGrinder": "menuGrinderBack",
+diff --git a/tools/test_usb_text_actions_contract.py b/tools/test_usb_text_actions_contract.py
+index b79dedf0692a39ba9a50a0e5def1ecb2d0d639ad..a41c7d80bcd96d074319d76db884f9f25a472f9e 100644
+--- a/tools/test_usb_text_actions_contract.py
++++ b/tools/test_usb_text_actions_contract.py
+@@ -36,7 +36,7 @@ def main():
+     if "b_menu || b_calibration || chargingUiActive()" not in timer:
+         raise AssertionError("USB text set lost non-weighing button behavior")
+ 
+-    if "usbCallbacks.toggleTimer = scaleTimer;" not in hds:
++    if "usbCallbacks.toggleTimer = scaleTimerLegacy;" not in hds:
+         raise AssertionError("USB timer callback is not wired")
+ 
+     wake = block_after(usb, 'if (inputString == "wakeinfo")')
