@@ -219,7 +219,8 @@ uint32_t energyDisplaySignature(unsigned long) {
 using WeighingFrame = float;
 WeighingFrame prepareWeighingFrame(float value, unsigned long, bool) { return value; }
 void drawWeight(float value, int = -1) { u8g2.drawStr(0, 0, value > OVER_WEIGHT ? "Over Weight" : "Stock"); }
-void drawAdcRecovery() { u8g2.drawStr(0, 0, "ADC Recover"); }
+const char *getAdcRecoveryDisplayText() { return "ADC RANGE"; }
+void drawAdcRecovery(const char *message) { u8g2.drawStr(0, 0, message); }
 void drawTime(float) {}
 void drawBattery(unsigned long) {}
 void drawButton() {}
@@ -766,8 +767,10 @@ int main() {
   assert(u8g2.wifiGlyph == 0x0051);
   b_adc_recovery_active = true;
   nextOledFrame();
-  assert(u8g2.has("ADC Recover") && !u8g2.has("POUR OVER"));
+  assert(u8g2.has("ADC RANGE") && !u8g2.has("POUR OVER"));
   b_adc_recovery_active = false;
+  nextOledFrame();
+  assert(!u8g2.has("ADC RANGE") && u8g2.has("POUR OVER"));
   checkGuideScroll();
 }
 '''

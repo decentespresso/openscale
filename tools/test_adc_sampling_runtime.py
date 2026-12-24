@@ -201,6 +201,54 @@ void checkRangeFault() {
     assert(b_bootTare && !commits && scale.offset == 123);
   }
 }
+void checkTemporaryLoss() {
+  for (int badReadings : {1, 2, 3, 4, 60}) {
+    prepare(Good, 0, 1);
+    now = ULONG_MAX - 150;
+    scale.powerUp();
+    assert(scale.update() && acceptScaleReading(0));
+    const unsigned before = sent;
+    for (int n = 1; n <= badReadings; ++n) {
+      delay(100);
+      checkScaleSignalBeforeTare();
+      assert(scale.update());
+      scale.info.rawValue = 8388607;
+      scale.info.dataOutOfRange = true;
+      assert(!acceptScaleReading(scale.info.rawValue));
+      sendWeights();
+      assert(scaleSignal.invalid && b_adc_recovery_active && sent == before);
+      assert(!remote && !b_tareByButton && !powerCycles && !commits);
+      assert(!std::strcmp(getAdcRecoveryDisplayText(), n <= 3 ? "" : "ADC RANGE"));
+    }
+    delay(100);
+    checkScaleSignalBeforeTare();
+    assert(scale.update() && acceptScaleReading(12.5f));
+    sendWeights();
+    assert(sent == before + 4 && !scaleSignal.invalid && !b_adc_recovery_active);
+    assert(!commits && !powerCycles && scale.offset == 123 && !i_adc_recovery_count);
+  }
+}
+void checkBootRecovery() {
+  prepare(Saturated, 4, 1);
+  b_bootTare = true;
+  assert(startBootFreshTare());
+  for (int n = 1; n <= 4; ++n) {
+    delay(100);
+    assert(scale.update());
+    assert(acceptScaleReading(0) == (n < 4));
+    processBootFreshTare();
+  }
+  assert(!b_bootFreshTarePending && b_bootTare && !commits && b_adc_recovery_active);
+  for (int n = 0; n < 20 && b_bootTare; ++n) {
+    delay(100);
+    checkScaleSignalBeforeTare();
+    processBootFreshTare();
+    if (scale.update()) assert(acceptScaleReading(0));
+    assert(!b_adc_recovery_active);
+  }
+  assert(!b_bootTare && !b_bootFreshTarePending && commits == 1 && !powerCycles);
+  assert(scale.getSamplesInUse() == 1 && scale.offset == 0);
+}
 int main() {
   checkRangeFault();
   prepare(Good, 0);
@@ -290,6 +338,8 @@ int main() {
     assert(commits == (failure == Good) && b_bootTare == (failure != Good));
     assert(scale.offset == (failure == Good ? 0 : 123));
   }
+  checkTemporaryLoss();
+  checkBootRecovery();
 }
 """
 

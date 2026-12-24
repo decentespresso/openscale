@@ -35,7 +35,6 @@ bool b_heartBeatIcon = false, usbConnected = false, batteryCharging = false;
 unsigned long t_tareStatus = 0, t_shutdownFailBle = 0, t_oled_refresh = 0;
 unsigned long currentTime = 0;
 int i_adc_recovery_count = 0, percent = 0;
-bool scaleRangeFaultActive() { return false; }
 struct { uint32_t batterySampleSequence = 0; } powerCadence;
 struct { unsigned long elapsed() { return 0; } } stopWatch;
 struct {

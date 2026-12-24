@@ -2523,7 +2523,6 @@ uint32_t energyDisplaySignature(unsigned long now) {
   signature = mixEnergyDisplaySignature(signature, b_adc_recovery_active | (b_heartBeatIcon << 1) |
                                                     (tareVisible << 2) | (shutdownWarningVisible << 3));
   signature = mixEnergyDisplaySignature(signature, i_adc_recovery_count);
-  if (b_adc_recovery_active) signature = mixEnergyDisplaySignature(signature, scaleRangeFaultActive());
   uint32_t connectionState = bleConnected | (b_ble_enabled << 1);
 #if HDS_FEATURE_WIFI
   connectionState |= b_wifiEnabled << 2;
@@ -3187,6 +3186,7 @@ void updateOled() {
 #endif
   if (frameDue) {
     t_oled_refresh = frameNow;
+    const char *adcWarning = b_adc_recovery_active ? getAdcRecoveryDisplayText() : nullptr;
 #if HDS_ENABLE_HDS_DRS
     const auto recipeFrame = showRecipe ? makeDrsRecipeOledFrame(frameNow, cue) : DrsRecipeOledFrame{};
 #endif
@@ -3198,6 +3198,7 @@ void updateOled() {
     }
     if (oledRedraw) {
       uint32_t signature = energyDisplaySignature(frameNow);
+      if (adcWarning) signature = mixEnergyDisplayText(signature, adcWarning);
       signature = mixEnergyDisplaySignature(signature, showPrompt);
       if (showPrompt) {
         signature = mixEnergyDisplayText(signature, promptFrame.text);
@@ -3247,8 +3248,8 @@ void updateOled() {
 #endif
       {
         if (!b_debug) {
-          if (b_adc_recovery_active) {
-            drawAdcRecovery();
+          if (adcWarning) {
+            drawAdcRecovery(adcWarning);
           } else if (showPrompt) {
             drawWeight(weighingFrame, LCDHeight - 30);
             u8g2.setFont(u8g2_font_6x10_tr);
@@ -3464,15 +3465,21 @@ void drawShutdownFail() {
   }
 }
 
-void drawAdcRecovery() {
+void drawAdcRecovery(const char *line1) {
   u8g2.setFont(FONT_S);
-  const char* line1 = getAdcRecoveryDisplayText();
+  if (!line1[0]) {
+    u8g2.drawStr(AC("--"), AM(), "--");
+    return;
+  }
   const char* line2 = "CHECK SCALE";
   u8g2.drawStr(AC(line1), AM() - 12, line1);
   u8g2.drawStr(AC(line2), AM() + 12, line2);
 }
 
 const char* getAdcRecoveryDisplayText() {
+  const bool hadSample = scaleSignal.lastSampleAt || scaleSignal.lastConversionSequence;
+  if (hadSample && !i_adc_recovery_count &&
+      millis() - scaleSignal.lastSampleAt <= DEFAULT_SIGNAL_TIMEOUT_MS) return "";
   if (scaleRangeFaultActive()) return "ADC RANGE";
   return i_adc_recovery_count >= ADC_ERROR_RECOVERY_COUNT ? "ADC ERROR" : "ADC RECOVER";
 }
