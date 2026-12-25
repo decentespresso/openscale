@@ -56,6 +56,9 @@ bool b_softSleep = false, b_u8g2Sleep = false, b_chargingOLED = true;
 bool b_shutdownFailBle = false, b_showChargingUI = false, b_is_charging = false;
 bool b_menu = false, b_calibration = false, b_ble_enabled = true;
 bool b_buttonChordSuppressUntilRelease = false, b_grinderMenuDirectEntry = false;
+bool usbWakeChordPending = false;
+unsigned long usbWakePressedAt = 0;
+bool handleMenuChord();
 struct { bool active = false; } circle_press_data, square_press_data;
 struct { bool enabled = false; } grinderSettings;
 enum { GRINDER_STATE_CONNECTED, GRINDER_STATE_ARMED, GRINDER_STATE_GRINDING,

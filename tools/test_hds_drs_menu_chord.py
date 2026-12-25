@@ -27,6 +27,9 @@ bool b_menu = false, b_calibration = false, b_ota = false, b_extraction = false;
 bool b_softSleep = false, b_u8g2Sleep = false;
 bool b_btnFuncWhileConnected = true, b_websocketLowPowerEnabled = false;
 bool b_buttonChordSuppressUntilRelease = false, drsMenuDirectEntry = false;
+bool usbWakeChordPending = false;
+unsigned long usbWakePressedAt = 0;
+bool handleMenuChord();
 bool b_menuCirclePressPending = false, b_menuSquarePressPending = false;
 bool b_menuCircleLongHandled = false, b_menuSquareLongHandled = false;
 bool drsActive = true, bleConnected = false, usbPower = false;
@@ -41,7 +44,12 @@ bool usbPowerKeepsAwake() { return usbPower; }
 bool bleHasLiveClient() { return bleConnected; }
 bool chargingUiActive() { return GPIO_power_on_with == BATTERY_CHARGING; }
 struct PressData { bool active = false; } circle_press_data, square_press_data;
-void wakeFromChargingUi(uint8_t pin) { GPIO_power_on_with = pin; }
+void wakeFromChargingUi(uint8_t pin) {
+  if (!chargingUiActive()) return;
+  GPIO_power_on_with = pin;
+  b_buttonChordSuppressUntilRelease = true;
+  b_u8g2Sleep = false;
+}
 void wakeScaleFromSoftSleep(const char *) { b_softSleep = false; }
 void power_off(int) {}
 void recordEnergyActivity() {}
@@ -235,6 +243,31 @@ int main() {
   both();
   both();
   drsGuideCustomRecipe = {};
+  usbPower = true;
+  for (const bool displayOff : {false, true}) {
+    for (const int leadMs : {0, 999, 1000, 1001}) {
+      GPIO_power_on_with = BATTERY_CHARGING;
+      b_u8g2Sleep = displayOff;
+      if (leadMs) {
+        pins[BUTTON_SQUARE] = LOW;
+        assert(!handleMenuChord());
+        now += 900;
+        aceButtonHandleEvent(&buttonSquare, AceButton::kEventLongPressed, LOW);
+        now += leadMs - 900;
+        assert(!chargingUiActive() && !b_menu);
+      }
+      if (leadMs > 1000) {
+        both();
+        assert(!b_menu && drsActive && !usbWakeChordPending);
+        continue;
+      }
+      holdChord();
+      assert(!chargingUiActive() && !b_u8g2Sleep && !drsMenuDirectEntry);
+      assert(currentMenu == mainMenu && currentSelection == mainMenu[0]);
+      tap(BUTTON_SQUARE);
+      assert(!b_menu && drsActive);
+    }
+  }
   for (const bool usingUsb : {false, true}) {
     usbPower = usingUsb;
     holdChord();
