@@ -100,9 +100,14 @@ function leave() {
 function renderFrame(f) {
   const done = f.phase === 3;
   const recipe = current.recipe;
+  const preview = !f.mode && recipe && f.phase === 0 && (f.start === 1 || f.start === 2);
+  if (preview) {
+    const first = recipe.steps[0];
+    f = { ...f, step:1, target:first.target_dg / 10, remaining:first.seconds * 1000 };
+  }
   const step = recipe?.steps[f.step - 1];
   const draining = recipe && f.guide === 6;
-  const guided = !!(f.phase === 2 && !f.mode && (draining || step && (f.guide === 4 || f.guide === 5)));
+  const guided = !!(preview || f.phase === 2 && !f.mode && (draining || step && (f.guide === 4 || f.guide === 5)));
   const valve = guided && step ? valveTime(step) : 0;
   const closing = valve && f.remaining > (step.seconds - valve) * 1000;
   if (connected && live) {
@@ -146,7 +151,7 @@ function renderFrame(f) {
     $('next').textContent = 'Stop recording when drained';
     showPaceBar(0,flow,'Draining');
   } else if (guided) {
-    showGuide(f,recipe,step,weight,flow,closing);
+    showGuide(f,recipe,step,preview && f.start === 1 ? 0 : weight,flow,closing);
   } else {
     const cue = f.cue || (f.guide === 5 ? 'Wait' : 'Pour');
     $('cue').textContent = done ? (recipe ? recipeResult(difference) : 'Brew complete') : f.guide === 6 ? 'Drawdown' :
@@ -167,7 +172,7 @@ function renderFrame(f) {
     done && f.mode && f.first_drop_ms != null ? 'First drop ' + (f.first_drop_ms / 1000).toFixed(1) + ' s' :
     current.mode === 'Pour-over' && target ? 'Tolerance ±' + targets.pour.below + ' g' :
     f.dose_g ? 'Dose ' + f.dose_g + ' g' : '';
-  advanceGauge(done ? f : { ...f, weight, flow }, target, done, step);
+  advanceGauge(done ? f : { ...f, weight:preview ? 0 : weight, flow }, target, done, step);
   $('stop').hidden = done;
   $('done').hidden = !done;
   if (done) showRecovery();
