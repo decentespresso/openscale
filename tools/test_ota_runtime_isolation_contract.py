@@ -91,8 +91,10 @@ def main():
     assert 'url == "/ota/upload"' in webserver
     assert 'url.startsWith("/ota/")' in webserver
     assert 'request->send(409, "text/plain", "pull OTA in progress")' in webserver
-    assert 'request->getParam("mode")->value() == "fs"' in webserver
-    assert '"filesystem OTA requires WiFi Update"' in webserver
+    assert 'request->getParam("mode")->value() == "fs"' in wifi_ota
+    assert 'url == "/ota/littlefs/start"' in webserver
+    assert 'url == "/ota/littlefs/block"' in webserver
+    assert 'url == "/ota/littlefs/status"' in webserver
 
     websocket_setup = function_body(websocket, "setupWebsocketEvents")
     assert websocket_setup.index("if (b_ota && (type == WS_EVT_CONNECT || type == WS_EVT_DATA))") < websocket_setup.index("if (type == WS_EVT_CONNECT)")

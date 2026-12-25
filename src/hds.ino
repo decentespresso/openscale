@@ -1014,6 +1014,8 @@ void setup() {
     Serial.printf("[boot] reset_reason=%s (%u)\n", resetReasonStr(r), (unsigned)g_resetReasonCode);
 #if HDS_FEATURE_PULL_OTA
     bootRollbackReason = hdsOtaRollbackBegin(r);
+#elif HDS_FEATURE_ELEGANT_OTA && HDS_FEATURE_LITTLEFS
+    filesystemRecoveryLoad();
 #endif
   }
   bool bootSettingsOpened = false;
@@ -1520,6 +1522,11 @@ void setup() {
     } else {
       pullOtaResumeFilesystemServices();
     }
+  }
+#elif HDS_FEATURE_ELEGANT_OTA && HDS_FEATURE_LITTLEFS
+  if (filesystemRecoveryActive.load() && !b_wifiEnabled) {
+    b_wifiOnBoot = true;
+    wifi_init();
   }
 #endif
   portENTER_CRITICAL(&wsPendingMux);
@@ -2509,6 +2516,9 @@ void loop() {
     }
 #if HDS_FEATURE_ELEGANT_OTA
     ElegantOTA.loop();
+#if HDS_FEATURE_LITTLEFS
+    processLittleFsUpload();
+#endif
     processOtaDisplayUpdate();
     processElegantOtaTimeout();
 #endif

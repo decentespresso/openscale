@@ -55,7 +55,7 @@ def main():
     assert 'object["scanned"].is<bool>()' in routes
     assert 'object["preserve_edges"].is<bool>()' in routes
     assert "pass.size(), credentials, !scanned && !preserveEdges" in routes
-    assert 'if (url == "/ota/start")' in server
+    assert 'if (url == "/ota/start" || url == "/ota/littlefs/start")' in server
     assert "(wifiSetupBusy() || b_ota)" in server
     assert 'url == "/setup/wifi/scan" && request->method() == HTTP_POST' in server
     assert "if (!wifiReserveExternalOperation())" in server

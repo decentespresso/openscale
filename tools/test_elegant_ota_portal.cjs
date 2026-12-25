@@ -24,10 +24,11 @@ function loadPortal(assetPath, firmwarePath) {
   const successClasses = success[1].split(/\s+/);
   assert.ok(successClasses.includes('hidden'), 'Success view must start hidden');
   const successText = success[2].match(/<p\b[^>]*>([^<]+)<\/p>/i)?.[1].trim();
+  assert.match(html, /value="fs">App files \(littlefs\.bin\)/);
   return { script: script[1], firmwareMode: mode[1], successClasses, successText };
 }
 
-async function assertFirmwareUpload({ script, firmwareMode, successClasses, successText }, bytes) {
+function portalContext({ script, firmwareMode, successClasses }, overrides = {}) {
   const elements = new Map();
   const baseUrl = 'http://scale.invalid';
   const window = {};
@@ -87,12 +88,20 @@ async function assertFirmwareUpload({ script, firmwareMode, successClasses, succ
     },
     FormData,
     XMLHttpRequest,
+    ...overrides,
   });
+  return { window, element, requests: () => requests };
+}
+
+async function assertFirmwareUpload(portal, bytes) {
+  const { window, element, requests: getRequests } = portalContext(portal);
+  const { firmwareMode, successText } = portal;
 
   const file = new File([bytes], 'firmware.bin');
   window.onFileInput([file]);
   await setImmediate();
 
+  const requests = getRequests();
   assert.equal(requests.length, 2);
   const [start, upload] = requests;
   assert.equal(start.method, 'GET');
@@ -114,13 +123,73 @@ async function assertFirmwareUpload({ script, firmwareMode, successClasses, succ
   assert.equal(successText, 'Update successful. The scale is restarting automatically.');
 }
 
+async function assertAppUpload(portal) {
+  const bytes = Buffer.alloc(0x180000, 0xff);
+  bytes.write('littlefs', 8);
+  const file = new File([bytes], 'littlefs.bin');
+  const hash = createHash('md5').update(bytes).digest('hex');
+  let confirmed = false;
+  let alerts = 0;
+  let offset = 0;
+  let starts = 0;
+  let fail = false;
+  let pending = true;
+  const { window, element } = portalContext(portal, {
+    alert: () => alerts++,
+    confirm: () => confirmed,
+    setTimeout: (callback) => callback(),
+    fetch: async (url, { method, headers, body }) => {
+      if (url === '/ota/littlefs/start') {
+        starts++;
+        assert.equal(method, 'POST');
+        assert.equal(headers['X-HDS-Confirm'], 'replace-app-files');
+        assert.equal(headers['X-HDS-Size'], String(file.size));
+        assert.equal(headers['X-HDS-MD5'], hash);
+        return { status: 200, text: async () => 'secret' };
+      }
+      assert.equal(headers['X-HDS-Upload'], 'secret');
+      if (url === '/ota/littlefs/status') {
+        if (pending) {
+          pending = false;
+          assert.match(element('progressTitle').innerHTML, new RegExp(hash.slice(0, 6)));
+          return { status: 202 };
+        }
+        if (fail) return { status: 409 };
+        return { status: offset === file.size ? 201 : 200, text: async () => String(offset) };
+      }
+      assert.equal(url, '/ota/littlefs/block');
+      assert.equal(method, 'POST');
+      assert.equal(headers['X-HDS-Offset'], String(offset));
+      assert.deepEqual(Buffer.from(await body.arrayBuffer()), bytes.subarray(offset, offset + 8192));
+      offset += 8192;
+      return { status: 202 };
+    },
+  });
+  element('otaMode').value = 'fs';
+  await window.onFileInput([new File(['bad'], 'littlefs.bin')]);
+  assert.equal(alerts, 1);
+  await window.onFileInput([file]);
+  assert.equal(starts, 0);
+  confirmed = true;
+  fail = true;
+  await window.onFileInput([file]);
+  assert.equal(starts, 1);
+  assert.equal(offset, 0);
+  assert.ok(element('successColumn').classList.contains('hidden'));
+  fail = false;
+  await window.onFileInput([file]);
+  assert.equal(offset, file.size);
+  assert.ok(!element('successColumn').classList.contains('hidden'));
+}
+
 async function main() {
   const [, , assetPath, firmwarePath] = process.argv;
   assert.ok(assetPath, 'Usage: node tools/test_elegant_ota_portal.cjs <elop.cpp|-> [firmware.bin]');
   const portal = loadPortal(assetPath, firmwarePath);
   await assertFirmwareUpload(portal, Buffer.from([0xe9, 0x00, 0x0d, 0x0a, 0xff]));
   await assertFirmwareUpload(portal, Buffer.from([0xe9, 0x80, 0x2d, 0x00, 0xfe]));
-  console.log('ElegantOTA portal verifies firmware upload bytes and announces the automatic restart.');
+  await assertAppUpload(portal);
+  console.log('ElegantOTA firmware and confirmed LittleFS portal checks passed.');
 }
 
 main().catch((error) => {
