@@ -32,7 +32,7 @@ def test_target_helpers_compile_and_pass():
     with tempfile.TemporaryDirectory() as directory:
         executable = Path(directory) / "pull_ota_target_contract"
         subprocess.run(
-            [compiler, "-std=c++11", "-I", str(ROOT / "include"), str(HOST_CONTRACT), "-o", str(executable)],
+            [compiler, "-std=c++20", "-I", str(ROOT / "include"), str(HOST_CONTRACT), "-o", str(executable)],
             check=True,
         )
         subprocess.run([str(executable)], check=True)
@@ -54,10 +54,10 @@ def test_framer_uses_high_bit_to_detect_the_payload():
     assert "return len > 2 || allowShort ? 2 : 0;" in frame_case, (
         "an isolated 0x1B prefix must wait for the payload or receive timeout"
     )
-    assert "if (!decentTargetedOtaPayloadIsIntact(data, len)) {\n          return 1;\n" in frame_case, (
+    assert "if (!decentTargetedOtaPayloadIsIntact(data)) {\n          return 1;\n" in frame_case, (
         "a targeted payload interrupted by a new frame boundary must be resynced, not consumed"
     )
-    assert "pullOtaTargetBytesAreBiased(data + 3, available - 3)" in frame, (
+    assert "pullOtaTargetBytesAreBiased(payload.data(), payload.size())" in frame, (
         "every payload byte received so far must carry the bias"
     )
     assert "decentCommandFrameLength" not in source(PROTOCOL_HEADER), (

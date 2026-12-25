@@ -2,6 +2,7 @@
 #define MENU_H
 
 #include "esp32-hal.h"
+#include "scale_sample.h"
 #include "parameter.h"
 #include "timing.h"
 #include "fuel_gauge_menu.h"
@@ -569,7 +570,7 @@ void showStatus() {
 
 #if HDS_FEATURE_WIFI
 void resetWifi() {
-  const bool saved = saveCredentials("", "");
+  const bool saved = resetWifiCredentials();
   actionMessage = saved ? "WiFi Reset" : "WiFi Reset Failed";
   actionMessage2 = saved ? "Restart on exit" : "Storage error";
   menuActionMessageChanged();
@@ -1120,12 +1121,12 @@ bool calibrationCaptureRaw(CalibrationRawCapture &capture,
     if (scale.update()) {
       lastUpdate = millis();
       ADS1232DebugInfo currentInfo = scale.getDebugInfo();
-      if (currentInfo.signalTimeout) {
+      if (!scaleSampleFresh(currentInfo)) {
         capture.signalTimeout = true;
         failureReason = CAL_REJECT_ADC_TIMEOUT;
         return false;
       }
-      if (currentInfo.dataOutOfRange) {
+      if (!scaleConversionInRange(currentInfo)) {
         capture.dataOutOfRange = true;
         failureReason = CAL_REJECT_ADC_RANGE;
         return false;
@@ -1398,6 +1399,11 @@ void calibration(int input) {
       }
       scale.tare();
       consumeScaleTareStatus();
+      if (scale.getSignalTimeoutFlag()) {
+        calibrationFail(CAL_REJECT_ADC_TIMEOUT, previousCalibrationValue, 0.0f,
+                        &calibrationZeroCapture, nullptr, 0.0f);
+        return;
+      }
       b_calibrationZeroCaptured = true;
       i_lastCalibrationZeroRaw = calibrationZeroCapture.raw;
       i_lastCalibrationLoadRaw = 0;
@@ -1427,9 +1433,13 @@ void calibration(int input) {
     }
     if (i_button_cal_status == 3) {
       if (input == 0) {
-        float known_mass = 0;
+        if (i_cal_weight <= 0 || i_cal_weight >= getMenuSize(weight_values)) {
+          calibrationFail(CAL_REJECT_UNKNOWN_MASS, f_calibration_value, 0.0f,
+                          &calibrationZeroCapture, nullptr, 0.0f);
+          return;
+        }
         scale.update();
-        known_mass = weight_values[i_cal_weight];
+        const float known_mass = weight_values[i_cal_weight];
         char buffer[50];
         snprintf(buffer, sizeof(buffer), "Place %s weight",
                  weights[i_cal_weight]);
@@ -1722,9 +1732,14 @@ void calibrateVoltage() {
   float voltageAtPin = (adcValue / adcResolution) * referenceVoltage;
   float batteryVoltage = voltageAtPin * dividerRatio;
 
-  f_batteryCalibrationFactor = 4.2 / batteryVoltage;
-
-  storagePutFloat(KEY_BAT_CAL, f_batteryCalibrationFactor);
+  const CalibrationRejectReason result =
+    storageSaveBatteryCalibration(4.2f, batteryVoltage, f_batteryCalibrationFactor);
+  if (result != CAL_REJECT_NONE) {
+    actionMessage = calibrationRejectReasonDisplayText(result);
+    menuActionMessageChanged();
+    Serial.println(calibrationRejectReasonText(result));
+    return;
+  }
 
   Serial.print("Battery Voltage Factor set to: ");
   Serial.println(f_batteryCalibrationFactor);

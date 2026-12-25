@@ -238,8 +238,7 @@ void refreshEnergyIdleWakeForRuntimeState() {
 }
 
 uint64_t serviceEnergyLightSleepWakeRestore() {
-  if (!energyIdle.wakePinsNeedRestore) return 0;
-  energyIdle.wakePinsNeedRestore = false;
+  if (!energyIdle.wakePinsNeedRestore.exchange(false)) return 0;
   const uint64_t wakeMask = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1
                               ? esp_sleep_get_ext1_wakeup_status()
                               : 0;
@@ -1065,6 +1064,9 @@ void setup() {
   b_quickBoot = storageGetBool(KEY_QUICK_BOOT, false);
   i_buttonBootDelay = b_quickBoot ? 0 : 500;
   i_wow_interval = storageGetInt(KEY_WOW_INTERVAL, 0);
+#ifdef ADS1232ADC
+  if (i_wow_interval < 0 || i_wow_interval >= WOW_INTERVAL_COUNT) i_wow_interval = 0;
+#endif
 
   if (!bootRollbackReason) Serial.println("NVS settings init success");
 
@@ -1284,29 +1286,9 @@ void setup() {
   b_mode = storageGetInt(KEY_MODE, 0);
   f_maxDriftCompensation = storageGetFloat(KEY_DRIFT_MAX, 0.05f);
 
-  if (isnan(INPUTCOFFEEPOUROVER)) {
-    INPUTCOFFEEPOUROVER = 16.0;
-    storagePutFloat(KEY_POUROVER, INPUTCOFFEEPOUROVER);
+  if (!isValidBatteryCalibration(f_batteryCalibrationFactor)) {
+    f_batteryCalibrationFactor = storageBatteryCalibrationDefault();
   }
-  if (isnan(INPUTCOFFEEESPRESSO)) {
-    INPUTCOFFEEESPRESSO = 18.0;
-    storagePutFloat(KEY_ESPRESSO, INPUTCOFFEEESPRESSO);
-  }
-  if (isnan(f_maxDriftCompensation)) {
-    f_maxDriftCompensation = 0.05;
-    storagePutFloat(KEY_DRIFT_MAX, f_maxDriftCompensation);
-  }
-#ifdef V7_2
-  if (isnan(f_batteryCalibrationFactor) || f_batteryCalibrationFactor < 1.4 || f_batteryCalibrationFactor > 1.8) {
-    f_batteryCalibrationFactor = 1.66;
-    storagePutFloat(KEY_BAT_CAL, f_batteryCalibrationFactor);
-  }
-#else
-  if (isnan(f_batteryCalibrationFactor) || f_batteryCalibrationFactor < 0.9 || f_batteryCalibrationFactor > 1.3) {
-    f_batteryCalibrationFactor = 1.06;
-    storagePutFloat(KEY_BAT_CAL, f_batteryCalibrationFactor);
-  }
-#endif
 #ifdef BUZZER
   if (b_beep != 0 && b_beep != 1) {
     b_beep = 1;
@@ -1328,29 +1310,12 @@ void setup() {
     storagePutInt(KEY_MODE, b_mode);
   }
 
-  f_calibration_value = storageGetFloat(KEY_CAL1, CALIBRATION_VALUE_DEFAULT);
-  if (!isValidCalibrationValue(f_calibration_value)) {
-    float storedCalibrationValue = f_calibration_value;
-    CalibrationRejectReason bootCalibrationReason = CAL_REJECT_FACTOR_SIGN;
-    if (!isfinite(storedCalibrationValue) ||
-        fabsf(storedCalibrationValue) < CALIBRATION_VALUE_MIN_ABS) {
-      bootCalibrationReason = CAL_REJECT_FACTOR_NEAR_ZERO;
-    } else if (fabsf(storedCalibrationValue) > CALIBRATION_VALUE_MAX_ABS) {
-      bootCalibrationReason = CAL_REJECT_FACTOR_TOO_LARGE;
-    }
-    b_calibrationInvalid = true;
-    snprintf(c_calibrationStatus, sizeof(c_calibrationStatus), "%s",
-             calibrationRejectReasonText(bootCalibrationReason));
-    Serial.print(F("Invalid stored calibration value: "));
-    Serial.print(storedCalibrationValue, 6);
-    Serial.print(F(" reason="));
+  const CalibrationRejectReason bootCalibrationReason = storageLoadCalibration(f_calibration_value);
+  calibrationSetStatus(bootCalibrationReason);
+  if (bootCalibrationReason != CAL_REJECT_NONE) {
+    Serial.print(F("Invalid stored calibration, reason="));
     Serial.println(c_calibrationStatus);
-    f_calibration_value = CALIBRATION_VALUE_DEFAULT;
     Serial.println(F("Using temporary default calibration; NVS not overwritten."));
-  } else {
-    b_calibrationInvalid = false;
-    snprintf(c_calibrationStatus, sizeof(c_calibrationStatus), "%s",
-             calibrationRejectReasonText(CAL_REJECT_NONE));
   }
   scale.setCalFactor(f_calibration_value);
 
@@ -1690,9 +1655,10 @@ float applyStableOutput(float current_value, float driftCorrectedWeight) {
 }
 
 static bool completeScaleTare() {
-  if (b_bootFreshTarePending || !scale.getTareStatus()) {
+  if (!scale.getTareStatus() && !scaleSignal.tareConfirmed) {
     return false;
   }
+  scaleSignal.tareConfirmed = false;
   t_tareStatus = millis();
   b_weight_quick_zero = false;
   resetTracking();
@@ -1919,14 +1885,14 @@ bool wakeScaleFromSoftSleep(const char *context) {
 }
 
 bool refreshScaleDatasetAfterDiscontinuity(const char *context) {
-  if (scale.refreshDataSet()) {
+  if (refillScaleDataset()) {
     resetAdcRecoveryState();
     Serial.print(context);
     Serial.println(" dataset refreshed");
     return true;
   }
 
-  b_adc_recovery_active = true;
+  discardScaleSamples();
   if (i_adc_recovery_count < 255) {
     i_adc_recovery_count++;
   }
@@ -1936,6 +1902,7 @@ bool refreshScaleDatasetAfterDiscontinuity(const char *context) {
 }
 
 void resetScaleOutputAfterAdcDiscontinuity() {
+  scaleSignal.invalid = true;
   resetTracking();
   resetStableOutput();
   resetDriftCompensation();
@@ -1983,10 +1950,7 @@ bool startBootFreshTare() {
   i_bootFreshTareSamplesInUse = currentSamplesInUse > 0
                                   ? (uint8_t)currentSamplesInUse
                                   : 1;
-  if (scale.getSamplesInUse() != BOOT_FRESH_TARE_SAMPLES) {
-    scale.setSamplesInUse(BOOT_FRESH_TARE_SAMPLES);
-  }
-  scale.tareFreshNoDelay();
+  scale.setSamplesInUse(BOOT_FRESH_TARE_SAMPLES);
   t_bootFreshTare = millis();
   b_bootFreshTarePending = true;
   holdScaleOutputAtZero();
@@ -2017,7 +1981,13 @@ bool processBootFreshTare() {
     return startBootFreshTare();
   }
 
-  if (scale.getTareStatus()) {
+  const ADS1232DebugInfo info = scale.getDebugInfo();
+  if (info.samplesInUse == BOOT_FRESH_TARE_SAMPLES && scaleDatasetReady(info)) {
+    scale.tareNoDelay();
+    if (!scale.getTareStatus()) {
+      discardScaleSamples();
+      return false;
+    }
     b_bootFreshTarePending = false;
     restoreBootFreshTareSamples();
     if (!refreshScaleDatasetAfterDiscontinuity("boot tare restore")) {
@@ -2050,6 +2020,7 @@ static void tareScaleFromDataset(bool userRequested) {
   grinderRuntimeNotifyTareRequested(userRequested);
 #endif
   scale.tareNoDelay();
+  scaleSignal.tareConfirmed = scale.getTareStatus();
 }
 
 #if HDS_ENABLE_GRINDER
@@ -2058,12 +2029,7 @@ static float grinderStartWeight() {
       b_tareByButton || hasRemoteTareRequest()) {
     return NAN;
   }
-  const ADS1232DebugInfo info = scale.getDebugInfo();
-  if (info.signalTimeout || info.dataOutOfRange || info.samplesInUse <= 0 ||
-      info.validSamples < info.samplesInUse ||
-      millis() - info.lastConversionTimestamp > DEFAULT_SIGNAL_TIMEOUT_MS) {
-    return NAN;
-  }
+  if (!scaleDatasetReady(scale.getDebugInfo())) return NAN;
   return f_current_raw_value - f_driftCompensation;
 }
 
@@ -2079,20 +2045,17 @@ static bool grinderAutoTareScale() {
 
 bool tareScaleWhenAdcReady(const char *context, bool userRequested) {
   if (userRequested) recordEnergyActivity();
-  const ADS1232DebugInfo info = scale.getDebugInfo();
-  const unsigned long sampleAge = millis() - info.lastConversionTimestamp;
-  if (info.signalTimeout || sampleAge > DEFAULT_SIGNAL_TIMEOUT_MS ||
-      (info.samplesInUse > 0 && info.validSamples < info.samplesInUse)) {
-    if (!refreshScaleDatasetAfterDiscontinuity(context)) {
-      return false;
-    }
-  }
+  if (!scaleDatasetReady(scale.getDebugInfo()) &&
+      !refreshScaleDatasetAfterDiscontinuity(context)) return false;
   tareScaleFromDataset(userRequested);
-  return true;
+  if (scaleSignal.tareConfirmed) return true;
+  discardScaleSamples();
+  return false;
 }
 
 void consumeScaleTareStatus() {
   scale.getTareStatus();
+  scaleSignal.tareConfirmed = false;
 }
 
 void clearPendingAutomaticTareState() {
@@ -2103,7 +2066,6 @@ void clearPendingAutomaticTareState() {
   b_bootTare = false;
   b_weight_quick_zero = false;
   b_tareByButton = false;
-  b_tareByBle = false;
   t_bootFreshTare = 0;
   t_quickZeroStart = 0;
   consumeRemoteTareRequests();
@@ -2118,6 +2080,7 @@ bool setScaleSamplesInUseWhenReady(uint8_t samplesInUse, const char *context) {
   }
 #endif
   scale.setSamplesInUse(samplesInUse);
+  if (b_softSleep) return true;
   if (!refreshScaleDatasetAfterDiscontinuity(context)) {
     return false;
   }
@@ -2146,10 +2109,10 @@ void setTrackingThreshold(float threshold) {
   Serial.println(threshold, 4);
 }
 
-void setTrackingUpdateInterval(float interval) {
+void setTrackingUpdateInterval(unsigned long interval) {
   TRACKING_UPDATE_INTERVAL = interval;
   Serial.print("Tracking update interval set to: ");
-  Serial.println(interval, 4);
+  Serial.println(interval);
 }
 
 
@@ -2474,6 +2437,9 @@ void loop() {
   }
 #endif
   processWsPendingCmds();
+#if HDS_FEATURE_WEBSOCKET
+  if (b_wifiEnabled && !b_ota) publishWebsocketReadings();
+#endif
   if (b_ota) {
     if (b_softSleep) wakeScaleFromSoftSleep("OTA wake");
     fuelGaugeRequestQuiesce();
@@ -2679,10 +2645,8 @@ void loop() {
         }
 #endif
 
-        g_timerRunning = stopWatch.isRunning();
-        g_timerElapsed = (unsigned long)stopWatch.elapsed();
-
-        if (!b_adc_recovery_active) {
+        checkScaleSignalBeforeTare();
+        if (!b_adc_recovery_active && !scaleSignal.invalid) {
 #if HDS_ENABLE_ENERGY_MENU
           unsigned long &t_weightTick = energyIdle.lastWeightTick;
 #else
@@ -2720,7 +2684,6 @@ void loop() {
             sendAdsDebugInfoBLE();
           }
         }
-        checkScaleSignalBeforeTare();
         if (b_bootTare) {
           processBootFreshTare();
         } else if (b_tareByButton) {

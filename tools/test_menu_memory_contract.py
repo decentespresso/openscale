@@ -463,7 +463,7 @@ int main() {
         "USB_TEXT_LENGTH": "size_t bufferedTextLength(",
         "USB_PROCESS": "void processUsbRxBuffer(",
         "USB_STREAM": "void onStream(",
-        "USB_SET": 'if (inputString.startsWith("set"))',
+        "USB_SET": 'if (inputString == "set")',
     }
     for marker, signature in usb_methods.items():
         source = source.replace(f"@{marker}@", block_after(usb, signature))
@@ -472,7 +472,7 @@ int main() {
         binary = Path(directory) / "menu_info.exe"
         cpp.write_text(source, encoding="utf-8")
         for wifi in (0, 1):
-            subprocess.run(["g++", "-std=c++17", "-I", str(ROOT / "include"),
+            subprocess.run(["g++", "-std=c++20", "-I", str(ROOT / "include"),
                             f"-DHDS_FEATURE_WIFI={wifi}", str(cpp), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True, timeout=10)
 

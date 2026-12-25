@@ -15,7 +15,15 @@ def main():
         const int i_bootTareDelay = 100, BOOT_FRESH_TARE_TIMEOUT = 1000;
         struct { bool invalid = true; } scaleSignal;
         struct { void println(const char*) {} } Serial;
-        struct { bool getTareStatus() { return true; } } scale;
+        const int BOOT_FRESH_TARE_SAMPLES = 4;
+        struct ADS1232DebugInfo { int samplesInUse = BOOT_FRESH_TARE_SAMPLES; };
+        bool scaleDatasetReady(const ADS1232DebugInfo&) { return true; }
+        struct {
+          ADS1232DebugInfo getDebugInfo() { return {}; }
+          void tareNoDelay() {}
+          bool getTareStatus() { return true; }
+        } scale;
+        void discardScaleSamples() { assert(false); }
         int restored;
         void restoreBootFreshTareSamples() { ++restored; }
         bool refreshScaleDatasetAfterDiscontinuity(const char*) { return true; }
@@ -52,17 +60,25 @@ struct ADS1232DebugInfo {
   int validSamples = 1;
   bool signalTimeout = false;
   unsigned long lastConversionTimestamp = 0;
+  long rawValue = 1;
+  bool dataOutOfRange = false;
 };
 unsigned long now = 10000;
 int refreshCount = 0, tareCount = 0, grinderNotifications = 0;
+struct { bool tareConfirmed; } scaleSignal;
 bool refreshSucceeds = true;
 struct {
   ADS1232DebugInfo info;
   long bufferedRaw = 100, currentRaw = 500, tareOffset = 20;
   ADS1232DebugInfo getDebugInfo() { return info; }
   void tareNoDelay() { ++tareCount; tareOffset = bufferedRaw; }
+  bool getTareStatus() { return true; }
 } scale;
 unsigned long millis() { return now; }
+constexpr int LOW = 0, SCALE_DOUT = 11;
+int digitalRead(int) { return 1; }
+#include "scale_sample.h"
+void discardScaleSamples() { assert(false); }
 void recordEnergyActivity() {}
 void grinderRuntimeNotifyTareRequested(bool) { ++grinderNotifications; }
 bool refreshScaleDatasetAfterDiscontinuity(const char*) {
@@ -71,6 +87,7 @@ bool refreshScaleDatasetAfterDiscontinuity(const char*) {
   scale.info.validSamples = scale.info.samplesInUse;
   scale.info.lastConversionTimestamp = now;
   scale.info.signalTimeout = false;
+  scale.info.dataOutOfRange = false;
   scale.bufferedRaw = scale.currentRaw;
   return true;
 }
@@ -114,6 +131,10 @@ int main() {
     scale.info.signalTimeout = true;
     expectTare(1, 500);
 
+    resetScale(samples, now);
+    scale.info.dataOutOfRange = true;
+    expectTare(1, 500);
+
     resetScale(samples, now - 1000);
     refreshSucceeds = false;
     assert(!tareScaleWhenAdcReady("failed refresh", true));
@@ -133,7 +154,7 @@ int main() {
         binary = Path(directory) / "tare.exe"
         source.write_text(harness, encoding="utf-8")
         for enabled in (0, 1):
-            subprocess.run(["g++", "-std=c++17", f"-DHDS_ENABLE_GRINDER={enabled}",
+            subprocess.run(["g++", "-std=c++17", "-I", str(root / "include"), f"-DHDS_ENABLE_GRINDER={enabled}",
                             str(source), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
     print("Tare freshness, fast path, refresh failure, and timer wrap checks passed")

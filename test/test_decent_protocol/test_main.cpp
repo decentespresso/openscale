@@ -6,7 +6,7 @@ void tearDown() {}
 
 void testUsbWeightRejectsIncompleteFrames() {
   const uint8_t header[] = {0x03, 0x20};
-  TEST_ASSERT_EQUAL_size_t(0, decentCommandFrameLength(nullptr, 0, false));
+  TEST_ASSERT_EQUAL_size_t(0, decentCommandFrameLength({}, 0, false));
   TEST_ASSERT_EQUAL_size_t(0, decentCommandFrameLength(header, sizeof(header), false));
 }
 
@@ -32,7 +32,7 @@ void testUsbWeightRetainsAdjacentFrameBoundary() {
   TEST_ASSERT_EQUAL_size_t(3, firstLength);
   TEST_ASSERT_EQUAL_size_t(
       4,
-      decentCommandFrameLength(frames + firstLength, sizeof(frames) - firstLength, false));
+      decentCommandFrameLength(std::span(frames).subspan(firstLength), sizeof(frames) - firstLength, false));
 }
 
 void testWifiUpdateFramesBareRequestAfterTimeout() {
@@ -57,24 +57,24 @@ void testWifiUpdateDoesNotSwallowAFollowingCommand() {
   TEST_ASSERT_EQUAL_size_t(2, firstLength);
   TEST_ASSERT_EQUAL_size_t(
       2,
-      decentCommandFrameLength(frames + firstLength, sizeof(frames) - firstLength, false));
+      decentCommandFrameLength(std::span(frames).subspan(firstLength), sizeof(frames) - firstLength, false));
 }
 
 void testWifiUpdateRejectsATruncatedPayloadAtANewFrameBoundary() {
   const uint8_t frames[] = {0x03, 0x1B, 0x83, 0x03, 0x22};
   TEST_ASSERT_EQUAL_size_t(1, decentCommandFrameLength(frames, sizeof(frames), false));
-  TEST_ASSERT_EQUAL_size_t(1, decentCommandFrameLength(frames + 1, sizeof(frames) - 1, false));
-  TEST_ASSERT_EQUAL_size_t(1, decentCommandFrameLength(frames + 2, sizeof(frames) - 2, false));
-  TEST_ASSERT_EQUAL_size_t(2, decentCommandFrameLength(frames + 3, sizeof(frames) - 3, false));
+  TEST_ASSERT_EQUAL_size_t(1, decentCommandFrameLength(std::span(frames).subspan(1), sizeof(frames) - 1, false));
+  TEST_ASSERT_EQUAL_size_t(1, decentCommandFrameLength(std::span(frames).subspan(2), sizeof(frames) - 2, false));
+  TEST_ASSERT_EQUAL_size_t(2, decentCommandFrameLength(std::span(frames).subspan(3), sizeof(frames) - 3, false));
 }
 
 void testWifiUpdateRejectsATwoBytePayloadAtANewFrameBoundary() {
   const uint8_t frames[] = {0x03, 0x1B, 0x83, 0x81, 0x03, 0x22};
   TEST_ASSERT_EQUAL_size_t(1, decentCommandFrameLength(frames, sizeof(frames), false));
-  TEST_ASSERT_EQUAL_size_t(1, decentCommandFrameLength(frames + 1, sizeof(frames) - 1, false));
-  TEST_ASSERT_EQUAL_size_t(1, decentCommandFrameLength(frames + 2, sizeof(frames) - 2, false));
-  TEST_ASSERT_EQUAL_size_t(1, decentCommandFrameLength(frames + 3, sizeof(frames) - 3, false));
-  TEST_ASSERT_EQUAL_size_t(2, decentCommandFrameLength(frames + 4, sizeof(frames) - 4, false));
+  TEST_ASSERT_EQUAL_size_t(1, decentCommandFrameLength(std::span(frames).subspan(1), sizeof(frames) - 1, false));
+  TEST_ASSERT_EQUAL_size_t(1, decentCommandFrameLength(std::span(frames).subspan(2), sizeof(frames) - 2, false));
+  TEST_ASSERT_EQUAL_size_t(1, decentCommandFrameLength(std::span(frames).subspan(3), sizeof(frames) - 3, false));
+  TEST_ASSERT_EQUAL_size_t(2, decentCommandFrameLength(std::span(frames).subspan(4), sizeof(frames) - 4, false));
 }
 
 void testWifiUpdateKeepsWaitingWhileThePayloadStaysBiased() {

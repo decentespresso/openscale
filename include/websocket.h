@@ -12,6 +12,7 @@
 #include <cstring>
 #include <string_view>
 #endif
+#include "decent_protocol.h"
 
 #if HDS_FEATURE_PULL_OTA
 void wifiUpdate();
@@ -61,18 +62,22 @@ float websocketFloatValue(std::string_view value) {
   }
   memcpy(text, value.data(), value.size());
   text[value.size()] = '\0';
-  return strtof(text, nullptr);
+  char *end = nullptr;
+  const float parsed = strtof(text, &end);
+  return end != text && end == text + value.size() ? parsed : 0;
 }
 
 unsigned long websocketUnsignedValue(std::string_view value) {
   value = websocketTrimView(value);
   char text[32];
-  if (value.empty() || value.size() >= sizeof(text)) {
+  if (value.empty() || value.size() >= sizeof(text) || value.front() == '-') {
     return 0;
   }
   memcpy(text, value.data(), value.size());
   text[value.size()] = '\0';
-  return strtoul(text, nullptr, 10);
+  char *end = nullptr;
+  const unsigned long parsed = strtoul(text, &end, 10);
+  return end != text && end == text + value.size() ? parsed : 0;
 }
 
 unsigned long websocketIntervalForRate(float hz) {
@@ -162,8 +167,28 @@ bool websocketIsCharging() {
 #endif
 }
 
-int websocketBatteryPercent() {
-  return batteryPercent();
+void publishWebsocketReadings() {
+  const bool running = stopWatch.isRunning();
+  const unsigned long elapsed = stopWatch.elapsed();
+  const int percent = batteryPercent();
+  portENTER_CRITICAL(&websocketReadingsMux);
+  websocketReadings.grams = f_displayedValue;
+  websocketReadings.voltage = f_batteryVoltage;
+  websocketReadings.maxDrift = f_maxDriftCompensation;
+  websocketReadings.percent = percent;
+  websocketReadings.timerRunning = running;
+  websocketReadings.timerSeconds = elapsed;
+  portEXIT_CRITICAL(&websocketReadingsMux);
+}
+
+WebsocketReadings readWebsocketReadings() {
+  portENTER_CRITICAL(&websocketReadingsMux);
+  const WebsocketReadings readings = {
+    websocketReadings.grams, websocketReadings.voltage, websocketReadings.maxDrift,
+    websocketReadings.percent, websocketReadings.timerRunning, websocketReadings.timerSeconds
+  };
+  portEXIT_CRITICAL(&websocketReadingsMux);
+  return readings;
 }
 #endif
 
@@ -234,6 +259,7 @@ inline void remoteRestoreDeferredPendingLocked(uint32_t deferredMask,
       (wsPendingMask & (WSP_TIMER_START | WSP_TIMER_STOP | WSP_TIMER_ZERO)) == WSP_TIMER_STOP
           ? deferredMask & (WSP_TIMER_START | WSP_TIMER_ZERO) : 0;
   const uint32_t replacementGroups[] = {
+    WSP_CALIBRATION,
     WSP_DISPLAY_ON | WSP_DISPLAY_OFF,
     WSP_LOWPWR_ON | WSP_LOWPWR_OFF,
     WSP_SLEEP_ON | WSP_SLEEP_OFF,
@@ -265,7 +291,8 @@ bool integrationCanRestart();
 void processWsPendingCmds() {
   if (wsPendingMask == 0) return;
   portENTER_CRITICAL(&wsPendingMux);
-  uint32_t mask = b_ota ? (wsPendingMask & WSP_OTA_RESET) : wsPendingMask;
+  const uint32_t pending = wsPendingMask;
+  uint32_t mask = b_ota ? (pending & WSP_OTA_RESET) : pending;
   uint8_t samplesInUse = pendingSamplesInUse;
   PullOtaTargetVersion otaTarget;
   otaTarget.major = pendingOtaTargetMajor;
@@ -354,6 +381,9 @@ void processWsPendingCmds() {
 #endif
     remoteFinishWifiUpdateDispatch();
     return;
+  }
+  if (mask & WSP_CALIBRATION) {
+    startDecentCalibration((mask & WSP_CALIBRATION_SMART) ? 1 : 0, "BLE");
   }
   const uint32_t sleepCommands = WSP_SLEEP_ON | WSP_SLEEP_OFF;
   if (mask & sleepCommands) {
@@ -448,23 +478,24 @@ void processWsPendingCmds() {
   if (mask & WSP_POWER_OFF) {
     b_powerOff = true;
   }
+#ifdef BUZZER
+  if (mask & WSP_BLE_BEEP) buzzer.beep(1, BUZZER_DURATION);
+#endif
 }
 
 #if HDS_FEATURE_WEBSOCKET
 static const uint32_t WS_BROADCAST_HEAP_FLOOR = 32000;
 static const size_t WS_CONTROL_MAX_FRAME_BYTES = 512;
-static uint32_t g_wsBroadcastHeapSkips = 0;
 static inline bool wsBroadcastHeapOk() {
   if (ESP.getFreeHeap() >= WS_BROADCAST_HEAP_FLOOR) return true;
-  g_wsBroadcastHeapSkips++;
-  static unsigned long lastLog = 0;
-  unsigned long now = millis();
-  if (now - lastLog >= 2000) {
-    lastLog = now;
+  const uint32_t skips = wsBroadcastHeapSkips.fetch_add(1) + 1;
+  unsigned long lastLog = wsBroadcastLastLog;
+  const unsigned long now = millis();
+  if (now - lastLog >= 2000 && wsBroadcastLastLog.compare_exchange_strong(lastLog, now)) {
     Serial.printf("[ws] low heap %lu < %lu -> skip broadcast (total skips=%lu)\n",
                   (unsigned long)ESP.getFreeHeap(),
                   (unsigned long)WS_BROADCAST_HEAP_FLOOR,
-                  (unsigned long)g_wsBroadcastHeapSkips);
+                  (unsigned long)skips);
   }
   return false;
 }
@@ -507,10 +538,11 @@ void sendWebsocketPowerOff(int i_reason) {
 
 void sendWebsocketRateInfo(AsyncWebSocketClient *client, const char *status) {
   if (!wsClientHeapOk()) return;
-  unsigned long hz = websocketRateForInterval(weightWebsocketNotifyInterval);
+  const unsigned long intervalMs = weightWebsocketNotifyInterval;
+  const unsigned long hz = websocketRateForInterval(intervalMs);
   client->printf("{\"type\":\"rate\",\"status\":\"%s\",\"interval_ms\":%lu,\"hz\":%lu,\"supported_hz\":[2,5,10]}",
                  status,
-                 weightWebsocketNotifyInterval,
+                 intervalMs,
                  hz);
 }
 
@@ -530,22 +562,24 @@ const char *websocketWifiModeName() {
 
 void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
   if (!wsClientHeapOk()) return;
+  const WebsocketReadings readings = readWebsocketReadings();
+  const unsigned long intervalMs = weightWebsocketNotifyInterval;
   client->printf("{\"type\":\"status\",\"status\":\"%s\",\"protocol_version\":1,\"firmware_version\":\"%s\",\"grams\":%.2f,\"ms\":%lu,\"battery_percent\":%d,\"battery_voltage\":%.2f,\"charging\":%s,\"timer_running\":%s,\"timer_seconds\":%lu,\"display_on\":%s,\"low_power\":%s,\"soft_sleep\":%s,\"events_enabled\":%s,\"rate_hz\":%lu,\"interval_ms\":%lu,\"wifi_on_boot\":%s,\"wifi_active\":%s,\"wifi_connected\":%s,\"wifi_mode\":\"%s\",\"wifi_credentials_saved\":%s,\"mdns_name\":\"%s\",\"ble_enabled\":%s,\"ble_connected\":%s,\"ble_buttons_enabled\":%s,\"ble_heartbeat_required\":%s,\"auto_sleep_enabled\":%s,\"auto_sleep_minutes\":15,\"quick_boot_enabled\":%s,\"time_on_top\":%s,\"drift_compensation_max_grams\":%.3f}",
                  status,
                  FIRMWARE_VER,
-                 f_displayedValue,
+                 readings.grams,
                  millis(),
-                 websocketBatteryPercent(),
-                 f_batteryVoltage,
+                 readings.percent,
+                 readings.voltage,
                  websocketIsCharging() ? "true" : "false",
-                 g_timerRunning ? "true" : "false",
-                 g_timerElapsed,
+                 readings.timerRunning ? "true" : "false",
+                 readings.timerSeconds,
                  b_u8g2Sleep ? "false" : "true",
                  b_websocketLowPowerEnabled ? "true" : "false",
                  b_softSleep ? "true" : "false",
                  b_websocketEventsEnabled ? "true" : "false",
-                 websocketRateForInterval(weightWebsocketNotifyInterval),
-                 weightWebsocketNotifyInterval,
+                 websocketRateForInterval(intervalMs),
+                 intervalMs,
                  b_wifiOnBoot ? "true" : "false",
                  b_wifiEnabled ? "true" : "false",
                  WiFi.status() == WL_CONNECTED ? "true" : "false",
@@ -559,7 +593,7 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
                  b_autoSleep ? "true" : "false",
                  b_quickBoot ? "true" : "false",
                  b_timeOnTop ? "true" : "false",
-                 f_maxDriftCompensation);
+                 readings.maxDrift);
 }
 
 void sendWebsocketWeightAll(float grams, unsigned long ms) {
@@ -620,6 +654,10 @@ bool handleWebsocketControlCommand(
     std::string_view action = "") {
   command = websocketTrimView(command);
   action = websocketTrimView(action);
+  if (websocketEqualsIgnoreCase(command, "tare") && !action.empty() &&
+      !websocketEqualsIgnoreCase(action, "on")) {
+    return false;
+  }
 
 #if HDS_ENABLE_ENERGY_MENU
   const bool onOff = websocketEqualsIgnoreCase(action, "on") ||
@@ -879,9 +917,33 @@ bool handleWebsocketNamedJsonCommand(AsyncWebSocketClient *client, JsonDocument 
   return handleWebsocketControlCommand(client, command, action);
 }
 
+static bool websocketHasEmbeddedNul(JsonString text) {
+  return text.size() != 0 && memchr(text.c_str(), '\0', text.size()) != nullptr;
+}
+
+struct WebsocketJsonReader {
+  std::string_view remaining;
+
+  int read() {
+    if (remaining.empty()) return -1;
+    const auto value = static_cast<unsigned char>(remaining.front());
+    remaining.remove_prefix(1);
+    return value;
+  }
+
+  size_t readBytes(char *out, size_t count) {
+    const size_t consumed = remaining.copy(out, count);
+    remaining.remove_prefix(consumed);
+    return consumed;
+  }
+};
+
 bool handleWebsocketRateCommand(AsyncWebSocketClient *client, uint8_t *data, size_t len) {
-  std::string_view msg(reinterpret_cast<const char *>(data), len);
-  msg = websocketTrimView(msg);
+  const std::string_view frame(reinterpret_cast<const char *>(data), len);
+  if (frame.find('\0') != std::string_view::npos) {
+    return false;
+  }
+  const std::string_view msg = websocketTrimView(frame);
   if (msg.empty()) {
     return false;
   }
@@ -890,9 +952,16 @@ bool handleWebsocketRateCommand(AsyncWebSocketClient *client, uint8_t *data, siz
   }
 
   JsonDocument doc;
-  const DeserializationError error = deserializeJson(doc, data, len);
-  if (error) {
+  WebsocketJsonReader reader{frame};
+  const DeserializationError error = deserializeJson(doc, reader);
+  if (error || reader.remaining.find_first_not_of(" \t\r\n") != std::string_view::npos) {
     return false;
+  }
+  for (JsonPairConst field : doc.as<JsonObjectConst>()) {
+    if (websocketHasEmbeddedNul(field.key()) ||
+        websocketHasEmbeddedNul(field.value().as<JsonString>())) {
+      return false;
+    }
   }
 
   if (doc["rate_hz"].is<float>()) {
@@ -918,7 +987,11 @@ bool handleWebsocketRateCommand(AsyncWebSocketClient *client, uint8_t *data, siz
       "events", "tare", "timer", "display", "low_power", "sleep", "soft_sleep", "power"};
   for (const char *key : kControlKeys) {
     if (doc[key].is<const char *>()) {
-      return handleWebsocketControlCommand(client, key, doc[key].as<const char *>());
+      const auto action = websocketTrimView(doc[key].as<const char *>());
+      if (strcmp(key, "tare") == 0 && action.empty()) {
+        return false;
+      }
+      return handleWebsocketControlCommand(client, key, action);
     }
     if (doc[key].is<bool>() && strcmp(key, "power") != 0) {
       return handleWebsocketControlCommand(client, key, doc[key].as<bool>() ? "on" : "off");

@@ -18,8 +18,20 @@ def main():
 #include <cassert>
 #include <limits>
 
-bool b_ota = true;
 bool b_pullOtaRunning = false;
+bool finishPullAfterRead = false;
+struct OtaState {
+  bool active = true;
+  operator bool() {
+    const bool snapshot = active;
+    if (finishPullAfterRead) {
+      finishPullAfterRead = false;
+      active = false;
+      b_pullOtaRunning = false;
+    }
+    return snapshot;
+  }
+} b_ota;
 bool locked = false;
 bool publishBeforeLock = false;
 bool resetQueued = false;
@@ -65,7 +77,7 @@ void checkTimeout(unsigned long now, unsigned long activityAt, bool publish,
   otaActivityAt = activityAt;
   publishBeforeLock = publish;
   resetQueued = false;
-  b_ota = ota;
+  b_ota.active = ota;
   b_pullOtaRunning = pull;
   processElegantOtaTimeout();
   assert(!locked);
@@ -84,6 +96,8 @@ int main() {
   checkTimeout(5, maximum - 100, false, false);
   checkTimeout(5, maximum - 30000, false, true);
   checkTimeout(maximum, maximum - 1, true, false);
+  finishPullAfterRead = true;
+  checkTimeout(31000, 1000, false, false, true, true);
 }
 '''.replace("@TIMEOUT@", timeout)
     compiler = shutil.which("g++")

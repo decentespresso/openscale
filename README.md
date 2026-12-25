@@ -286,6 +286,10 @@ The same commands can be sent as JSON (full form):
 { "timer": "start" }
 ```
 
+Tare is a one-time request, not a toggle. Use `{"tare":true}` or
+`{"command":"tare"}`. A false or off request returns an error without taring.
+Commands containing a NUL byte, including one decoded from JSON, are rejected.
+
 Bool values map to on/off (`{"display":false}` → off). The `power` key is excluded from the bool form — power-off requires the explicit `{"command":"power","action":"off"}` or text `power off`.
 
 An unrecognized or malformed command (bad JSON, or an unknown verb) returns an

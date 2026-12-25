@@ -138,8 +138,8 @@ void applyEnergyLowPowerCommand() {}
     source += "\n".join(signature + ";" for signature in signatures)
     source += "\n".join(signature + " {" + block_after(hds, signature + " {") + "}"
                         for signature in signatures)
-    source += "\nvoid usbTare() {" + block_after(usb, 'if (inputString.startsWith("tare"))') + "}\n"
-    source += "\nvoid usbSet() {" + block_after(usb, 'if (inputString.startsWith("set"))') + "}\n"
+    source += "\nvoid usbTare() {" + block_after(usb, 'if (inputString == "tare")') + "}\n"
+    source += "\nvoid usbSet() {" + block_after(usb, 'if (inputString == "set")') + "}\n"
     source += parameter[parameter.index("const uint32_t WSP_DISPLAY_ON"):parameter.index("portMUX_TYPE wsPendingMux")]
     source += "\nuint32_t pendingDisplay=0;\nvoid remoteQueuePending(uint32_t bits) { pendingDisplay|=bits; }\n"
     source += "\nvoid restoreDisplayAfterBleDisconnect() {" + block_after(ble, "void restoreDisplayAfterBleDisconnect() {") + "}\n"

@@ -76,7 +76,8 @@ def main():
     assert "loaded.rollbackAsset.url, loaded.rollbackCombinationHash" in pull_ota
     assert '#define HDS_CUSTOM_BUILD_COMBINATION_HASH ""' in pull_ota
     assert "HDS_OTA_TASK_STACK_BYTES = 24576" in pull_ota
-    current_hash = function_body(pull_ota, "String pullOtaCurrentCombinationHash()")
+    manifest = require("include/pull_ota_manifest.h", "String pullOtaCurrentCombinationHash()")
+    current_hash = function_body(manifest, "String pullOtaCurrentCombinationHash()")
     assert "HDS_CUSTOM_BUILD_COMBINATION_HASH" in current_hash
     assert 'return pullOtaShaLooksValid(combinationHash) ? combinationHash : "";' in current_hash
     run = function_body(header, "void customBuildRun(bool interactive = true)")

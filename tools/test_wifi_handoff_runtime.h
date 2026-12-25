@@ -1,3 +1,14 @@
+void (*beforeLock)() = nullptr;
+void portENTER_CRITICAL(int *mux) {
+  assert(*mux == 0);
+  if (beforeLock) {
+    const auto publish = beforeLock;
+    beforeLock = nullptr;
+    publish();
+  }
+  *mux = 1;
+}
+
 void testFailedDisconnectWithdrawsBeforeRadioReset() {
   const int previousStops = WiFi.radioStops;
   WiFi.currentMode = WIFI_STA;
@@ -75,6 +86,22 @@ void activateHandoff(uint32_t id) {
 }
 
 void testWifiHandoffRuntime() {
+  seedCredentials(false);
+  wifiSetupRuntime = {};
+  wifiCancelSetup();
+  beforeLock = [] {
+    ++clockMs;
+    uint32_t id;
+    assert(wifiQueueSetup(WifiSetupCommand::Reset, {}, id));
+  };
+  wifiProcessSetup();
+  assert(wifiSetupBusy() && storageWrites == 0);
+  clockMs += 499;
+  wifiProcessSetup();
+  assert(wifiSetupBusy() && storageWrites == 0);
+  ++clockMs;
+  wifiProcessSetup();
+  assert(!wifiSetupBusy() && !params.hasCredentials());
   for (const int source : {0, 1, 2}) {
     const uint32_t id = prepareHandoffTest(source != 0, source == 2);
     activateHandoff(id);
@@ -82,11 +109,11 @@ void testWifiHandoffRuntime() {
     clockMs += 3000;
     wifiProcessSetup();
     assert(wifiReadSetupStatus().phase == WifiSwitchPhase::Succeeded);
-    assert(!wifiSetupBusy() && params.getSSID() == "New network");
+    assert(!wifiSetupBusy() && savedSsid(params) == "New network");
     assert(wifiSetupRuntime.candidate.ssid[0] == 0);
     WiFiParams reloaded;
     reloaded.init();
-    assert(reloaded.getSSID() == "New network" && reloaded.getPass() == "new pass");
+    assert(savedSsid(reloaded) == "New network" && savedPass(reloaded) == "new pass");
     assert(!wifiQueueActivation(id));
     const int completedStationStarts = stationStarts;
     clockMs += 600000;
@@ -275,4 +302,89 @@ void testSetupApRecoveryRetryReleasesReservation() {
   wifiCancelSetup();
   stationStarts = 0;
   apStarts = 0;
+}
+
+void testFreshProvisioningAndOpenNetwork() {
+  seedCredentials(true, true);
+  assert(params.saveCredentials({1, "Open network", ""}));
+  assert(strings.at("ssid") == "Open network" && strings.at("pass").empty());
+  assert(params.prepareLegacyDowngrade());
+  WiFiParams reloaded;
+  reloaded.init();
+  assert(savedSsid(reloaded) == "Open network" && savedPass(reloaded).empty());
+  WiFi.currentMode = WIFI_STA;
+  const WifiCredentials open = reloaded.readCredentials();
+  wifiStartStation(open.ssid, open.pass);
+  assert(WiFi.stationSsid == "Open network" && WiFi.stationPass.empty());
+  assert(WiFi.minSecurity == WIFI_AUTH_OPEN);
+  assert(reloaded.saveCredentials({}));
+  assert(reloaded.prepareLegacyDowngrade());
+  assert(!strings.count("ssid") && !strings.count("pass") && !blobs.count("credentials"));
+  assert(strings.at("mdns_name") == "scale");
+}
+
+void testUnreadableLegacyPasswordIsNotEmpty() {
+  seedCredentials(true);
+  params = {};
+  failedReadKey = "pass";
+  params.init();
+  assert(!params.hasCredentials());
+  assert(!params.saveCredentials({1, "New network", "new pass"}));
+  assert(storageWrites == 0 && !blobs.count("credentials"));
+  assert(strings.at("ssid") == "Old network" && strings.at("pass") == "old pass");
+  failedReadKey.clear();
+  params.init();
+  assertPreviousCredentials();
+}
+
+void testCredentialReadErrorsBlockOta() {
+  seedCredentials(false);
+  params = {};
+  failedReadKey = "credentials";
+  params.init();
+  failedReadKey.clear();
+  assert(params.prepareLegacyDowngrade());
+  assert(strings.count("ssid") && strings.at("ssid") == "Old network");
+  assert(strings.count("pass") && strings.at("pass") == "old pass");
+  assert(!blobs.count("credentials"));
+  for (const char *key : {"credentials", "ssid", "pass"}) {
+    const bool legacy = strcmp(key, "credentials") != 0;
+    seedCredentials(legacy);
+    const auto previousBlobs = blobs;
+    const auto previousStrings = strings;
+    params = {};
+    failedReadKey = key;
+    if (legacy) failedPresenceKey = key;
+    params.init();
+    assert(!params.hasCredentials());
+    PullOtaManifest target, rollback;
+    target.version = "3.1.15";
+    rollback.version = "3.1.14";
+    resetOtaProbe();
+    assert(!pullOtaInstall(target, rollback));
+    assert(blobs == previousBlobs && strings == previousStrings && storageWrites == 0);
+    assert(otaError == "WiFi storage failed" && pendingStores == 0 && firmwareStreams == 0);
+    assert(!params.saveCredentials({1, "Other network", "new pass"}));
+    assert(!params.saveCredentials({}));
+    assert(blobs == previousBlobs && strings == previousStrings && storageWrites == 0);
+    failedReadKey.clear();
+    failedPresenceKey.clear();
+    params.init();
+    assertPreviousCredentials();
+  }
+  seedCredentials(true);
+  params = {};
+  failedLookupKey = "credentials";
+  params.init();
+  assert(!params.hasCredentials() && !params.prepareLegacyDowngrade() && storageWrites == 0);
+  failedLookupKey.clear();
+  params.init();
+  assertPreviousCredentials();
+  seedCredentials(false);
+  blobs.at("credentials")[0] = 2;
+  params = {};
+  params.init();
+  assert(!params.hasCredentials() && !params.prepareLegacyDowngrade());
+  assert(!params.saveCredentials({}) && storageWrites == 0);
+  assert(blobs.at("credentials")[0] == 2 && strings.at("ssid") == "Old network");
 }

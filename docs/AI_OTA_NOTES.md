@@ -49,7 +49,10 @@ this decision.
 
 Official-to-custom and custom-to-custom assignments may share the running
 firmware's numeric version. Only the full combination identity determines
-whether the assigned custom build is already installed.
+whether the assigned custom build is already installed. Check the assigned
+target's signed `min_from` and the minimum install version before confirmation
+or installation, including unattended updates. Do not filter the installed
+build's rollback manifest as if it were a new target.
 
 Fleet build references, scale lists, bulk assignment, and deployment history stay in the
 Worker/browser. Firmware must not fetch a fleet build list, add fleet-sized collections, persist a
@@ -185,6 +188,12 @@ Acceptance is not installability. A transport acknowledges only that a well-form
 
 ## Staged LittleFS OTA
 
+For both official and custom downloads, declare `WiFiClientSecure` before
+`HTTPClient`. The latter borrows the TLS client and can still use it during
+destruction after `http.end()`. A disconnect can leave `getStreamPtr()` null.
+Check the stream before starting flash, bound reads even without Content-Length,
+and finalize only the full signed asset with `Update.end()`.
+
 Staged LittleFS OTA stores target and rollback metadata in NVS namespace `ota_fs`, including custom combination hashes and `target_try`, `fs_dirty`, `restore`, and `restore_try` recovery state. Custom-to-custom rollback fetches the installed combination's signed custom manifest and identifies both app slots by combination hash rather than their shared version string.
 
 `install_combo` retains the original attempted custom target across conversion to a rollback restore. Terminal failure telemetry uses that identity, not the running rollback firmware. Legacy restore transactions without an original target omit failure telemetry rather than attributing it to the wrong build.
@@ -201,10 +210,21 @@ Flow:
 3. Recovery first accepts an already-written filesystem that passes size/schema, raw SHA-256, and mount checks. Otherwise, the target filesystem gets at most two attempts. Each attempt uses the ordinary bounded WiFi startup timeout, allowing the worker's saved-network reconnect grace and backoff. Each attempt is recorded before network or write work; `fs_dirty` is recorded before `Update.begin()` can modify the partition.
 4. A successful target write passes the same checks. The new application is then marked valid before pending state is cleared, and the device reboots.
 5. If both attempts fail before filesystem writing begins, `setup()` calls `hdsOtaRollback("LittleFS update")`; the previous application remains paired with its unchanged filesystem.
-6. If writing may have begun, recovery first replaces pending state with the previous application's matching signed filesystem asset, then rolls the application back. The previous application gets one recorded restore attempt.
+6. If writing may have begun, recovery stages the previous application's signed filesystem asset in place, then rolls the application back. The previous application gets one recorded restore attempt.
 7. A failed restore persists `ota_recovery/active` and pauses the failed `ota_fs` transaction. It disables filesystem serving, accepts the running firmware for filesystem-free operation, reports the failure, and returns to the application. The embedded HTTP setup page and on-device WiFi OTA and Custom Build menus remain available. A successful restore clears pending state and reboots.
 
-Invalid or version-mismatched pending metadata is cleared only by the validation and terminal paths implemented in `pullOtaLoadPendingLittleFs()`. A boot with no pending filesystem transaction can call `hdsOtaRollbackMarkValid()` after normal setup validation.
+Never clear `ota_fs` to activate rollback. Set `rb_stage` before copying the
+intact `rb_*` fields into the legacy target fields and write `restore` last.
+`pullOtaLoadPendingLittleFs()` uses the original rollback fields whenever `rb_stage` is
+set, even if power failed during that copy. Older loaders need the completed
+legacy fields. Keep `pending`, `fs_dirty`, and `install_combo` across the switch.
+
+An absent `pending` or recovery `active` flag is normal; a read error keeps
+filesystem service disabled. Treat unreadable attempt counters as exhausted
+and a missing dirty flag or a restore as potentially modified. Dirty metadata
+that cannot be matched to the running image goes to filesystem-free recovery.
+Disable filesystem service before WiFi starts on each attempt. Do not remount
+after a flash failure; verification must precede serving the filesystem.
 
 The single LittleFS partition has no independent rollback slot. Keep signed asset validation, bounded attempts, and persisted write-state tracking. Terminal failures must not serve unverified filesystem content or report a complete installation. Recovery state survives reboot and is cleared only after successful filesystem verification. Same-version and same-combination reinstalls are allowed in recovery; device check-ins report no installed combination until repair succeeds.
 
@@ -270,7 +290,12 @@ The rollback path withdraws WiFi and mDNS with `stopWifi()` before `esp_ota_mark
 Core files:
 
 - `include/wifi_ota.h`
-- `include/pull_ota.h`
+- `include/pull_ota.h` (installation, transaction state, and recovery)
+- `include/pull_ota_download.h` (TLS, bounded HTTP reads, and flash writes)
+- `include/pull_ota_manifest.h` (manifest validation and release selection)
+- `include/pull_ota_integrity.h` (signature, digest, and partition checks)
+- `include/pull_ota_picker.h` (display and release picker)
+- `include/filesystem_recovery.h` (persistent recovery flags)
 - `include/ota_rollback.h`
 - `include/custom_build_ota.h`
 - `tools/generate_release_manifest.py`
@@ -285,6 +310,8 @@ Relevant checks:
 python tools/test_generate_release_manifest.py
 python tools/test_decent_ota_target_contract.py
 python tools/test_pull_ota_contract.py
+python tools/test_ota_download_runtime.py
+python tools/test_filesystem_recovery_runtime.py
 python tools/test_release_workflow_contract.py
 python tools/test_ota_rollback_contract.py
 python tools/test_rollback_reseal_safety.py

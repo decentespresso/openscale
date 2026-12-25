@@ -2,6 +2,7 @@
 #define WIFI_SETUP
 
 #include <stddef.h>
+#include <atomic>
 #include <Arduino.h>
 #include "wifi_credentials.h"
 #include "wifi_switch.h"
@@ -12,7 +13,7 @@
 
 void setupWifi();
 void stopWifi();
-bool saveCredentials(const String &ssid, const String &pass);
+bool resetWifiCredentials();
 bool wifiCredentialsSaved();
 bool wifiStationReadyForOta();
 #if HDS_FEATURE_MDNS
@@ -110,10 +111,10 @@ extern SemaphoreHandle_t wifiRadioMutex;
 extern SemaphoreHandle_t wifiSettingsMutex;
 extern StaticSemaphore_t wifiRadioMutexStorage;
 extern StaticSemaphore_t wifiSettingsMutexStorage;
-extern volatile TaskHandle_t wifiWorkerTask;
+extern volatile std::atomic<TaskHandle_t> wifiWorkerTask;
 extern volatile bool wifiWorkerStarting;
 extern volatile bool wifiWorkerStartRequested;
-extern volatile bool wifiWorkerStopRequested;
+extern volatile std::atomic<bool> wifiWorkerStopRequested;
 extern volatile bool wifiOperationReserved;
 extern volatile WifiSetupRequest wifiPendingRequest;
 extern volatile WifiSetupStatus wifiSetupStatus;
@@ -124,7 +125,7 @@ extern volatile uint16_t wifiDisconnectReason;
 extern volatile bool wifiStaAssociated;
 extern WifiSetupRuntime wifiSetupRuntime;
 
-extern volatile bool b_wifiEnabled;
+extern volatile std::atomic<bool> b_wifiEnabled;
 
 extern const char *wifiPrefsKey;
 extern const char *wifiSSIDKey;
