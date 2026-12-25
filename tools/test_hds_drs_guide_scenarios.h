@@ -345,6 +345,25 @@ void testKasuyaFirstPour() {
   drsGuideActiveRecipe = nullptr;
 }
 
+void testFlowTiming() {
+  for (const int hz : {10, 80}) {
+    hdsDrsResetFlow();
+    for (int i = 0; i <= 3 * hz; ++i) {
+      const unsigned long ms = i * 1000 / hz;
+      drsExtractionWeight = ms < 1000 ? ms * 0.006f : ms < 2000 ? 6.0f : 6.0f + (ms - 2000) * 0.004f;
+      hdsDrsUpdateFlow(ms);
+      if (ms < 200) assert(f_flow_rate == 0.0f);
+      if (ms >= 200 && ms <= 1000) assert(fabsf(f_flow_rate - 6.0f) < 0.01f);
+      if (ms >= 1700 && ms <= 2000) assert(f_flow_rate < 0.01f);
+      if (ms >= 2700) assert(fabsf(f_flow_rate - 4.0f) < 0.01f);
+    }
+    hdsDrsUpdateFlow(3400);
+    assert(drsFlowWindow.count == 1 && f_flow_rate == 0.0f);
+  }
+  drsExtractionWeight = 0.0f;
+  hdsDrsResetFlow();
+}
+
 void testGuidePaceJson() {
   DrsGuideSnapshot guide{};
   guide.phase = DrsGuideDisplayPhase::Pour;
