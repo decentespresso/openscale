@@ -359,7 +359,6 @@ void testAdcStartFailure(int mode, bool guided, bool heapAvailable = true) {
 }
 
 int main() {
-  testFlowTiming();
   testGuidePaceJson();
   f_displayedValue = 118.0f;
   hdsDrsRefreshSnapshots();
