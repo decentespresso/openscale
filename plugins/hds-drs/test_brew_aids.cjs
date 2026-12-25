@@ -99,6 +99,42 @@ async function checkPace(page) {
   }),[5,0,0,0,0,0,0,0,0]);
 }
 
+async function checkGuidePreview(page) {
+  const result = await page.evaluate(()=>{
+    const recipe = defaults.find(r=>r.name==='Big Boy Litre');
+    selected = {mode:'Recipes',recipe};
+    const tare = {id:0,boot:1,now:100,phase:0,mode:0,start:1,guide:2,step:0,weight:250,flow:0,remaining:0,status:true};
+    receive(tare);
+    const read = f=>{
+      renderFrame(Object.freeze(f));
+      const positions = ['#guidance','.readings','#graph','#sequence'].map(selector=>{
+        const {x,y,width,height} = document.querySelector(selector).getBoundingClientRect();
+        return [x,y,width,height];
+      });
+      return {positions, guided:$('instrument').classList.contains('guided'),
+        labels:['cue','detail','countdown','next','nextTime','timer','delta'].map(id=>$(id).textContent),
+        progress:Number($('progress').firstChild.style.getPropertyValue('--portion')),
+        pace:!$('paceTrack').hidden};
+    };
+    const waiting = {...tare,start:2,guide:9,step:1,weight:.9,target:160,status:true};
+    const before = [read(tare),read(waiting),read({...waiting,now:9000,status:false})];
+    const sounds = [aidLog.tones.length,aidLog.vibrations.length,paceLog.length];
+    const after = read({...waiting,phase:2,start:0,guide:4,remaining:24000,weight:4,flow:4,
+      trun:1,now:10000,origin_ms:9000,timer_start_ms:0,sample_ms:10000,status:false});
+    return {before,sounds,after};
+  });
+  assert.deepEqual(result.sounds,[0,0,0]);
+  for (const [i,view] of result.before.entries()) {
+    assert(view.guided && !view.pace);
+    assert.equal(view.progress,0);
+    assert.deepEqual(view.labels,['Pour to 160 g','Wide spiral','0:25','Let bloom','0:35','0:00.0',i?'159.1':'160.0']);
+    assert.deepEqual(view.positions,result.after.positions);
+  }
+  assert(result.after.pace && result.after.progress>0);
+  assert.equal(result.after.labels[2],'0:24');
+  assert.equal(result.after.labels[5],'0:01.0');
+}
+
 async function configure({page,el,click,shot}) {
   await page.addInitScript(installAids);
   await page.reload();
@@ -151,6 +187,10 @@ async function configure({page,el,click,shot}) {
   await click('#cue-sound');
   await click('#cue-vibration');
   await shot('brew-cues');
+  await page.reload();
+  await el('#picker').waitFor();
+  if (wifi) await el('#connect.online').waitFor();
+  await checkGuidePreview(page);
   await page.reload();
   await el('#picker').waitFor();
   if (await page.evaluate(()=>onScale)) await el('#connect.online').waitFor();
