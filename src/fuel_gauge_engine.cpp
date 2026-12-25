@@ -1,6 +1,12 @@
 #include "fuel_gauge.h"
 #include "fuel_gauge_internal.h"
+#include "energy_runtime_policy.h"
 #include <cstring>
+
+static constexpr unsigned long flagPollMs = 500;
+static constexpr unsigned long flagTimeoutMs = 3000;
+static constexpr unsigned long enterSettleMs = 1000;
+static constexpr unsigned long exitSettleMs = 2000;
 
 static bool gaugeCleanupStage(GaugeStage stage) {
   return stage >= GaugeStage::CleanupIdentify && stage <= GaugeStage::Finish;
@@ -60,7 +66,7 @@ static void gaugeFinishOperation() {
   if (engine.cleanupOnly && !runtime.quiesceRequested) runtime.configurationPending = true;
   if (!engine.successful && !runtime.quiesceRequested) runtime.recoveryPending = true;
   runtime.lastRecovery = millis();
-  runtime.lastPoll = millis() - 1000;
+  runtime.lastPoll = millis() - gaugePollIntervalMs;
   if (runtime.quiesceRequested) runtime.quiesceComplete = true;
   engine.cleanupStarted = false;
   engine.stage = GaugeStage::Idle;
@@ -142,7 +148,7 @@ static void gaugeServiceSample() {
   if (result == 0) return;
   const uint16_t value = engine.io.word;
   if (result > 0 && (engine.sampleIndex == 0 || engine.sampleIndex == 9) && (value & gaugePorFlag)) runtime.porSeen = true;
-  if (result < 0 || millis() - engine.sampleStartedAt >= 2500 ||
+  if (result < 0 || millis() - engine.sampleStartedAt >= gaugeReadingLifetimeMs ||
       ((engine.sampleIndex == 0 || engine.sampleIndex == 9) &&
        (value & (gaugePorFlag | gaugeConfigFlag)))) {
     fuelGaugePauseCharging();
@@ -186,16 +192,39 @@ static void gaugeServiceSample() {
   gaugeApplyProtection();
 }
 
+static bool gaugeShouldBeginCleanup(const FuelGaugeEngine &engine) {
+  return (fuelGaugeRuntime.quiesceRequested || (engine.cleanupOnly && engine.cleanupStarted)) &&
+         !engine.cleanupUnsealing && !gaugeCleanupStage(engine.stage) &&
+         engine.io.kind == GaugeIoKind::None;
+}
+
+unsigned long gaugeOperationWaitMs(unsigned long now) {
+  const FuelGaugeEngine &engine = fuelGaugeRuntime.engine;
+  if (gaugeShouldBeginCleanup(engine)) return 0;
+  unsigned long waitMs = 0;
+  if (engine.io.kind != GaugeIoKind::None) {
+    waitMs = engine.io.waitMs(now);
+  } else if (engine.stage == GaugeStage::EnterFlags || engine.stage == GaugeStage::ExitFlags) {
+    waitMs = EnergyRuntimePolicy::earlier(
+      EnergyRuntimePolicy::timeUntil(now, engine.lastFlagPoll, flagPollMs),
+      EnergyRuntimePolicy::timeUntil(now, engine.waitStartedAt, flagTimeoutMs));
+  } else if (engine.stage == GaugeStage::EnterSettle || engine.stage == GaugeStage::ExitSettle) {
+    waitMs = EnergyRuntimePolicy::timeUntil(now, engine.waitStartedAt,
+      engine.stage == GaugeStage::EnterSettle ? enterSettleMs : exitSettleMs);
+  }
+  if (!engine.cleanupStarted) return waitMs;
+  return EnergyRuntimePolicy::earlier(waitMs, EnergyRuntimePolicy::timeUntil(
+    now, engine.cleanupStartedAt, gaugeCleanupTimeoutMs));
+}
+
 void gaugeServiceOperation() {
   FuelGaugeRuntime &runtime = fuelGaugeRuntime;
   FuelGaugeEngine &engine = runtime.engine;
-  if (engine.cleanupStarted && millis() - engine.cleanupStartedAt >= 8000) {
+  if (engine.cleanupStarted && millis() - engine.cleanupStartedAt >= gaugeCleanupTimeoutMs) {
     gaugeFailCleanup();
     return;
   }
-  if ((runtime.quiesceRequested || (engine.cleanupOnly && engine.cleanupStarted)) &&
-      !engine.cleanupUnsealing && !gaugeCleanupStage(engine.stage) &&
-      engine.io.kind == GaugeIoKind::None) {
+  if (gaugeShouldBeginCleanup(engine)) {
     engine.cleanupOnly = true;
     gaugeBeginCleanup();
   }
@@ -264,9 +293,9 @@ void gaugeServiceOperation() {
       }
       break;
     case GaugeStage::EnterFlags:
-      if (engine.io.kind == GaugeIoKind::None && millis() - engine.waitStartedAt >= 3000) {
+      if (engine.io.kind == GaugeIoKind::None && millis() - engine.waitStartedAt >= flagTimeoutMs) {
         gaugeFailedOperation();
-      } else if (engine.io.kind != GaugeIoKind::None || millis() - engine.lastFlagPoll >= 500) {
+      } else if (engine.io.kind != GaugeIoKind::None || millis() - engine.lastFlagPoll >= flagPollMs) {
         const int result = gaugeIoRun(GaugeIoKind::Word, 0x06);
         if (result < 0) gaugeFailedOperation();
         if (result == 1 && !gaugeObserveFlags(engine.io.word)) break;
@@ -279,7 +308,7 @@ void gaugeServiceOperation() {
       }
       break;
     case GaugeStage::EnterSettle:
-      if (millis() - engine.waitStartedAt >= 1000) engine.stage = GaugeStage::ChangeChemistry;
+      if (millis() - engine.waitStartedAt >= enterSettleMs) engine.stage = GaugeStage::ChangeChemistry;
       break;
     case GaugeStage::ChangeChemistry:
       if (!engine.changeChemistry) engine.stage = GaugeStage::ReadCapacity;
@@ -335,10 +364,10 @@ void gaugeServiceOperation() {
       }
       break;
     case GaugeStage::ExitFlags:
-      if (engine.io.kind == GaugeIoKind::None && millis() - engine.waitStartedAt >= 3000) {
+      if (engine.io.kind == GaugeIoKind::None && millis() - engine.waitStartedAt >= flagTimeoutMs) {
         engine.stage = GaugeStage::Exit;
         engine.successful = false;
-      } else if (engine.io.kind != GaugeIoKind::None || millis() - engine.lastFlagPoll >= 500) {
+      } else if (engine.io.kind != GaugeIoKind::None || millis() - engine.lastFlagPoll >= flagPollMs) {
         const int result = gaugeIoRun(GaugeIoKind::Word, 0x06);
         if (result < 0) gaugeFailedOperation();
         if (result == 1 && !gaugeObserveFlags(engine.io.word, true)) break;
@@ -350,7 +379,7 @@ void gaugeServiceOperation() {
       }
       break;
     case GaugeStage::ExitSettle:
-      if (millis() - engine.waitStartedAt >= 2000) {
+      if (millis() - engine.waitStartedAt >= exitSettleMs) {
         engine.stage = engine.successful && !engine.cleanupOnly ? GaugeStage::VerifyChemistry :
                        engine.wasSealed ? GaugeStage::Seal : GaugeStage::FinalFlags;
       }

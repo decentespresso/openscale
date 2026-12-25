@@ -29,6 +29,7 @@ bool b_fingerDetectionSerialOutput = false;
 
 enum class SamplingPhase : uint8_t {
   Idle,
+  Debouncing,
   Pressing,
   Recovering
 };
@@ -65,6 +66,35 @@ static inline void addPressSample(ButtonPressData& data, float weight) {
   data.lastWeight = weight;
   ++data.sampleCount;
 }
+
+#if HDS_ENABLE_ENERGY_MENU
+static inline void cancelPressDebounce() {
+  for (auto *data : {&circle_press_data, &square_press_data}) {
+    if (data->phase == SamplingPhase::Debouncing) data->phase = SamplingPhase::Idle;
+  }
+}
+
+static inline void trackPressDebounce(ButtonPressData &data, bool pending, unsigned long now) {
+  if (data.active) return;
+  if (!pending) {
+    data.phase = SamplingPhase::Idle;
+    return;
+  }
+  if (data.phase == SamplingPhase::Debouncing) return;
+  data.phase = SamplingPhase::Debouncing;
+  data.pressStartTime = now;
+  data.lastSampleTime = now;
+  data.sampleCount = 0;
+  addPressSample(data, f_current_raw_value);
+}
+
+static inline bool pressDebouncePending(unsigned long now, unsigned long limit) {
+  for (const auto *data : {&circle_press_data, &square_press_data}) {
+    if (data->phase == SamplingPhase::Debouncing && now - data->pressStartTime < limit) return true;
+  }
+  return false;
+}
+#endif
 
 ButtonPressData* getButtonPressData(int button);
 bool isFingerPress(int button);
@@ -346,20 +376,22 @@ void startPressSampling(int button) {
     return;
   }
 
-  data->phase = SamplingPhase::Pressing;
-  data->sampleCount = 0;
   data->pressStartTime = millis();
-  data->lastSampleTime = data->pressStartTime;
+  if (data->phase != SamplingPhase::Debouncing) {
+    data->sampleCount = 0;
+    data->lastSampleTime = data->pressStartTime;
+    addPressSample(*data, f_current_raw_value);
+  }
+  data->phase = SamplingPhase::Pressing;
   data->releaseIndex = TOTAL_SAMPLES;
   data->active = true;
 
-  addPressSample(*data, f_current_raw_value);
   if (b_fingerDetectionSerialOutput) {
     Serial.print("=== ");
     Serial.print(button == BUTTON_CIRCLE ? "Circle" : "Square");
     Serial.println(" Button Weight Sampling Started ===");
     Serial.print("Start weight: ");
-    Serial.println(f_current_raw_value, 3);
+    Serial.println(data->startWeight, 3);
   }
 }
 
@@ -386,7 +418,7 @@ void updatePressSampling() {
   for (const int button : buttons) {
     ButtonPressData* data = getButtonPressData(button);
 
-    if (!data || !data->active) continue;
+    if (!data || (!data->active && data->phase != SamplingPhase::Debouncing)) continue;
 
     const unsigned long current_time = millis();
     const unsigned long sampleGap = current_time - data->lastSampleTime;

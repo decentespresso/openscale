@@ -21,9 +21,20 @@ struct GaugeIo {
   uint8_t subclass = 0;
   uint16_t command = 0;
   uint16_t word = 0;
+  uint16_t delayMs = 0;
   unsigned long startedAt = 0;
   uint8_t bytes[32] = {};
   uint8_t verified[32] = {};
+
+  void defer(uint16_t duration) {
+    startedAt = millis();
+    delayMs = duration;
+  }
+
+  unsigned long waitMs(unsigned long now) const {
+    const unsigned long elapsed = now - startedAt;
+    return elapsed < delayMs ? delayMs - elapsed : 0;
+  }
 };
 
 struct FuelGaugeEngine {
