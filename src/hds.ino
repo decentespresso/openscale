@@ -2572,11 +2572,10 @@ void loop() {
   }
   if (!b_ota && Serial.available()) {
     uint8_t data[32];
-    size_t len = 0;
-    while (Serial.available() && len < sizeof(data)) {
-      data[len++] = Serial.read();
+    const size_t len = Serial.read(data, sizeof(data));
+    if (len > 0 && len <= sizeof(data)) {
+      usbCallbacks.onStream(data, len);
     }
-    usbCallbacks.onStream(data, len);
   }
   if (!b_ota) {
     usbCallbacks.poll();
