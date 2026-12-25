@@ -50,7 +50,7 @@ function wifiReading(message, timing, interval) {
 }
 
 function wifiTransport(receive, link) {
-  let socket, retry, watchdog, interval = 500, timing, latest, pending, operation, boot, expected;
+  let socket, retry, watchdog, interval, timing, latest, pending, operation, boot, expected;
   const running = f => f.trun || f.phase === 1 || f.phase === 2 || (f.start > 0 && f.start < 4);
 
   function check(client) {
@@ -71,6 +71,7 @@ function wifiTransport(receive, link) {
     pending?.fail('Disconnected. Check the scale.');
     drsProbeOnClose();
     recorder.disconnect();
+    interval = 500;
     timing = latest = boot = expected = operation = null;
   }
 
@@ -99,6 +100,7 @@ function wifiTransport(receive, link) {
     try { packet = JSON.parse(event.data); } catch { return; }
     if (!packet || typeof packet !== 'object') return;
     if (packet.type === 'status' && packet.drs_enabled !== true) return disconnected('WiFi DRS unavailable');
+    if (packet.type === 'rate' && packet.status === 'ok') return requestStatus();
     if (packet.type === 'status' && [100,200,500].includes(packet.interval_ms)) interval = packet.interval_ms;
     const f = wifiReading(packet,timing,interval);
     if (!f) return;
@@ -111,6 +113,7 @@ function wifiTransport(receive, link) {
     watchdog = setTimeout(() => disconnected('No scale data'),7500);
     if (!boot) {
       boot = drsCurrentBoot();
+      if (interval !== 100) socket.send('rate 10');
       link(location.host,true);
     }
     if (!f.extract) drsObserveDefaultDose(f.mode,f.status ? packet.drs_dose : packet.drs.dose);

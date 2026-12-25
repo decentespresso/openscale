@@ -119,13 +119,20 @@ function previewWifi(data, intervalMs = 500, clock = () => performance.now()) {
     for (const client of ws.clients) if (client.readyState===1) client.send(frame);
   }
 
+  const defaultInterval = intervalMs;
   ws.on('connection',client=>{
     if (!interval) interval = setInterval(sample,intervalMs);
-    client.on('close',()=>{ if (!ws.clients.size) {clearInterval(interval);interval=null;} });
+    client.on('close',()=>{ if (!ws.clients.size) {clearInterval(interval);interval=null;intervalMs=defaultInterval;} });
     client.on('message',bytes=>{
       const cmd = bytes.toString();
       if (cmd === 'status') return status(client);
       commands.push(cmd);
+      if (cmd === 'rate 10') {
+        clearInterval(interval);
+        intervalMs = 100;
+        interval = setInterval(sample,intervalMs);
+        return client.send(JSON.stringify({type:'rate',status:'ok',interval_ms:intervalMs,hz:10}));
+      }
       if (cmd === 'drs timer stop') {
         if (running()) {
           const result = {weight_g:weight,timer_seconds:Math.floor(elapsed()),ratio:weight/shot.dose_g,
