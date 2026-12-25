@@ -615,7 +615,9 @@ top-level `grams` and `ms` retain their stock meaning. The mode is `0` for
 pour-over and `1` for espresso; timer values are in seconds.
 
 Weight frames also add `drs.shot_id`, `drs.phase`, and `drs.sample_ms`, the
-device timestamp of the accepted weight and flow sample, or `null`. Status
+device timestamp of the trace sample, or `null` when unavailable. During
+pour-over, the trace follows falling weights and lower plateaus with zero
+flow even when the brew result still holds the last accepted weight. Status
 replies include `drs_shot` with the shot ID, phase, mode, dose, shot origin,
 timer start and first-drop offsets in milliseconds, and the held result.
 For a shot with an espresso target, `target_g` and `target_min_g` give the

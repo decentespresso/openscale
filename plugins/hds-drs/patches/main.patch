@@ -3227,10 +3227,10 @@ index a992787260c18fd22449bed5b065c54003ff8d7c..a94dbadbe553db3f5bf29b72c0cd4071
        totalPages = (currentMenuSize + linesPerPage - 1) / linesPerPage;
        const int firstMenuIndex = (currentPage - 1) * linesPerPage;
 diff --git a/include/parameter.h b/include/parameter.h
-index 6ffa9137dc920c2458fe88632775e456accf85e9..870971c6a40b8ba644151cb424cb609d58c23100 100644
+index 6ffa9137dc920c2458fe88632775e456accf85e9..72a84c4023694b326586acabc488de362d8dc3b9 100644
 --- a/include/parameter.h
 +++ b/include/parameter.h
-@@ -192,6 +192,166 @@ inline bool websocketHasClients() {
+@@ -192,6 +192,170 @@ inline bool websocketHasClients() {
  volatile bool g_timerRunning = false;
  volatile unsigned long g_timerElapsed = 0;
  
@@ -3303,8 +3303,12 @@ index 6ffa9137dc920c2458fe88632775e456accf85e9..870971c6a40b8ba644151cb424cb609d
 +  bool fallingSample;
 +};
 +
++inline bool drsHasTraceSample(const DrsShotTiming &timing) {
++  return timing.sampleValid || timing.fallingSample;
++}
++
 +inline uint32_t drsBleSampleMs(const DrsShotTiming &timing) {
-+  return timing.sampleValid || timing.fallingSample ? timing.sampleMs : UINT32_MAX;
++  return drsHasTraceSample(timing) ? timing.sampleMs : UINT32_MAX;
 +}
 +
 +struct DrsStatusSnapshot {
@@ -3397,7 +3401,7 @@ index 6ffa9137dc920c2458fe88632775e456accf85e9..870971c6a40b8ba644151cb424cb609d
  // Websocket pending-command mask. Set on the AsyncTCP task by the WS event
  // callback; drained on the main loop. Defers hardware-touching ops (u8g2,
  // stopWatch, power-rail GPIOs) so they never race the main loop.
-@@ -211,6 +371,24 @@ const uint32_t WSP_RESET       = 1u << 12;
+@@ -211,6 +375,24 @@ const uint32_t WSP_RESET       = 1u << 12;
  const uint32_t WSP_BLE_GYRO    = 1u << 13;
  const uint32_t WSP_OTA_RESET   = 1u << 14;
  const uint32_t WSP_DISPLAY_RESTORE = 1u << 15;
@@ -3422,7 +3426,7 @@ index 6ffa9137dc920c2458fe88632775e456accf85e9..870971c6a40b8ba644151cb424cb609d
  portMUX_TYPE wsPendingMux = portMUX_INITIALIZER_UNLOCKED;
  volatile uint32_t wsPendingMask = 0;
  volatile uint8_t pendingSamplesInUse = 0;
-@@ -314,7 +492,12 @@ int GPIO_power_on_with = -1;
+@@ -314,7 +496,12 @@ int GPIO_power_on_with = -1;
  unsigned long t_power_on_button = 0;  // Variable to store the timestamp when the button is pressed
  bool b_button_pressed = false;        // Boolean flag to indicate whether the button is currently pressed
  bool b_buttonChordSuppressUntilRelease = false;
@@ -3543,7 +3547,7 @@ index a553c16ce13a5a9d53f2eb3929bff59ec0df1ed2..b593f07751da5d38f562cd195f8e3c0d
        if (!activeOtaUpload && (wifiSetupBusy() || b_ota) &&
            (url == "/setup/name" || url == "/setup/wifi" || url == "/setup/wifi/activate" ||
 diff --git a/include/websocket.h b/include/websocket.h
-index fc4abb55d9573b196b229cc58f0eda827149953d..42fa2de3d113c531d14fa429fb596361bbce25ee 100644
+index fc4abb55d9573b196b229cc58f0eda827149953d..8bcae5897c8e75c27a9443a39df6b396eac92dda 100644
 --- a/include/websocket.h
 +++ b/include/websocket.h
 @@ -5,6 +5,9 @@
@@ -3870,7 +3874,7 @@ index fc4abb55d9573b196b229cc58f0eda827149953d..42fa2de3d113c531d14fa429fb596361
 +                               drs.weight, drs.flow, drs.ratio, drs.dose,
 +                               drs.timer, drs.timerRunning, static_cast<unsigned long>(drs.shotTiming.id),
 +                               static_cast<int>(drs.shotPhase),
-+                               websocketDrsMillis(sampleTime, drs.shotTiming.sampleValid, drs.shotTiming.sampleMs),
++                               websocketDrsMillis(sampleTime, drsHasTraceSample(drs.shotTiming), drs.shotTiming.sampleMs),
 +                               websocketDrsGuide(guide, drs.guide), websocketDrsStart(drs.start),
 +                               static_cast<unsigned long>(drs.guideRevision));
 +#else
@@ -6180,10 +6184,10 @@ index 0000000000000000000000000000000000000000..edb271379348b24136a4093499de5e46
 +}
 diff --git a/tools/test_hds_drs_guide_scenarios.h b/tools/test_hds_drs_guide_scenarios.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..a26989bf883e263ace5531365df4c2dbd8a8a02a
+index 0000000000000000000000000000000000000000..7ac6a99b462cb07d1b37e922b77f07eaf7298038
 --- /dev/null
 +++ b/tools/test_hds_drs_guide_scenarios.h
-@@ -0,0 +1,280 @@
+@@ -0,0 +1,295 @@
 +#ifndef TEST_HDS_DRS_GUIDE_SCENARIOS_H
 +#define TEST_HDS_DRS_GUIDE_SCENARIOS_H
 +
@@ -6327,12 +6331,27 @@ index 0000000000000000000000000000000000000000..a26989bf883e263ace5531365df4c2db
 +  const auto falling = snapshot();
 +  assert(drsBleSampleMs(falling.shotTiming) == 204600 && !falling.shotTiming.sampleValid);
 +  assert(falling.weight == 18.0f && falling.flow == 0 && drsBrewCapture.lastWeight == 22.2f);
++  sendWebsocketWeightAll(18.0f, clockMs);
++  assert(websocket.frame.find("\"sample_ms\":204600,") != std::string::npos);
 +  sample(204700, 2.0f);
 +  assert(drsBleSampleMs(snapshot().shotTiming) == 204700 && !drsGuideRun.reached);
-+  sample(204800, 1.0f, true);
++  for (unsigned long at = 204800; at <= 208800; at += 100) {
++    sample(at, 2.0f);
++    const auto plateau = snapshot();
++    assert(!plateau.shotTiming.sampleValid && drsBleSampleMs(plateau.shotTiming) == at);
++    assert(drsBrewCapture.lastWeight == 22.2f && !drsGuideRun.reached);
++    sendWebsocketWeightAll(2.0f, clockMs);
++    assert(websocket.frame.find("\"weight\":2.00,\"flow\":0.00") != std::string::npos);
++    assert(websocket.frame.find("\"sample_ms\":" + std::to_string(at) + ",") != std::string::npos);
++  }
++  sample(208900, 1.0f, true);
 +  assert(drsBleSampleMs(snapshot().shotTiming) == UINT32_MAX);
-+  sample(204900, INFINITY);
++  sendWebsocketWeightAll(1.0f, clockMs);
++  assert(websocket.frame.find("\"sample_ms\":null") != std::string::npos);
++  sample(209000, INFINITY);
 +  assert(drsBleSampleMs(snapshot().shotTiming) == UINT32_MAX);
++  sendWebsocketWeightAll(2.0f, clockMs);
++  assert(websocket.frame.find("\"sample_ms\":null") != std::string::npos);
 +  sample(210000, 50.0f);
 +  guide = snapshot().guide;
 +  assert(guide.phase == DrsGuideDisplayPhase::Wait && guide.step == 2 && guide.nextDg == 1000 && guide.paceDg == -1);
