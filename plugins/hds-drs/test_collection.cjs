@@ -1,18 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
-const filters = [
-  ['Spiral 350','spiral-350',350,110], ['Wave 185','wave-300',300,100],
-  ['Origami Cone','origami-250',250,110], ['Chemex 3-Cup','chemex-390',390,195],
-  ['Chemex for Two','chemex-780',780,180], ['V60 for Two','v60-500',500,135],
-  ['Switch Hybrid','switch-320',320,125], ['Flash Brew','flash-335',335,127,165],
-  ['Orea V3 Wide','orea-wide',200,135], ['Orea V3 Ice','orea-ice',160,88,140],
-  ['Orea V3 Fine','orea-fine',200,40], ['Orea V4 Easy','orea-v4',260,145]
-];
-const levers = [
-  ['robot-16',16,2,32,30], ['robot-light',18,2.5,45,30], ['robot-ground',14,2,28,30],
-  ['flair-58',18,2,36,32.5], ['flair-pro2',20,3,60,40], ['flair-pro3',16,1.5,24,null]
-];
+const { filters, levers, pourCount, defaultCount } = require('./test_catalog.cjs');
 
 async function layout(page,width,height,selectors) {
   await page.setViewportSize({width,height});
@@ -83,12 +72,12 @@ async function carouselTest({page,el,click,check}) {
   await page.mouse.up();
   await settled(0);
   await el(active).press('ArrowLeft');
-  await settled(20);
+  await settled(defaultCount-1);
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await settled(1);
   await click('#filter');
-  await el('#byBrewer').selectOption('Chemex');
+  await el('#byBrewer').selectOption('Kalita Wave');
   await click('#applyFilters');
   assert.equal(await el('.recipe').count(),2);
   await page.mouse.click(box.x + box.width + 75,y);
@@ -104,7 +93,7 @@ async function collectionTest({page,el,click,check,wait,shot,choose,brew,stop}) 
   await click('#pair');
   await wait('#connect.online');
   assert.deepEqual(await el('#picker option').allTextContents(),
-    ['Hoffmann 1-Cup','Kasuya 4:6','Howell V60',...filters.map(f=>f[0]),
+    ['Hoffmann 1-Cup','Kasuya 4:6','Howell V60',...filters.map(f=>f.name),
       'Robot Classic','Robot Light','Robot Pre-ground','Flair 58 Double','Flair PRO2 Lungo','Flair PRO3 Short']);
   assert.equal(await page.evaluate(() => presets.length),3);
   assert.equal(await page.evaluate(async () => (await drsBrowserRecipes.read()).length),0);
@@ -112,8 +101,8 @@ async function collectionTest({page,el,click,check,wait,shot,choose,brew,stop}) 
   const initialHeight = await shelfHeight();
   await click('#filter');
   await el('#byBrewer').selectOption('Hario V60');
-  assert.equal(await el('#applyFilters').textContent(),'Show 4 recipes');
-  assert.equal(await el('.recipe').count(),21);
+  assert.equal(await el('#applyFilters').textContent(),'Show 9 recipes');
+  assert.equal(await el('.recipe').count(),defaultCount);
   await el('#byWater input').first().press('End');
   assert.equal(await el('#byWater b').textContent(),'500 g');
   await click('#applyFilters');
@@ -149,13 +138,15 @@ async function collectionTest({page,el,click,check,wait,shot,choose,brew,stop}) 
   await shot('filtered',true);
   await click('#filter');
   await click('#resetFilters');
-  assert.equal(await el('.recipe').count(),21);
+  assert.equal(await el('.recipe').count(),defaultCount);
   assert.deepEqual(await writes(page),[]);
   await page.setViewportSize({width:1440,height:900});
-  for (const [i,[name,file,grams,seconds,ice]] of filters.entries()) {
+  for (const [i,{name,file,grams,seconds,dose,ice,iceTime}] of filters.entries()) {
     const before = (await writes(page)).length;
     await el('#picker').selectOption(String(i+3));
     await photo(el,'.recipe[aria-current=true] img',file);
+    if (name==='Licata V60') assert.match(await el('.recipe[aria-current=true] small').innerText(),/^2 pours /);
+    if (name==='Ceado Hoop') assert.match(await el('.recipe[aria-current=true] small').innerText(),/^1 pour /);
     if (i===6) await shot('switchPicker');
     await click('#prepare');
     assert.equal(await el('#workspace h1').textContent(),name);
@@ -168,13 +159,15 @@ async function collectionTest({page,el,click,check,wait,shot,choose,brew,stop}) 
     const download = page.waitForEvent('download');
     await click('#export');
     const data = JSON.parse(fs.readFileSync(await (await download).path(),'utf8'));
-    const expected = await page.evaluate(index => brewCollection.pour_over[index].document,i);
+    const expected = await page.evaluate(index => [...collection.values()][index].document,i);
     assert.deepEqual(data,expected);
     const {name:title,timing,dose_dg,steps} = data.recipe;
     assert.equal(title,name);
+    assert.equal(dose_dg,dose*10);
+    assert.equal(await el('.ice').count(),ice ? 1 : 0);
     if (ice) {
-      assert.match(data.recipe.notes,new RegExp(ice+' g ice.*BEFORE tare'));
-      assert((await el('.ice').textContent()).includes(ice+' g ice before tare'));
+      assert.match(data.recipe.notes,new RegExp(ice+' g ice.*'+iceTime,'i'));
+      assert.equal(await el('.ice').textContent(),ice+' g ice '+iceTime+' \u00b7 '+grams+' g hot water');
       await layout(page,320,568,['.actions','#start','.ice','.title','.preparation ol','.facts']);
       await shot(file,true);
     }
@@ -183,6 +176,10 @@ async function collectionTest({page,el,click,check,wait,shot,choose,brew,stop}) 
       await shot('switchPrep');
     }
     await layout(page,390,844,['.actions','#start','.preparation ol']);
+    assert(await el('.preparation img').evaluate(img => {
+      const {width, height} = img.getBoundingClientRect();
+      return getComputedStyle(img).objectFit === 'contain' && height >= width * 2 / 3 - 1;
+    }), 'Show the full brewer: ' + name);
     assert.equal((await writes(page)).length,before);
     await click('#send');
     await page.waitForFunction(() => !busy && window.plan?.mode === 'recipe');
@@ -218,23 +215,23 @@ async function collectionTest({page,el,click,check,wait,shot,choose,brew,stop}) 
   await wait('#remove');
   assert.equal(await el('.preparation li').count(),7);
   check();
-  console.log('12 web defaults: images, serialization, graph, load, start and copy passed');
+  console.log(filters.length+' web defaults: images, serialization, graph, load, start and copy passed');
 }
 
 async function artworkTest({page,el,click,check,wait,mode,shot}) {
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.waitForFunction(()=>document.querySelectorAll('#covers .hasPhoto').length===3);
-  assert.equal(await el('#covers .plot').count(),18);
+  assert.equal(await el('#covers .plot').count(),defaultCount-3);
   const caption = el('.recipe[aria-current=true] .caption small');
   await el('#picker').selectOption('1');
   assert.equal(await caption.innerText(),'5 pours \u00b7 1:15.0 \u00b7 3:30 \u00b7 300 g');
   await shot('photoCaption');
-  await el('#picker').selectOption('18');
+  await el('#picker').selectOption({label:'Flair 58 Double'});
   await wait('.recipe[aria-current=true] .hasPhoto');
   await layout(page,320,568,['.recipe[aria-current=true] .caption']);
   assert.match(await caption.innerText(),/1:2 \u00b7 Est\. 32\.5 s \u00b7 36 g$/);
   await shot('photoCaptionMobile');
-  await el('#picker').selectOption('20');
+  await el('#picker').selectOption({label:'Flair PRO3 Short'});
   assert.equal(await caption.innerText(),'Manual espresso \u00b7 1:1.5 \u00b7 24 g');
   await click('#new');
   await el('#name').fill('My wave');
@@ -252,7 +249,7 @@ async function artworkTest({page,el,click,check,wait,mode,shot}) {
   await wait('.recipe[aria-current=true] .art.blue .curve');
   await shot('fallback',true);
   await page.reload();
-  await el('#picker').selectOption('21');
+  await el('#picker').selectOption(String(defaultCount));
   await click('#prepare');
   await click('#edit');
   assert(await el('.choices .cone input').isChecked());
@@ -262,7 +259,7 @@ async function artworkTest({page,el,click,check,wait,mode,shot}) {
   await wait('.preparation .art.rose .curve');
   await page.route('**/robot-16.webp',route=>route.fulfill({contentType:'image/webp',body:'invalid'}));
   await page.reload();
-  await Promise.all([page.waitForResponse('**/robot-16.webp'),el('#picker').selectOption('15')]);
+  await Promise.all([page.waitForResponse('**/robot-16.webp'),el('#picker').selectOption({label:'Robot Classic'})]);
   await page.waitForFunction(()=>{
     const img = document.querySelector('.recipe[aria-current=true] img');
     return img.complete && !img.naturalWidth;
@@ -286,14 +283,14 @@ async function collisionTest({page,el,click,check,wait,choose,mode}) {
     await photo(recipe.name,await new Promise(resolve=>canvas.toBlob(resolve)));
   });
   await page.reload();
-  await choose(21);
+  await choose(defaultCount);
   await page.waitForFunction(() => document.querySelector('.preparation img')?.naturalWidth === 37);
   assert.equal(await el('.facts span').first().textContent(),'20 g');
   await click('#edit');
   await mode('Save recipe');
   await wait('#remove');
   await click('#back');
-  assert.equal(await el('#picker').inputValue(),'21');
+  assert.equal(await el('#picker').inputValue(),String(defaultCount));
   await choose(3);
   await photo(el,'.preparation img','spiral-350');
   assert.equal(await el('.facts span').first().textContent(),'22 g');
@@ -310,7 +307,7 @@ async function collisionTest({page,el,click,check,wait,choose,mode}) {
   await wait('#notice:not(:empty)');
   assert.match(await el('#notice').textContent(),/different name/);
   await click('#back');
-  await choose(21);
+  await choose(defaultCount);
   await page.waitForFunction(() => document.querySelector('.preparation img')?.naturalWidth === 37);
   assert.equal(await page.evaluate(async () => (await drsBrowserRecipes.read()).length),32);
   await mode('Pour-over');
@@ -330,7 +327,7 @@ async function espressoLibraryTest({page,el,click,wait,check,shot,mode,brew,stop
   await wait('#connect.online');
   await click('#filter');
   await click('#methods input[value=pour]');
-  assert.equal(await el('#applyFilters').textContent(),'Show 15 recipes');
+  assert.equal(await el('#applyFilters').textContent(),'Show '+pourCount+' recipes');
   assert.equal(await el('#byWaterLabel').textContent(),'Hot water');
   await el('#byBrewer').selectOption('Chemex');
   await el('#byWater input').first().press('End');
@@ -369,7 +366,7 @@ async function espressoLibraryTest({page,el,click,wait,check,shot,mode,brew,stop
   await click('#filter');
   assert.equal(await el('#byWater b').textContent(),'32 g');
   await click('#resetFilters');
-  assert.equal(await el('#picker').inputValue(),'15');
+  assert.equal(await el('#picker').inputValue(),String(pourCount));
   await click('#filter');
   await click('#methods input[value=espresso]');
   await click('#applyFilters');
@@ -432,8 +429,8 @@ async function pourPickerTest({page,el,click,mode,wait,check,shot,brew,stop}) {
   const picker = el('#pourRecipe');
   assert.equal(await picker.inputValue(),'');
   assert.deepEqual((await el('#pourRecipe option').allTextContents()).sort(),
-    ['Manual','Hoffmann 1-Cup','Kasuya 4:6','Howell V60',...filters.map(f=>f[0])].sort());
-  assert.equal(await el('#pourRecipe optgroup[label="Hario V60"] option').count(),4);
+    ['Manual','Hoffmann 1-Cup','Kasuya 4:6','Howell V60',...filters.map(f=>f.name)].sort());
+  assert.equal(await el('#pourRecipe optgroup[label="Hario V60"] option').count(),9);
   for (const width of [320,390,486]) {
     await layout(page,width,844,['.title h1','#practice','#pourRecipe']);
     const aligned = await el('.title').evaluate(title => {

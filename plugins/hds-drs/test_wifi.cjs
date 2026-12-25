@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright');
 const preview = require('./preview_wifi.cjs');
+const { pourCount, defaultCount } = require('./test_catalog.cjs');
 
 async function test(data) {
   const scale = preview(data,100);
@@ -29,12 +30,12 @@ async function test(data) {
       await page.goto(host+'/apps/hds-drs/');
       await wait('#connect.online');
       await wait('#picker');
-      assert.equal(await el('#covers .recipe').count(),21);
+      assert.equal(await el('#covers .recipe').count(),defaultCount);
       assert.equal(await el('img').count(),0);
-      assert.equal(await el('#covers .curve').count(),20);
+      assert.equal(await el('#covers .curve').count(),defaultCount-1);
       for(const width of [1440,390,320]) {
         await page.setViewportSize({width,height:width===1440?900:width===320?568:844});
-        for (const i of [0,5,15,19,20]) {
+        for (const i of [0,5,pourCount-1,pourCount,defaultCount-2,defaultCount-1]) {
           await pick(i);
           const issues=await page.evaluate(()=>{
             const card = document.querySelector('.recipe[aria-current=true]');
@@ -50,6 +51,8 @@ async function test(data) {
           assert.deepEqual(issues,[],width+' recipe '+i);
         }
       }
+      await require('./test_categories.cjs')({page, el, click, shot});
+      assert.deepEqual(scale.commands,[]);
       await click('#filter');
       await click('#methods input[value=espresso]');
       await el('#byWater input').last().press('ArrowLeft');
@@ -82,7 +85,7 @@ async function test(data) {
       await click('#back');
       await wait('.recipe[aria-current=true] .art.iris .brewer');
       assert.deepEqual(scale.commands,[]);
-      console.log('21 profiles, responsive layout, filters and gzip requests passed');
+      console.log(defaultCount+' profiles, responsive layout, filters and gzip requests passed');
       await page.setViewportSize({width:1440,height:900});
       await click('#quickTare');
       await pick(9);
@@ -109,7 +112,7 @@ async function test(data) {
       await click('#done');
       await click('#back');
       console.log('Recipe upload, start, live data, reconnect without replay and history passed');
-      await pick(15);
+      await pick(pourCount);
       await click('#prepare');
       await shot('espresso');
       await click('#review');
@@ -151,12 +154,21 @@ async function test(data) {
       const picker = el('#pourRecipe');
       assert.equal(await picker.inputValue(),'');
       await picker.selectOption({label:'My cover \u00b7 Mine'});
-      assert.equal(await el('#pourRecipe option').count(),17);
+      assert.equal(await el('#pourRecipe option').count(),pourCount+2);
       await wait('.preparation .art.iris .brewer');
+      await picker.selectOption({label:'Switch on Ice'});
+      assert.equal(await el('.ice').textContent(),'150 g ice after brewing \u00b7 140 g hot water');
+      await picker.selectOption({label:'Pulsar Low Bed'});
+      assert.equal(await el('.preparation li').count(),15);
+      assert.equal(scale.commands.length,beforePick);
+      await click('#send');
+      await wait('#pourRecipe:enabled');
+      const recipe = await page.evaluate(() => drsRecipeForScale(pourRecipes.find(r=>r.name==='Pulsar Low Bed')));
+      assert.deepEqual(scale.commands.slice(beforePick),['drs pour',{version:2,mode:'recipe',recipe}]);
       await picker.selectOption({label:'Flash Brew'});
       assert.match(await el('.ice').textContent(),/165 g ice/);
       await wait('.preparation .curve');
-      assert.equal(scale.commands.length,beforePick);
+      assert.equal(scale.commands.length,beforePick+2);
       await shot('pourRecipe');
       await click('#send');
       await wait('#pourRecipe:enabled');

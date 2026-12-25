@@ -1,11 +1,14 @@
 const historyDb = makeDrsHistory();
 const presets = drsRecipePresets.map(validateDrsRecipe);
 const photos = ['hoffmann.webp', 'kasuya.webp', 'howell.webp'];
-const collection = new Map(brewCollection.pour_over.map(entry =>
+const collection = new Map([...brewCollection.pour_over, ...brewerGuides].map(entry =>
   [readDrsRecipeFile(JSON.stringify(entry.document)), entry]));
+const presetSetup = {group:'Hario V60', categories:['cone']};
+const pourGuides = new Map([...presets.map(r => [r, presetSetup]), ...collection]);
+const brewerSetups = new Map([...pourGuides].map(([r, entry]) => [r.prep.brewer, entry]));
 const leverProfiles = brewCollection.espresso;
 const isEspresso = r => leverProfiles.includes(r);
-const pourRecipes = [...presets, ...collection.keys()];
+const pourRecipes = [...pourGuides.keys()];
 const defaults = [...pourRecipes, ...leverProfiles];
 const recipeKey = r => defaults.includes(r) ? r : 'saved:' + r.name;
 
@@ -118,8 +121,18 @@ function importFile(accept, limit, consume) {
 }
 
 const water = r => Math.max(...r.steps.map(s => s.target_dg)) / 10;
+
+function guideFor(r) {
+  if (pourGuides.has(r) || !r.notes) return pourGuides.get(r);
+  for (const [original, entry] of pourGuides) {
+    if (r.prep?.brewer === original.prep.brewer && r.notes === original.notes &&
+        JSON.stringify(r.steps) === JSON.stringify(original.steps)) return entry;
+  }
+}
+
+const pourCount = r => guideFor(r)?.pour_count ?? r.steps.filter(s => s.target_dg).length;
 function pours(r) {
-  const count = r.steps.filter(s => s.target_dg).length;
+  const count = pourCount(r);
   return count + (count === 1 ? ' pour' : ' pours');
 }
 const duration = r => r.steps.reduce((sum, s) => sum + s.seconds, 0);
@@ -142,8 +155,9 @@ const recipeDose = r => isEspresso(r) ? r.settings.espresso : r.dose_dg / 10;
 function brewerName(r) {
   const brewer = r.prep?.brewer || 'Unspecified';
   if (isEspresso(r)) return brewer.split(',')[0];
-  return ['Hario V60','Hario Switch','Chemex','Kalita Wave','Origami','Orea V3','Orea V4','Pour-over dripper']
-    .find(name => brewer.startsWith(name)) || brewer;
+  return brewerSetups.get(brewer)?.group ||
+    ['Hario V60','Hario Switch','Chemex','Kalita Wave','Origami','Orea V3','Orea V4','Pour-over dripper']
+      .find(name => brewer.startsWith(name)) || brewer;
 }
 
 function recipeCaption(r) {
@@ -209,10 +223,23 @@ function showRecipes(recipes) {
 
 const recipeAmount = r => isEspresso(r) ? r.target_g : water(r);
 
-function matchingRecipes(recipes, {method, brewer, dose, amount}) {
+function inCategory(r, category) {
+  if (isEspresso(r)) return false;
+  if (category === 'single') return pourCount(r) === 1;
+  if (category === 'iced' || category === 'hot') {
+    const guide = guideFor(r);
+    if (!guide) return false;
+    return category === (guide.ice_g || guide.ice_after_g ? 'iced' : 'hot');
+  }
+  const setup = pourGuides.get(r) || brewerSetups.get(r.prep?.brewer);
+  return setup ? setup.categories.includes(category) : category === 'cone' && brewerName(r) === 'Hario V60';
+}
+
+function matchingRecipes(recipes, {method, category, brewer, dose, amount}) {
   const within = (value, range) => !range || (value >= range[0] && value <= range[1]);
   return recipes.filter(r =>
     (!method || method === (isEspresso(r) ? 'espresso' : 'pour')) &&
+    (!category || inCategory(r, category)) &&
     (!brewer || brewer === brewerName(r)) &&
     within(recipeDose(r), dose) && within(recipeAmount(r), amount));
 }
@@ -255,7 +282,22 @@ function filterRecipes(recipes) {
       <label><input type="radio" name="method" value="pour">Pour-over</label>
       <label><input type="radio" name="method" value="espresso">Espresso</label>
     </div>
-    <label>Brewer<select id="byBrewer"></select></label>
+    <div class="fields">
+      <label>Category<select id="byCategory">
+        <option value="">All categories</option>
+        <optgroup label="Brew style">
+          <option value="hot">Hot</option><option value="iced">Iced</option>
+          <option value="single">One pour</option><option value="valve">With a valve</option>
+          <option value="diffuser">With a diffuser</option>
+        </optgroup>
+        <optgroup label="Filter type">
+          <option value="cone">Cone paper</option><option value="flat">Flat-bottom paper</option>
+          <option value="wedge">Wedge paper</option><option value="disc">Paper disc</option>
+          <option value="paperless">No paper</option><option value="bag">Drip bag</option>
+        </optgroup>
+      </select></label>
+      <label>Brewer<select id="byBrewer"></select></label>
+    </div>
     <div id="byDose" class="weightRange" role="group" aria-labelledby="byDoseLabel"></div>
     <div id="byWater" class="weightRange" role="group" aria-labelledby="byWaterLabel"></div>
     <div class="spread">${action('resetFilters','rotate-ccw','Clear filters')}
@@ -263,12 +305,15 @@ function filterRecipes(recipes) {
   const methods = $('methods').querySelectorAll('input');
   for (const input of methods) input.checked = input.value === (recipeFilters.method || '');
   const method = () => $('methods').querySelector(':checked').value;
+  const category = $('byCategory');
+  category.value = recipeFilters.category || '';
   const brewer = $('byBrewer');
   let dose, amount;
-  const selection = () => ({method:method(), brewer:brewer.value, dose:dose(), amount:amount()});
+  const selection = () => ({method:method(), category:category.value, brewer:brewer.value, dose:dose(), amount:amount()});
   function refresh(previous) {
-    const candidates = matchingRecipes(recipes, {method:method()});
-    const brewers = [...new Set(candidates.map(brewerName))].sort();
+    category.parentElement.hidden = method() === 'espresso';
+    const candidates = matchingRecipes(recipes, {method:method(), category:category.value});
+    const brewers = [...new Set(candidates.map(brewerName))].sort((a,b) => a.localeCompare(b));
     brewer.innerHTML = '<option value="">All brewers</option>' +
       brewers.map(name => '<option>' + esc(name) + '</option>').join('');
     brewer.value = brewers.includes(previous.brewer) ? previous.brewer : '';
@@ -289,7 +334,15 @@ function filterRecipes(recipes) {
     $('dialog').close();
     showRecipes(matchingRecipes(recipes, filters));
   }
-  $('methods').onchange = brewer.onchange = () => refresh(selection());
+  $('methods').onchange = () => {
+    if (method() !== 'pour') category.value = '';
+    refresh(selection());
+  };
+  category.onchange = () => {
+    if (category.value) $('methods').querySelector('[value="pour"]').checked = true;
+    refresh(selection());
+  };
+  brewer.onchange = () => refresh(selection());
   click('applyFilters', () => apply(selection()));
   click('resetFilters', () => apply({}));
   refresh(recipeFilters);
@@ -333,12 +386,14 @@ function prepare(r) {
 }
 
 function showPreparation(r) {
-  const entry = collection.get(r);
+  const entry = guideFor(r);
+  const ice = entry?.ice_g ?? entry?.ice_after_g;
+  const iceTime = entry?.ice_after_g ? 'after brewing' : 'before tare';
   workspace.insertAdjacentHTML('beforeend',
     `<div class="preparation"><div>${recipeArt(r, true)}${facts(r)}
       <p>${esc(Object.values(r.prep || {}).join(' / '))}${r.prep?.temperature_c ? ' °C' : ''}</p>
-      <p>${esc(r.notes || '')}</p>${entry ? sources(entry) : ''}</div><div>
-      ${entry?.ice_g ? `<strong class="ice">${entry.ice_g} g ice before tare · ${water(r)} g hot water</strong>` : ''}
+      <p>${esc(r.notes || '')}</p>${collection.has(r) ? sources(entry) : ''}</div><div>
+      ${ice ? `<strong class="ice">${ice} g ice ${iceTime} · ${water(r)} g hot water</strong>` : ''}
       ${presets.includes(r) ? '' : '<div class="customNotice">Load or Start replaces the scale’s only Custom recipe.</div>'}
       ${startButtons(true)}<ol>${stepsList(r)}</ol></div></div>`);
   if (!onScale) bindPhotos([r]);

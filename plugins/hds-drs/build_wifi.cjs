@@ -13,13 +13,12 @@ function emit(name, contents) {
   } else fs.writeFileSync(target,contents);
 }
 
-function collection() {
-  const prefix = 'const brewCollection = ';
-  const script = read('collection.js').trim();
+function collection(file, variable) {
+  const prefix = 'const ' + variable + ' = ';
+  const script = read(file).trim();
   assert(script.startsWith(prefix) && script.endsWith(';'));
   const recipes = JSON.parse(script.slice(prefix.length,-1));
-  for (const r of [...recipes.pour_over,...recipes.espresso]) delete r.photo;
-  return prefix + JSON.stringify(recipes,null,1) + ';\n';
+  return prefix + JSON.stringify(recipes, (key, value) => key === 'photo' ? undefined : value) + ';\n';
 }
 
 function entry() {
@@ -44,7 +43,7 @@ for (const file of ['brew.css','motion.css']) {
   emit(file,read(file).split('\n').filter(line => !line.startsWith('@font-face')).join('\n')
     .replaceAll(/\b(Manrope|Archivo)(?:,sans-serif)?\b/g,'system-ui,sans-serif'));
 }
-emit('collection.js',collection());
+emit('collection.js',collection('collection.js','brewCollection') + collection('pour-overs.js','brewerGuides'));
 const transfer = fs.readFileSync(path.join(__dirname,'assets','device-transfer.js'),'utf8').replaceAll('\r\n','\n');
 const legacyPanel = transfer.indexOf("(() => {\n  const settings = document.getElementById('drs-settings');");
 assert(legacyPanel > 0);

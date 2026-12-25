@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
+const { filters } = require('./test_catalog.cjs');
 
 const script = readFileSync(join(__dirname, 'assets', 'recipes.js'), 'utf8');
 const {
@@ -12,6 +13,61 @@ const {
   drsRecipeCueLimit, drsRecipeNotesLimit, drsRecipeStepPace, drsRecipeTiming, drsRecipeForScale, drsRecipeNeedsStepSupport,
   validateDrsRecipe, drsRecipeFromGhost, readDrsRecipeFile, encodeDrsRecipeFile, loadDrsRecipeLibrary})`);
 const [drsV60Example] = drsRecipePresets;
+
+function checkCollection() {
+  const load = files => structuredClone(runInNewContext(
+    files.map(file => readFileSync(join(__dirname, file), 'utf8')).join('\n') +
+    '\n[...brewCollection.pour_over, ...brewerGuides]'));
+  const entries = load(['external/collection.js', 'external/pour-overs.js']);
+  const wifi = load(['assets/wifi/collection.js']);
+  assert.deepEqual(wifi, entries.map(({ photo, ...entry }) => entry));
+  assert.equal(entries.length, filters.length);
+  const names = new Set(drsRecipePresets.map(r => r.name));
+  const plans = new Set();
+  const photos = new Set();
+  const setups = new Map();
+  for (const [i, entry] of entries.entries()) {
+    const { name, file, grams, seconds, dose, ice, iceTime } = filters[i];
+    const recipe = readDrsRecipeFile(JSON.stringify(entry.document));
+    assert.deepEqual(JSON.parse(encodeDrsRecipeFile(recipe)), entry.document, name);
+    assert.equal(recipe.name, name);
+    assert(!names.has(name), name);
+    names.add(name);
+    assert.equal(recipe.dose_dg, dose * 10, name);
+    assert(recipe.notes && recipe.prep.brewer && recipe.prep.grind && recipe.prep.temperature_c, name);
+    assert(entry.group && entry.categories.length, name);
+    const setup = { group: entry.group, categories: entry.categories };
+    const brewer = recipe.prep.brewer;
+    if (setups.has(brewer)) assert.deepEqual(setups.get(brewer), setup, brewer);
+    setups.set(brewer, setup);
+    assert.equal(entry.ice_g, iceTime === 'before tare' ? ice : undefined, name);
+    assert.equal(entry.ice_after_g, iceTime === 'after brewing' ? ice : undefined, name);
+    const guides = entry.sources || [entry.source];
+    assert(entry.adaptation && guides.length && guides.every(url => new URL(url).protocol === 'https:'), name);
+    assert.equal(entry.photo.file, file + '.webp');
+    assert(entry.photo.credit && entry.photo.subject, name);
+    assert(!photos.has(entry.photo.file), name);
+    photos.add(entry.photo.file);
+    assert.equal(readFileSync(join(__dirname, 'external', entry.photo.file)).toString('ascii', 8, 12), 'WEBP');
+    const plan = recipe.steps.map(({ target_dg, seconds }) => [target_dg, seconds]);
+    const key = JSON.stringify(plan);
+    assert(!plans.has(key), name);
+    plans.add(key);
+    let water = 0;
+    for (const step of recipe.steps) {
+      if (!step.target_dg) continue;
+      const rate = (step.target_dg / 10 - water) / drsRecipeStepPace(step);
+      assert(rate >= 1 && rate <= 10, name + ' at ' + rate + ' g/s');
+      water = step.target_dg / 10;
+    }
+    assert.equal(water, grams, name);
+    assert.equal(recipe.steps.reduce((sum, step) => sum + step.seconds, 0), seconds, name);
+    const config = { version: 2, mode: 'recipe', recipe: drsRecipeForScale(recipe) };
+    assert(Buffer.byteLength(JSON.stringify(config)) <= 4096, name);
+  }
+}
+
+checkCollection();
 
 assert.equal(drsRecipeDecigrams('156.3'), 1563);
 assert.equal(drsRecipeDecigrams('.1'), 1);
