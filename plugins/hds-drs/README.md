@@ -77,7 +77,9 @@ includes waits, valve changes and drawdown. Switch Hybrid reserves the
 first two seconds of its second pour for closing the valve, without
 changing the recipe's deadline. The pace bar compares live flow with the
 rate needed to finish the pour on time. It shares the tolerance set in
-**Brew cues** and works even when sounds are off.
+**Brew cues** and works even when sounds are off. If flow stops or the
+weight dips during a timed pour, the bar and target stay visible. The
+marker and pace alerts resume when flow returns. The timer keeps running.
 
 Scale controls stay visible but disabled until the dashboard receives
 the connected scale's settings. BLE also supports the espresso ratio and
