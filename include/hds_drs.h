@@ -531,7 +531,7 @@ inline void hdsDrsOnTareComplete(bool espressoCupTared) {
   }
 }
 
-inline void hdsDrsUpdateFlow(unsigned long now) {
+inline void hdsDrsUpdateFlow(unsigned long now, bool collectOnly = false) {
   constexpr auto capacity = DrsFlowWindow::capacity;
   auto &window = drsFlowWindow;
   if (window.count) {
@@ -548,7 +548,7 @@ inline void hdsDrsUpdateFlow(unsigned long now) {
     --window.count;
   }
   const auto oldest = window.samples[(window.next + capacity - window.count) % capacity];
-  if (now - oldest.at < HDS_DRS_FLOW_MIN_SPAN_MS) {
+  if (collectOnly || now - oldest.at < HDS_DRS_FLOW_MIN_SPAN_MS) {
     f_flow_rate = 0.0f;
     return;
   }
@@ -592,7 +592,8 @@ inline bool hdsDrsBrewWeightSettled(float fall, unsigned long now) {
     brew.falling = false;
     return true;
   }
-  hdsDrsResetFlow();
+  if (drsBrewMode || drsExtractionWeight < 0.0f) hdsDrsResetFlow();
+  else f_flow_rate = 0.0f;
   if (drsExtractionWeight < 0.0f) return false;
   if (!brew.falling || fabsf(drsExtractionWeight - brew.fallingWeight) >
                        HDS_DRS_POUR_STABLE_G) {
@@ -610,20 +611,22 @@ inline bool hdsDrsBrewWeightSettled(float fall, unsigned long now) {
 inline bool hdsDrsConfirmPour(unsigned long now, bool armed) {
   const float weight = drsExtractionWeight;
   if (armed ? weight < HDS_DRS_POUR_START_MIN_G : weight <= HDS_DRS_POUR_START_MIN_G) {
-    drsPourStart = {};
+    hdsDrsResetFlow();
     return false;
   }
   if (drsPourStart.peak == 0.0f || now - drsPourStart.last > HDS_DRS_FLOW_GAP_MS) {
+    hdsDrsResetFlow();
     drsPourStart = {now, now, weight};
-    return false;
   }
   if (drsPourStart.peak - weight > HDS_DRS_POUR_STABLE_G) {
-    drsPourStart = {};
+    hdsDrsResetFlow();
     return false;
   }
   drsPourStart.last = now;
   drsPourStart.peak = fmaxf(drsPourStart.peak, weight);
-  return now - drsPourStart.since >= HDS_DRS_POUR_CONFIRM_MS;
+  if (now - drsPourStart.since >= HDS_DRS_POUR_CONFIRM_MS) return true;
+  hdsDrsUpdateFlow(now, true);
+  return false;
 }
 
 inline void hdsDrsUpdatePour(unsigned long now) {
@@ -633,7 +636,9 @@ inline void hdsDrsUpdatePour(unsigned long now) {
     if (!armed && (guided || !b_ready_to_brew || hdsDrsRecipeStartPending() ||
                    now - t_ready_to_brew < HDS_DRS_POUR_START_DELAY_MS)) return;
     if (!hdsDrsConfirmPour(now, armed)) return;
+    const auto initialFlow = drsFlowWindow;
     hdsDrsStartClock(now);
+    drsFlowWindow = initialFlow;
     if (!armed) drsBrewCapture.startWeight = 0.0f;
   }
   const bool lifted = drsPourStable && drsPourStableWeight - drsExtractionWeight >= HDS_DRS_POUR_CUP_REMOVED_G;

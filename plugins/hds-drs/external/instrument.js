@@ -127,8 +127,7 @@ function renderFrame(f) {
   const tip = !done && f.sample_ms != null && latest?.timestamp === f.sample_ms ?
     displaySeries(samples).at(-1) : null;
   const weight = tip?.weight_g ?? f.weight;
-  const scaleFlow = f.status && latest && drsElapsed(f.now,latest.timestamp) <= f.interval ? latest.flow_g_s : f.flow;
-  const flow = done ? f.result.average_flow_g_s : guided ? scaleFlow : tip?.flow_g_s ?? f.flow;
+  const flow = done ? f.result.average_flow_g_s : guided ? guidedFlow(f,step,samples) : tip?.flow_g_s ?? f.flow;
   const difference = practice ? flow - targets.flow.target : target == null ? null : weight - target;
   const score = practice?.update(samples);
   const sign = n => (n > 0 ? '+' : '') + n.toFixed(1);
@@ -187,12 +186,40 @@ function renderFrame(f) {
   updateGraph(samples, done, f.interval);
 }
 
-function pourRate(f, step, weight) {
+function guidedFlow(f,step,samples) {
+  const last = samples.at(-1);
+  if (!last || !step?.seconds || f.guide !== 4 || !f.trun) return f.flow;
+  const age = drsElapsed(f.now,last.timestamp);
+  if (f.status ? age > f.interval : last.timestamp !== f.sample_ms) return f.flow;
+  const elapsed = (step.seconds - valveTime(step)) * 1000 - f.remaining - age;
+  const windowMs = 2000;
+  let first = last;
+  for (let i = samples.length - 2; i >= 0; --i) {
+    const point = samples[i];
+    const span = drsElapsed(last.timestamp,point.timestamp);
+    if (!drsSamplesContinuous(point,first) || span > elapsed) break;
+    if (span >= windowMs) {
+      const fraction = (span - windowMs) / drsElapsed(first.timestamp,point.timestamp);
+      const start = point.weight_g + fraction * (first.weight_g - point.weight_g);
+      return Math.max(0,last.weight_g - start) * 1000 / windowMs;
+    }
+    first = point;
+  }
+  const span = drsElapsed(last.timestamp,first.timestamp);
+  if (span < 500) return f.status ? last.flow_g_s : f.flow;
+  return Math.max(0,last.weight_g - first.weight_g) * 1000 / span;
+}
+
+function pourRate(f, recipe) {
+  const step = recipe.steps[f.step - 1];
   if (!step?.seconds || !step.target_dg || f.mode || f.phase !== 2 || !f.trun || f.guide !== 4 ||
       f.reached || f.over || f.target !== step.target_dg / 10) return 0;
   const pace = drsRecipeStepPace(step);
   const left = f.remaining / 1000 - (step.seconds - pace);
-  return left > 0 && left <= pace && f.target > weight ? (f.target - weight) / left : 0;
+  const duration = pace - valveTime(step);
+  if (!(left > 0 && left <= duration)) return 0;
+  const previous = recipe.steps.slice(0,f.step - 1).findLast(s=>s.target_dg);
+  return (step.target_dg - (previous?.target_dg ?? 0)) / 10 / duration;
 }
 
 function espressoPace(f, targetG, seconds) {
