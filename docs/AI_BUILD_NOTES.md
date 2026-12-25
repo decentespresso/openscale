@@ -16,13 +16,48 @@ Firmware-only flashing does not update `plugins/default-web-apps/assets/`. Flash
 
 ## Environment Selection
 
-Build only the environments affected by the change:
+For local verification, build only the environments affected by the change:
 
 - Use `esp32s3` for changes limited to core firmware, weighing, or ADS communication, including an ADS1232 dependency-pin update.
 - Stock `esp32s3` includes BLE Grind by Weight. Add `esp32s3-no-grinder` only to validate compiling that integration out.
 - Add `esp32s3-custom` only for custom-build composition, patches, generated inputs, or shared feature-selection changes.
 
 Do not add an environment merely because it exists. Changes limited to ADS1232 behavior or its dependency pin do not require the no-grinder or custom environments; those environments do not alter the weighing or ADS communication path.
+
+### CI Build Selection
+
+`tools/ci_build_plan.py` compares the PR base to the checked-out merge commit.
+Both sides of a rename count. Use the minimal custom firmware for shared code
+unless a selected component or plugin already compiles that code on the PR
+commit. A patch for a stable tag does not test the PR's shared firmware.
+
+| Change | Firmware or filesystem check |
+| --- | --- |
+| Core firmware, BLE, USB or toolchain | `esp32s3-custom` with no features or plugins |
+| Wi-Fi, webserver, WebSocket, mDNS or OTA | Normal release configuration (`esp32s3`) |
+| Energy Menu files or SDK defaults | `esp32s3-energy-menu` and energy regressions |
+| Grinder implementation or selector | Wi-Fi-free grinder custom build |
+| Custom builder or selection logic | Minimal custom build |
+| Plugin patch or manifest | Affected plugin environments; see `AI_PLUGIN_NOTES.md` |
+| Plugin web assets | Changed LittleFS selections, no firmware compile |
+| Shared asset compression or filesystem checker | All LittleFS selections, no firmware compile |
+| Documentation or hosted UI only | Host checks, no firmware compile |
+
+Mixed changes select the affected components together. The firmware workflow
+runs the Python and Worker suites once. Native tests cover firmware and
+native-test changes. Layout checks use the pinned U8g2 library without needing
+a stock firmware build. Pushes to `main` retain the normal stock snapshot.
+Only release preflight requests the full compatibility matrix.
+Check the selection rules with `python tools/test_ci_build_plan.py`.
+
+Webapp PRs stage and gzip the selected files using the production hooks, then
+pack, remount and read them back with `littlefs-python` on the host. This
+avoids setting up the ESP32 SDK for dashboard assets. The partition size comes
+from the configured CSV. When changing the platform pin, check the image
+settings against pioarduino's `build_fs_image`. To test every selection locally
+use `python tools/verify_changed_webapps.py --host --all` with the library
+version pinned in `nightly.yml`. Release preflight runs `--all` without
+`--host` to build the actual images with PlatformIO.
 
 ## PlatformIO Details
 

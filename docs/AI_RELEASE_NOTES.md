@@ -27,9 +27,24 @@ Before repeating any completed check, identify the changed input or relevant ris
 `X.Y.Z` tag on a known-good commit reachable from `main`.
 
 `.github/workflows/release.yml` prepares a verified signed draft. It requires
-the approved full candidate SHA and expected previous stable tag, and reuses
-`nightly.yml` and the minimal custom build from `custom-build.yml` against that
-exact candidate before signing. It never publishes automatically.
+the approved full candidate SHA and expected previous stable tag. Before signing,
+the firmware, custom and macOS OTA header checks must all pass. Preflight
+does not use PR change filters:
+
+- `nightly.yml` runs host and native tests, stock, no-grinder and Energy Menu
+  builds, both display layout checks and the LittleFS fixtures.
+- `custom-build.yml` builds the minimal and Wi-Fi-free grinder configurations,
+  all supported main and stable patch environments and the combined integrations.
+  The approved commit supplies the builder and main source. Stable environments
+  use the corresponding tagged source.
+- `ota-contracts.yml` checks the approved commit on macOS.
+
+The release workflow never publishes automatically.
+
+Matching pull requests check the headers on Linux and Windows. To check macOS
+alone, run **OTA contracts** manually on a branch or tag. A manual run does not
+replace release preflight. If GitHub cannot assign a Mac, rerun the failed jobs
+in **Release firmware** once runners are available.
 
 `.github/workflows/publish-release.yml` separately approves existing draft bytes
 using the evidence SHA-256 from a successful preparation run. It rechecks the
