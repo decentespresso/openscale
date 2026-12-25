@@ -118,7 +118,18 @@ The Python contract checks validate the Pressensor patch against the candidate c
 The main plugin compile job uses that candidate commit too. Release jobs resolve
 their actual tags and must not receive the candidate source override.
 
-Patch-plugin pull requests compile the normal `esp32s3` environment and every changed or transitively affected patch plugin as `esp32s3-<plugin-id>`. The custom-build workflow derives a small reverse-dependency matrix from plugin packages changed across the complete pull request and verifies mapped main and stable firmware refs, not preview refs. A plugin with recommendations is verified with that recommended feature and plugin selection; a plugin without recommendations uses its minimal selection. The workflow also builds one minimal `esp32s3-custom` selection to cover generated feature configuration, builder-tool injection, empty filesystem staging, and the WiFi-disabled firmware. Asset-only plugins do not receive their own dedicated firmware build. The plugin environment activates its own gate and any environment-level requirements. Do not add a permanent full feature matrix or duplicate the normal build in OTA contracts.
+Plugin-only PRs do not request the stock or minimal custom firmware. A changed
+patch builds `esp32s3-<plugin-id>` for its mapped non-preview ref and checks
+transitive dependents on that ref. Manifest changes check `main` when supported,
+otherwise the supported stable refs. Web assets select filesystem builds rather
+than firmware compiles. The built-in Grind by Weight selector uses the
+Wi-Fi-free grinder build. See `tools/ci_build_plan.py` for mixed changes.
+
+Release preflight checks every mapped main and stable patch environment,
+the built-in DRS environments listed in the manifest, the
+combined integration configurations, and the minimal and grinder custom builds.
+The source for `main` and the trusted builder must be the approved candidate.
+Stable patch builds use their actual tags, not the candidate source override.
 
 `tools/build_custom_firmware.py --verify-plugin-environment esp32s3-<plugin-id>` requires the target plugin's recommended selection, or its minimal selection when no recommendations exist. It resolves dependencies, enforces the environment naming convention, applies the trusted patches in an isolated checkout, runs matching `tools/test_<plugin-id>_*.py` files from the applied patch, and compiles the plugin environment.
 
@@ -130,6 +141,7 @@ Make each patch-plugin pull request run its own targeted environment. Do not gro
 python tools/test_plugin_catalog.py
 python tools/test_custom_build_execution.py
 python tools/test_plugin_ci_contract.py
+python tools/test_ci_build_plan.py
 python tools/test_grinder_feature_flag_contract.py
 python tools/test_ai_docs_contract.py
 git apply --check --whitespace=error plugins/<plugin-id>/patches/<ref>.patch

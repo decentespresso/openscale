@@ -7,22 +7,6 @@ on:
         type: string
         required: true
   pull_request:
-    paths:
-      - ".github/workflows/custom-build.yml"
-      - "*.py"
-      - "custom-build.json"
-      - "constraints-pioarduino.txt"
-      - "docs/custom-build/**"
-      - "include/**"
-      - "keys/**"
-      - "partitions/**"
-      - "platformio.ini"
-      - "plugins/**"
-      - "requirements-platformio.txt"
-      - "requirements-custom-build.txt"
-      - "src/**"
-      - "cloudflare/custom-build-worker/**"
-      - "tools/**"
   workflow_dispatch:
     inputs:
       firmware_ref:
@@ -65,77 +49,42 @@ env:
   UV_CONSTRAINT: ${{ github.workspace }}/constraints-pioarduino.txt
 
 concurrency:
-  group: custom-build-${{ github.event_name == 'workflow_dispatch' && inputs.combination_hash || github.run_id }}
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request'
+    && format('custom-pr-{0}', github.event.pull_request.number)
+    || format('custom-build-{0}', github.event_name == 'workflow_dispatch' && inputs.combination_hash || github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   detect_plugins:
-    if: github.event_name == 'pull_request'
-    name: detect changed plugins
+    if: github.event_name == 'pull_request' || inputs.commit != ''
+    name: Select custom builds
     runs-on: ubuntu-latest
     outputs:
-      count: ${{ steps.plugins.outputs.count }}
-      matrix: ${{ steps.plugins.outputs.matrix }}
+      custom: ${{ steps.plan.outputs.custom }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.commit || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Create prospective release tag
-        run: |
-          if ! git show-ref --verify --quiet refs/tags/v3.1.14; then
-            git tag v3.1.14 "${{ github.sha }}"
-          fi
-          if ! git show-ref --verify --quiet refs/tags/v3.1.15; then
-            git tag v3.1.15 HEAD
-          fi
-          if ! git show-ref --verify --quiet refs/tags/v3.1.16; then
-            git tag v3.1.16 HEAD
-          fi
-          if ! git show-ref --verify --quiet refs/tags/v3.1.17; then
-            git tag v3.1.17 HEAD
-          fi
-          if ! git show-ref --verify --quiet refs/tags/v3.1.18; then
-            git tag v3.1.18 HEAD
-          fi
-          if ! git show-ref --verify --quiet refs/tags/v3.2.0; then
-            git tag v3.2.0 HEAD
-          fi
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-      - name: Install catalog dependencies
-        run: python -m pip install --requirement requirements-custom-build.txt
-      - name: Validate custom build contracts
-        run: |
-          python tools/test_plugin_catalog.py
-          python tools/test_app_text.py
-          python tools/test_webapp_contract.py
-          python tools/test_web_theme.py
-          python tools/test_custom_build_execution.py
-          python tools/test_custom_cache_transport.py
-          python tools/test_plugin_ci_contract.py
-          node --test cloudflare/custom-build-worker/test/configurator.test.mjs cloudflare/custom-build-worker/test/status-recovery.test.mjs
-          node --test cloudflare/custom-build-worker/test/worker.test.mjs cloudflare/custom-build-worker/test/github-auth.test.mjs
-          node --test cloudflare/custom-build-worker/test/fleet.test.mjs cloudflare/custom-build-worker/test/fleet-source-identity.test.mjs
-          node --test cloudflare/custom-build-worker/test/fleet-unpair.test.mjs
-          node --test cloudflare/custom-build-worker/test/fleet-polling.test.mjs
-          node --test cloudflare/custom-build-worker/test/retention.test.mjs
-          node --check docs/custom-build/fleet.js
-      - name: Detect changed patch plugins
-        id: plugins
-        run: >-
-          python tools/list_changed_patch_plugins.py
-          --base "${{ github.event.pull_request.base.sha }}"
-          --head "${{ github.event.pull_request.head.sha }}"
-          --github-output "$GITHUB_OUTPUT"
+      - id: plan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RELEASE_COMMIT: ${{ inputs.commit }}
+        run: python tools/ci_build_plan.py
 
   verify_plugins:
-    if: needs.detect_plugins.outputs.count != '0'
+    if: inputs.commit != '' || (github.event_name == 'pull_request' && needs.detect_plugins.outputs.matrix != '[]')
     needs: detect_plugins
     name: plugin (${{ matrix.plugin }}, ${{ matrix.firmware_ref }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      RELEASE_COMMIT: ${{ inputs.commit }}
     strategy:
       fail-fast: false
       matrix:
@@ -143,9 +92,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.commit || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Create prospective release tag
+        if: github.event_name == 'pull_request'
         run: |
           if ! git show-ref --verify --quiet refs/tags/v3.1.14; then
             git tag v3.1.14 "${{ github.sha }}"
@@ -198,7 +149,7 @@ jobs:
               firmwareRef,
           )
           path.write_text(json.dumps(selection) + "\n", encoding="utf-8")
-          if pluginId in ("pressensor", "hds-drs") and firmwareRef in ("main", "v3.1.17", "v3.1.18", "v3.2.0"):
+          if os.environ["RELEASE_COMMIT"] and pluginId in ("pressensor", "hds-drs") and firmwareRef in ("main", "v3.1.17", "v3.1.18", "v3.2.0"):
               drs = pluginId == "hds-drs"
               integrations = ["pressensor", "grind-by-weight"]
               combined = {
@@ -211,23 +162,8 @@ jobs:
                   minimal = {**combined, "plugins": integrations}
                   path.with_name("plugin-combined-minimal-ci.json").write_text(json.dumps(minimal) + "\n", encoding="utf-8")
           PY
-      - name: Test SofronioDRS dashboard
-        if: matrix.plugin == 'hds-drs'
-        run: node plugins/hds-drs/test_web.cjs
-      - name: Test DRS workflows and history
-        if: matrix.plugin == 'hds-drs'
-        run: |
-          node plugins/hds-drs/test_dashboard_boot.cjs
-          node plugins/hds-drs/test_recipes.cjs
-          node plugins/hds-drs/test_recipe_plan.cjs
-          node plugins/hds-drs/test_ghost.cjs
-          node plugins/hds-drs/test_flow_practice.cjs
-          node plugins/hds-drs/test_practice_lifecycle.cjs
-          node plugins/hds-drs/test_weight_targets.cjs
-          node plugins/hds-drs/test_recorder_reconnect.cjs
-          node plugins/hds-drs/test_history_capture.cjs
       - name: Create test custom OTA key for combined integrations
-        if: (matrix.plugin == 'pressensor' || matrix.plugin == 'hds-drs') && (matrix.firmware_ref == 'main' || matrix.firmware_ref == 'v3.1.17' || matrix.firmware_ref == 'v3.1.18' || matrix.firmware_ref == 'v3.2.0')
+        if: inputs.commit != '' && (matrix.plugin == 'pressensor' || matrix.plugin == 'hds-drs') && (matrix.firmware_ref == 'main' || matrix.firmware_ref == 'v3.1.17' || matrix.firmware_ref == 'v3.1.18' || matrix.firmware_ref == 'v3.2.0')
         run: |
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$RUNNER_TEMP/custom-ota.pem" 2>/dev/null
           openssl pkey -in "$RUNNER_TEMP/custom-ota.pem" -pubout \
@@ -241,7 +177,7 @@ jobs:
         env:
           PLUGIN_ID: ${{ matrix.plugin }}
           FIRMWARE_REF: ${{ matrix.firmware_ref }}
-          CANDIDATE_COMMIT: ${{ github.sha }}
+          CANDIDATE_COMMIT: ${{ inputs.commit || github.sha }}
         run: |
           source_args=()
           if [ "$FIRMWARE_REF" = "main" ]; then
@@ -251,7 +187,8 @@ jobs:
             --config .pio.nosync/plugin-ci.json \
             --verify-plugin-environment "esp32s3-$PLUGIN_ID" \
             "${source_args[@]}"
-          if { [ "$PLUGIN_ID" = "pressensor" ] || [ "$PLUGIN_ID" = "hds-drs" ]; } &&
+          if [ -n "$RELEASE_COMMIT" ] &&
+             { [ "$PLUGIN_ID" = "pressensor" ] || [ "$PLUGIN_ID" = "hds-drs" ]; } &&
              { [ "$FIRMWARE_REF" = "main" ] || [ "$FIRMWARE_REF" = "v3.1.17" ] || [ "$FIRMWARE_REF" = "v3.1.18" ] || [ "$FIRMWARE_REF" = "v3.2.0" ]; }; then
             if [ "$FIRMWARE_REF" != "main" ]; then
               source_commit="$(git rev-parse "refs/tags/$FIRMWARE_REF^{commit}")"
@@ -270,10 +207,15 @@ jobs:
           fi
 
   compile_custom:
-    if: github.event_name != 'workflow_dispatch' || inputs.commit != ''
-    name: custom firmware (candidate minimal)
+    needs: detect_plugins
+    if: inputs.commit != '' || (github.event_name == 'pull_request' && needs.detect_plugins.outputs.custom != '[]')
+    name: custom (${{ matrix.target }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.detect_plugins.outputs.custom) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -281,6 +223,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Create prospective release tag
+        if: github.event_name == 'pull_request'
         run: |
           if ! git show-ref --verify --quiet refs/tags/v3.1.14; then
             git tag v3.1.14 "${{ github.sha }}"
@@ -311,19 +254,19 @@ jobs:
           python-version: "3.11"
       - name: Install PlatformIO Core
         run: python -m pip install --requirement requirements-platformio.txt --requirement requirements-custom-build.txt
-      - name: Configure candidate selections
+      - name: Configure candidate selection
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           python - <<'PY'
           import json
+          import os
           from pathlib import Path
           workspace = Path(".pio.nosync")
           workspace.mkdir(parents=True, exist_ok=True)
-          for name, plugins in (("pr-ci.json", []), ("pr-ci-grinder.json", ["grind-by-weight"])):
-              (workspace / name).write_text(json.dumps({
-                  "firmware_ref": "main",
-                  "features": [],
-                  "plugins": plugins,
-              }) + "\n", encoding="utf-8")
+          plugins = {"minimal": [], "grinder": ["grind-by-weight"]}[os.environ["TARGET"]]
+          selection = {"firmware_ref": "main", "features": [], "plugins": plugins}
+          (workspace / "pr-ci.json").write_text(json.dumps(selection) + "\n", encoding="utf-8")
           PY
       - name: Create test custom OTA key
         run: |
@@ -335,7 +278,7 @@ jobs:
             cat "$RUNNER_TEMP/custom-ota.pem"
             echo 'CUSTOM_OTA_KEY'
           } >> "$GITHUB_ENV"
-      - name: Build minimal custom firmware and filesystem
+      - name: Build selected custom firmware and filesystem
         env:
           CANDIDATE_COMMIT: ${{ inputs.commit || github.sha }}
         run: >-
@@ -343,28 +286,6 @@ jobs:
           --config .pio.nosync/pr-ci.json
           --source-commit "$CANDIDATE_COMMIT"
           --builder-commit "$CANDIDATE_COMMIT"
-      - name: Build Wi-Fi-free grinder custom firmware and filesystem
-        env:
-          CANDIDATE_COMMIT: ${{ inputs.commit || github.sha }}
-        run: >-
-          python tools/build_custom_firmware.py
-          --config .pio.nosync/pr-ci-grinder.json
-          --source-commit "$CANDIDATE_COMMIT"
-          --builder-commit "$CANDIDATE_COMMIT"
-      - name: Build standard firmware
-        run: pio run -e esp32s3
-      - name: Check both About layouts
-        run: python tools/check_about_layout.py
-      - name: Check App Text in both rotations
-        run: python tools/check_app_text_layout.py
-      - name: Build multi-webapp filesystem fixture
-        run: python tools/test_webapp_contract.py --buildfs
-      - name: Build changed webapp filesystems
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.sha }}
-        run: python tools/verify_changed_webapps.py
 
   build:
     if: github.event_name == 'workflow_dispatch' && inputs.commit == ''

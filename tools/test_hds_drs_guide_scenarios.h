@@ -141,12 +141,27 @@ void testRecipeStart() {
   const auto falling = snapshot();
   assert(drsBleSampleMs(falling.shotTiming) == 204600 && !falling.shotTiming.sampleValid);
   assert(falling.weight == 18.0f && falling.flow == 0 && drsBrewCapture.lastWeight == 22.2f);
+  sendWebsocketWeightAll(18.0f, clockMs);
+  assert(websocket.frame.find("\"sample_ms\":204600,") != std::string::npos);
   sample(204700, 2.0f);
   assert(drsBleSampleMs(snapshot().shotTiming) == 204700 && !drsGuideRun.reached);
-  sample(204800, 1.0f, true);
+  for (unsigned long at = 204800; at <= 208800; at += 100) {
+    sample(at, 2.0f);
+    const auto plateau = snapshot();
+    assert(!plateau.shotTiming.sampleValid && drsBleSampleMs(plateau.shotTiming) == at);
+    assert(drsBrewCapture.lastWeight == 22.2f && !drsGuideRun.reached);
+    sendWebsocketWeightAll(2.0f, clockMs);
+    assert(websocket.frame.find("\"weight\":2.00,\"flow\":0.00") != std::string::npos);
+    assert(websocket.frame.find("\"sample_ms\":" + std::to_string(at) + ",") != std::string::npos);
+  }
+  sample(208900, 1.0f, true);
   assert(drsBleSampleMs(snapshot().shotTiming) == UINT32_MAX);
-  sample(204900, INFINITY);
+  sendWebsocketWeightAll(1.0f, clockMs);
+  assert(websocket.frame.find("\"sample_ms\":null") != std::string::npos);
+  sample(209000, INFINITY);
   assert(drsBleSampleMs(snapshot().shotTiming) == UINT32_MAX);
+  sendWebsocketWeightAll(2.0f, clockMs);
+  assert(websocket.frame.find("\"sample_ms\":null") != std::string::npos);
   sample(210000, 50.0f);
   guide = snapshot().guide;
   assert(guide.phase == DrsGuideDisplayPhase::Wait && guide.step == 2 && guide.nextDg == 1000 && guide.paceDg == -1);
