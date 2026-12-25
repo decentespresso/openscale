@@ -3246,7 +3246,7 @@ index a992787260c18fd22449bed5b065c54003ff8d7c..a94dbadbe553db3f5bf29b72c0cd4071
        totalPages = (currentMenuSize + linesPerPage - 1) / linesPerPage;
        const int firstMenuIndex = (currentPage - 1) * linesPerPage;
 diff --git a/include/parameter.h b/include/parameter.h
-index 6ffa9137dc920c2458fe88632775e456accf85e9..66a57493905cfd71fce57bdb92ac655032fa78db 100644
+index 6ffa9137dc920c2458fe88632775e456accf85e9..68ebf36d5a4c2d4dec074fa25cb02fd08edccb76 100644
 --- a/include/parameter.h
 +++ b/include/parameter.h
 @@ -192,6 +192,175 @@ inline bool websocketHasClients() {
@@ -3369,7 +3369,7 @@ index 6ffa9137dc920c2458fe88632775e456accf85e9..66a57493905cfd71fce57bdb92ac6550
 +    unsigned long at;
 +    float weight;
 +  };
-+  static constexpr unsigned int capacity = 12;
++  static constexpr unsigned int capacity = 64;
 +  Sample samples[capacity];
 +  unsigned int next;
 +  unsigned int count;

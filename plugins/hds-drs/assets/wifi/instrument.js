@@ -117,16 +117,18 @@ function renderFrame(f) {
   }
   const samples = f.id && shot?.id === f.id ? shot.samples : [];
   const time = done ? f.seconds : (drsTimerElapsed(f.now, f) ?? 0) / 1000;
-  const elapsed = samples.at(-1)?.timer_elapsed_ms;
+  const latest = samples.at(-1);
+  const elapsed = latest?.timer_elapsed_ms;
   const ghost = current.reference?.shot;
   const comparison = ghost && (done ? ghost.result.weight_g : drsReferenceWeight(displaySeries(ghost.samples), elapsed));
   const free = drsWeightTarget(targets.pour, f.dose_g || f.pour);
   const target = ghost ? comparison : done && recipe ? water(recipe) : f.mode || recipe || f.guide ? f.target || null :
     waterTarget ?? free?.target_g;
-  const tip = !done && f.sample_ms != null && samples.at(-1)?.timestamp === f.sample_ms ?
+  const tip = !done && f.sample_ms != null && latest?.timestamp === f.sample_ms ?
     displaySeries(samples).at(-1) : null;
   const weight = tip?.weight_g ?? f.weight;
-  const flow = done ? f.result.average_flow_g_s : tip?.flow_g_s ?? f.flow;
+  const scaleFlow = f.status && latest && drsElapsed(f.now,latest.timestamp) <= f.interval ? latest.flow_g_s : f.flow;
+  const flow = done ? f.result.average_flow_g_s : guided ? scaleFlow : tip?.flow_g_s ?? f.flow;
   const difference = practice ? flow - targets.flow.target : target == null ? null : weight - target;
   const score = practice?.update(samples);
   const sign = n => (n > 0 ? '+' : '') + n.toFixed(1);
@@ -558,7 +560,7 @@ function makeBrewAids() {
     }
     $('trySlow').disabled = $('tryFast').disabled = !levels.volume;
     $('tryCue').disabled = !on('sound') && !on('vibration');
-    $('awakeState').textContent = !available.awake ? window.isSecureContext ? 'Unavailable' : 'Requires HTTPS' :
+    if ($('awakeState')) $('awakeState').textContent = !available.awake ? window.isSecureContext ? 'Unavailable' : 'Requires HTTPS' :
       !enabled.awake ? '' : lock ? 'Active' : wakeStatus;
   }
 
@@ -664,7 +666,7 @@ function makeBrewAids() {
           ${slider('volume','Volume',0,100)}${slider('tolerance','Tolerance',5,20)}
           <div class="tools">${test('trySlow','Too slow')}${test('tryFast','Too fast')}</div>
         </div>
-        ${row('awake','Keep screen awake','sun')}
+        ${onScale && !window.isSecureContext ? '' : row('awake','Keep screen awake','sun')}
         <div id="cueMessage" role="status"></div>`;
       document.body.append(dialog);
       $('closeAids').onclick = () => dialog.close();
@@ -689,6 +691,7 @@ function makeBrewAids() {
         };
       }
       for (const name of Object.keys(enabled)) {
+        if (!$('cue-'+name)) continue;
         $('cue-'+name).onchange = event => {
           report('');
           enabled[name] = event.target.checked;
