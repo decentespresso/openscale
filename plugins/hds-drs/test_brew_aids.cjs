@@ -96,7 +96,38 @@ async function checkPace(page) {
     const rate = (changes,plan=step)=>pourRate({...frame,...changes},plan,10);
     return [rate({}),rate({remaining:35000}),rate({reached:true}),rate({guide:5}),rate({mode:1}),
       rate({flow:0}),rate({sample_ms:null}),rate({target:150}),rate({},{...step,pace_s:0})];
-  }),[5,0,0,0,0,0,0,0,0]);
+  }),[5,0,0,0,0,5,5,0,0]);
+  const views = await page.evaluate(()=>{
+    const recipe = defaults.find(r=>r.name==='Hoffmann 1-Cup');
+    const now = performance.now;
+    let ms = 0;
+    performance.now = ()=>ms;
+    const read = (weight,flow,sample=true)=>{
+      ms += 400;
+      const f = {phase:2,guide:4,step:1,trun:1,target:50,remaining:10000-ms,flow,sample_ms:sample ? ms : null};
+      showGuide(f,recipe,recipe.steps[0],weight,flow,false);
+      const track = $('paceTrack');
+      return [!track.hidden,!track.firstElementChild.hidden,$('paceStatus').textContent,$('paceGoal').textContent];
+    };
+    try {
+      brewAids.run(true);
+      const first = read(2,5);
+      const dip = read(1.8,0);
+      const paused = [read(1.8,0),read(1.8,0),read(1.8,0),read(1.8,0,false)];
+      const resumed = read(4,6);
+      const reached = read(50,0);
+      return {first,dip,paused,resumed,reached,tones:paceLog.length};
+    } finally {
+      brewAids.run(false);
+      performance.now = now;
+    }
+  });
+  assert.deepEqual(views.first,[true,true,'On pace','Target 5.0 g/s']);
+  assert.deepEqual(views.dip,[true,false,'No flow','Target 5.2 g/s']);
+  for (const view of views.paused) assert.deepEqual(view.slice(0,3),[true,false,'No flow']);
+  assert.deepEqual(views.resumed,[true,true,'On pace','Target 6.4 g/s']);
+  assert.equal(views.reached[0],false);
+  assert.equal(views.tones,result.played.length);
 }
 
 async function checkGuidePreview(page) {

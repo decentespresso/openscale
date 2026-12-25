@@ -187,7 +187,7 @@ function renderFrame(f) {
 
 function pourRate(f, step, weight) {
   if (!step?.seconds || !step.target_dg || f.mode || f.phase !== 2 || !f.trun || f.guide !== 4 ||
-      f.sample_ms == null || f.reached || f.over || f.flow <= .15 || f.target !== step.target_dg / 10) return 0;
+      f.reached || f.over || f.target !== step.target_dg / 10) return 0;
   const pace = drsRecipeStepPace(step);
   const left = f.remaining / 1000 - (step.seconds - pace);
   return left > 0 && left <= pace && f.target > weight ? (f.target - weight) / left : 0;
