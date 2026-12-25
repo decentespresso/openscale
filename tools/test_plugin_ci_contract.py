@@ -55,6 +55,7 @@ def main():
     assert 'git tag v3.1.16 HEAD' in pythonContracts
     assert 'git tag v3.1.17 HEAD' in pythonContracts
     assert 'git tag v3.1.18 HEAD' in pythonContracts
+    assert 'git tag v3.2.0 HEAD' in pythonContracts
     detector = customWorkflow.split("\n  detect_plugins:\n", 1)[1].split("\n  verify_plugins:\n", 1)[0]
     assert "if: github.event_name == 'pull_request' || inputs.commit != ''" in detector
     for selector in (pythonContracts, detector):
@@ -129,6 +130,9 @@ def main():
         ("pressensor", "v3.1.18", [], ["pressensor", "grind-by-weight", "hds-drs", "default-web-apps"]),
         ("hds-drs", "v3.1.18", ["energy-menu"],
          ["pressensor", "grind-by-weight", "hds-drs", "default-web-apps"]),
+        ("pressensor", "v3.2.0", [], ["pressensor", "grind-by-weight", "hds-drs", "default-web-apps"]),
+        ("hds-drs", "v3.2.0", ["energy-menu"],
+         ["pressensor", "grind-by-weight", "hds-drs", "default-web-apps"]),
     )
     for pluginId, ref, features, plugins in combinations:
         with tempfile.TemporaryDirectory(prefix="hds-plugin-config-") as directory:
@@ -140,7 +144,7 @@ def main():
                 "firmware_ref": ref, "features": features, "plugins": plugins,
             }
             minimalConfig = config.with_name("plugin-combined-minimal-ci.json")
-            if pluginId == "pressensor" and ref in ("main", "v3.1.18"):
+            if pluginId == "pressensor" and ref in ("main", "v3.1.18", "v3.2.0"):
                 assert json.loads(minimalConfig.read_text(encoding="utf-8")) == {
                     "firmware_ref": ref, "features": [], "plugins": ["pressensor", "grind-by-weight"],
                 }
@@ -152,18 +156,18 @@ def main():
         script = textwrap.dedent(pluginStep.split("run: |\n", 1)[1])
         stubs = (
             "python() { printf '%s\\n' \"$@\"; }\n"
-            "git() { case \"$*\" in 'rev-parse refs/tags/v3.1.17^{commit}'|'rev-parse refs/tags/v3.1.18^{commit}');; *) return 1;; esac; "
+            "git() { case \"$*\" in 'rev-parse refs/tags/v3.1.17^{commit}'|'rev-parse refs/tags/v3.1.18^{commit}'|'rev-parse refs/tags/v3.2.0^{commit}');; *) return 1;; esac; "
             "printf '%s\\n' '" + "2" * 40 + "'; }\n"
         )
         for pluginId in ("pressensor", "grind-by-weight", "hds-drs"):
-            for ref in ("main", "v3.1.14", "v3.1.15", "v3.1.16", "v3.1.17", "v3.1.18"):
+            for ref in ("main", "v3.1.14", "v3.1.15", "v3.1.16", "v3.1.17", "v3.1.18", "v3.2.0"):
                 expected = ["tools/build_custom_firmware.py", "--config", ".pio.nosync/plugin-ci.json",
                             "--verify-plugin-environment", f"esp32s3-{pluginId}",
                             *(["--source-commit", "1" * 40] if ref == "main" else [])]
                 isolated = expected.copy()
-                if pluginId in ("pressensor", "hds-drs") and ref in ("main", "v3.1.17", "v3.1.18"):
+                if pluginId in ("pressensor", "hds-drs") and ref in ("main", "v3.1.17", "v3.1.18", "v3.2.0"):
                     configs = [".pio.nosync/plugin-combined-ci.json"]
-                    if pluginId == "pressensor" and ref in ("main", "v3.1.18"):
+                    if pluginId == "pressensor" and ref in ("main", "v3.1.18", "v3.2.0"):
                         configs = [*configs, ".pio.nosync/plugin-combined-minimal-ci.json"]
                     for config in configs:
                         expected = [*expected, "tools/build_custom_firmware.py", "--config", config,
@@ -185,6 +189,7 @@ def main():
     assert 'git tag v3.1.16' not in dispatchBuild
     assert 'git tag v3.1.17' not in dispatchBuild
     assert 'git tag v3.1.18' not in dispatchBuild
+    assert 'git tag v3.2.0' not in dispatchBuild
 
     assert "dependency-build:" not in otaWorkflow
     assert "pio run -e" not in otaWorkflow
@@ -202,8 +207,9 @@ def main():
         "v3.1.16": "patches/v3.1.16.patch",
         "v3.1.17": "patches/v3.1.17.patch",
         "v3.1.18": "patches/v3.1.18.patch",
+        "v3.2.0": "patches/v3.2.0.patch",
     }
-    assert workerConfig["vars"]["ALLOWED_FIRMWARE_REFS"] == "main,v3.1.14,v3.1.14-preview.3,v3.1.14-preview.4,v3.1.15,v3.1.16,v3.1.17,v3.1.18"
+    assert workerConfig["vars"]["ALLOWED_FIRMWARE_REFS"] == "main,v3.1.14,v3.1.14-preview.3,v3.1.14-preview.4,v3.1.15,v3.1.16,v3.1.17,v3.1.18,v3.2.0"
     assert workerConfig["vars"]["BUILDER_REF"] == "main"
     assert changedPlugins.changedPluginIds([
         "plugins/pressensor/plugin.json",
@@ -266,7 +272,9 @@ def main():
     assert 'git tag v3.1.17 HEAD' in verifyPlugins
     assert 'git tag v3.1.17 HEAD' in compileCustom
     assert 'git tag v3.1.18 HEAD' in verifyPlugins
+    assert 'git tag v3.2.0 HEAD' in verifyPlugins
     assert 'git tag v3.1.18 HEAD' in compileCustom
+    assert 'git tag v3.2.0 HEAD' in compileCustom
     assert 'ref: ${{ inputs.commit || github.sha }}' in compileCustom
     assert 'CANDIDATE_COMMIT: ${{ inputs.commit || github.sha }}' in compileCustom
     assert 'refs/tags/v3.1.14^{commit}' not in compileCustom

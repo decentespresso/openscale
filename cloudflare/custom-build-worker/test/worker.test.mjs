@@ -16,7 +16,7 @@ test("combined integrations use supported refs and reject invalid overrides", as
   const identity = identityForSelection(catalog, "1".repeat(40), selection);
   assert.deepEqual(identity.plugins.map(plugin => plugin.id), ["grind-by-weight", "pressensor"]);
   assert.deepEqual(identity.features, ["grinder"]);
-  for (const ref of ["v3.1.16", "v3.1.17", "v3.1.18"]) {
+  for (const ref of ["v3.1.16", "v3.1.17", "v3.1.18", "v3.2.0"]) {
     assert.doesNotThrow(() => identityForSelection(catalog, "1".repeat(40), {...selection, firmware_ref: ref}));
   }
   for (const ref of ["v3.1.15", "v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4"]) {
@@ -36,7 +36,7 @@ test("SofronioDRS build identity matches supported combined selections", async (
     firmware_ref: "v3.1.17", features: ["energy-menu"],
     plugins: ["default-web-apps", "grind-by-weight", "hds-drs", "pressensor"],
   };
-  for (const ref of ["main", "v3.1.17", "v3.1.18"]) {
+  for (const ref of ["main", "v3.1.17", "v3.1.18", "v3.2.0"]) {
     const identity = identityForSelection(catalog, commit, {...selected, firmware_ref: ref});
     assert.deepEqual(identity.plugins.map(plugin => plugin.id), selected.plugins);
     assert.equal(identity.platformio_environment, "esp32s3-energy-menu-custom");
@@ -51,6 +51,7 @@ test("grinder needs WiFi on legacy refs only", async () => {
   assert.equal(Object.hasOwn(catalog.features.grinder, "requires"), false);
   assert.deepEqual(identityForSelection(catalog, commit, selection).features, ["grinder"]);
   assert.deepEqual(identityForSelection(catalog, commit, {...selection, firmware_ref: "v3.1.18"}).features, ["grinder"]);
+  assert.deepEqual(identityForSelection(catalog, commit, {...selection, firmware_ref: "v3.2.0"}).features, ["grinder"]);
   assert.deepEqual(identityForSelection(catalog, commit, {...selection, firmware_ref: "v3.1.17"}).features,
     ["grinder", "mdns", "webserver", "wifi"]);
   const legacyGrinder = {firmware_refs, requires: requires_by_ref["v3.1.17"]};
@@ -67,20 +68,20 @@ test("grinder needs WiFi on legacy refs only", async () => {
   }
 });
 
-test("staged 3.1.18 identities retain older refs and bind candidate and builder", async () => {
+test("stable identities retain older refs and bind candidate and builder", async () => {
   const catalog = JSON.parse(await readFile(
     new URL("../../../docs/custom-build/service-catalog.json", import.meta.url), "utf8",
   ));
   const candidate = "1".repeat(40);
   const builder = "2".repeat(40);
-  const selection = {firmware_ref: "v3.1.18", features: ["pull-ota"], plugins: []};
+  const selection = {firmware_ref: "v3.2.0", features: ["pull-ota"], plugins: []};
   const identity = identityForSelection(catalog, candidate, selection, builder);
-  assert.equal(identity.firmware_version, "3.1.18-custom");
+  assert.equal(identity.firmware_version, "3.2.0-custom");
   assert.equal(identity.base_source, candidate);
   assert.equal(identity.builder_source, builder);
   assert.ok(identity.features.includes("pull-ota"));
   assert.ok(!identity.features.includes("littlefs"));
-  for (const ref of ["v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4", "main", "v3.1.15", "v3.1.16", "v3.1.17"]) {
+  for (const ref of ["v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4", "main", "v3.1.15", "v3.1.16", "v3.1.17", "v3.1.18"]) {
     assert.ok(catalog.firmware_refs.includes(ref));
     assert.ok(catalog.firmware[ref]);
   }
@@ -100,7 +101,7 @@ test("main build identities distinguish development firmware from the stable tag
   const header = await readFile(new URL("../../../include/config.h", import.meta.url), "utf8");
   const [, base] = header.match(/^#define HDS_FIRMWARE_VERSION "([^"]+)"$/m);
   assert.equal(development.firmware_version, `${base}-main-custom`);
-  for (const tag of ["3.1.17", "3.1.18"]) {
+  for (const tag of ["3.1.17", "3.1.18", "3.2.0"]) {
     const stable = identityForSelection(catalog, source, {...selection, firmware_ref: `v${tag}`}, builder);
     assert.equal(stable.firmware_version, `${tag}-custom`);
     assert.notEqual(development.firmware_version, stable.firmware_version);

@@ -9,7 +9,7 @@ Standard 3.2.0 includes SofronioDRS, disabled on a new scale. Choose
 Updating keeps your existing selection. In a custom build, select the
 SofronioDRS plugin to include the feature and its matching app files.
 
-## On-scale WiFi dashboard (main)
+## On-scale WiFi dashboard (main and v3.2.0)
 
 The standard build and custom builds with DRS serve the 57-recipe dashboard
 at `/apps/hds-drs/` when the DRS API is set to WiFi. The default web apps
@@ -18,8 +18,10 @@ hide the link when the API is set to BLE.
 It uses the scale's same-origin `/snapshot` WebSocket and
 `/api/drs/brew-config`, not Web Bluetooth. It reconnects without replaying
 brew commands. Recipe profiles and system fonts replace the external photos
-and fonts. No simulator is installed on the scale. The main firmware has
-six presets. The classic dashboard is available on both older versions.
+and fonts. No simulator is installed on the scale. Both have six presets.
+References to `main` below also apply to `v3.2.0` unless noted.
+
+The classic dashboard is available on both older versions.
 `v3.1.18` has three on-scale presets. On `v3.1.17`, the browser editor
 and reference overlay work, but the scale cannot receive a guide.
 References below to tagged builds mean those two versions.
@@ -150,7 +152,7 @@ at the firmware default of one weight reading every 500 ms. The dashboard
 requests 100 ms (10 Hz) when it connects. The rate is shared by WiFi
 clients and returns to the firmware default when the last one disconnects.
 
-## External dashboard (main only)
+## External dashboard (main and v3.2.0)
 
 Run `node plugins/hds-drs/preview.cjs` and open
 [localhost:8306](http://localhost:8306/). The server binds to loopback and
@@ -286,7 +288,7 @@ show **Confirm Stop**. Confirm the grinder has stopped before retrying.
 
 ## Controls
 
-### Standalone brewing on `main`
+### Standalone brewing on `main` and `v3.2.0`
 
 While weighing on battery or USB, hold both buttons for half a second to
 open the quick menu. In USB standby after **Off**, the same gesture opens
@@ -321,7 +323,7 @@ drawdown shows **BREW STOPPED** and leaves Last used unchanged.
 After drawdown, stop or lift the brewer. Tap Square on **BREW COMPLETE**
 to weigh the same recipe again without taring, or hold both for the menu.
 
-### `main` and `v3.1.18`
+### `main`, `v3.2.0` and `v3.1.18`
 
 - **Square, short:** Tare and wait for the first pour or espresso drop. Press
   again to cancel the wait or stop a running brew.
@@ -660,19 +662,19 @@ report the recipe `dose_g`, current `cue`, and optional `pace_g_s`.
 ## Compatibility
 
 - Requires `webserver`, `websocket`, and `littlefs`.
-- Supports `main`, `v3.1.18`, and `v3.1.17`. On these refs, it can share a build with
+- Supports `main`, `v3.2.0`, `v3.1.18`, and `v3.1.17`. On these refs, it can share a build with
   `pressensor`, `grind-by-weight`, `energy-menu`, and `default-web-apps`.
 - Dashboard-controlled OLED guidance is built into standard 3.2.0 and
-  works in custom builds with DRS on `main` or `v3.1.18`. On `v3.1.17` the
+  works in custom builds with DRS on `main`, `v3.2.0` or `v3.1.18`. On `v3.1.17` the
   browser editor, history, and reference overlay still work; scale transfer
   is unavailable.
 - Older guided builds still accept basic recipes. Mixed step timing, cues,
   and independent pouring times require updated guided firmware. Earlier
   recipes remain readable on both the updated scale and dashboard.
 - Uses existing WiFi setup and standard Decent BLE and USB interfaces.
-  Only `main` supports the optional [DRS BLE API](BLE.md).
+  `main` and `v3.2.0` support the optional [DRS BLE API](BLE.md).
 - Stores dose defaults in the `hds-drs` NVS namespace. Guided firmware also
-  stores one explicitly saved custom recipe. `main` stores the startup
+  stores one explicitly saved custom recipe. `main` and `v3.2.0` store the startup
   option and last completed selection. Missing settings use pour-over mode and doses
   of 16 g and 18 g. DRS adds no required keys
   to the base settings store.
@@ -691,7 +693,7 @@ node plugins/hds-drs/test_flow_practice.cjs
 node plugins/hds-drs/test_recorder_reconnect.cjs
 ```
 
-The firmware patch includes host checks for extraction, recipe timing,
+The firmware includes host checks for extraction, recipe timing,
 idle-only transfer, custom-recipe storage, integration handoff, and OLED
 priority. The custom-build pipeline runs them with the plugin contract.
 These checks do not replace testing the OLED and buttons on a scale.
