@@ -7,20 +7,19 @@
   <title>SofronioDRS</title>
   <script src="./theme.js"></script>
   <link rel="stylesheet" href="./style.css">
-  <script defer src="./chart.js"></script>
-  <script defer src="./recording.js"></script>
-  <script defer src="./history.js"></script>
-  <script defer src="./trace-file.js"></script>
-  <script defer src="./history-panel.js"></script>
-  <script defer src="./app.js"></script>
+  <link rel="stylesheet" href="./recipes.css">
+  <link rel="stylesheet" href="./brew-tools.css">
 </head>
 <body>
   <main class="panel">
     <header class="header">
-      <h1>SofronioDRS</h1>
+      <div class="brand">
+        <svg class="brew-icon" aria-hidden="true" viewBox="0 0 40 42"><path d="M6 9h28L24 27h-8ZM12 10l6 16m10-16-6 16M5 32h30M12 37h16M20 2v3"/></svg>
+        <div><h1>SofronioDRS</h1><small>Brew Companion</small></div>
+      </div>
       <div class="header-controls">
         <span id="connection" class="connection offline" role="status" title="Offline"><span id="connection-label" class="visually-hidden">offline</span></span>
-        <button type="button" id="settings-toggle" class="icon-button" aria-label="Settings" title="Settings" popovertarget="drs-settings">
+        <button type="button" id="settings-toggle" class="icon-button" aria-label="Settings" title="Settings" aria-haspopup="dialog" aria-controls="drs-settings" popovertarget="drs-settings">
           <svg aria-hidden="true" viewBox="0 0 24 24">
             <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
             <circle cx="12" cy="12" r="3"/>
@@ -30,8 +29,13 @@
     </header>
 
     <p id="settings-status" class="settings-status" role="status"></p>
-    <div id="drs-settings" class="settings-menu" popover>
+    <p id="drs-brew-status" class="settings-status" role="status"></p>
+    <dialog id="drs-settings" class="settings-menu" aria-label="Settings" popover>
       <button type="button" id="open-shot-history">Shot history</button>
+      <div id="pour-settings">
+        <button type="button" id="drs-restore-ghost" disabled hidden>Restore OLED ghost from this browser</button>
+      </div>
+      <button type="button" id="rearm-espresso" disabled hidden>Rearm espresso auto-start</button>
       <button type="button" id="export-csv" disabled>Export CSV</button>
       <button type="button" id="export-json" disabled>Export JSON</button>
       <button type="button" id="import-shot">Import</button>
@@ -55,17 +59,123 @@
           </g>
         </svg>
       </button>
-    </div>
+      <form method="dialog" class="menu-dismiss"><button>Close settings</button></form>
+    </dialog>
 
     <div class="weighing">
-      <section class="readout">
+      <div class="brewing-modes" id="brewing-modes">
+        <div class="mode-selector brew-method" id="brew-method" data-mode="" role="group" aria-label="Brew method">
+          <button type="button" id="mode-pour" aria-pressed="false" aria-controls="workflow-region" disabled>
+            <svg class="brew-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16l-6 11h-4ZM3 19h18M10 22h4M8 5l3 11m5-11-3 11"/></svg>Pour over
+          </button>
+          <button type="button" id="mode-espresso" aria-pressed="false" disabled>
+            <svg class="brew-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 9h12v5a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5Zm12 1h2a3 3 0 0 1 0 6h-3M3 22h17M8 3v3m5-3v3"/></svg>Espresso
+          </button>
+        </div>
+        <div class="workflow-region" id="workflow-region" aria-hidden="true" inert>
+          <div class="workflow-clip">
+            <svg class="brew-connector" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+              <path d="M25 0 V5 Q25 12 30 12 H45 Q50 12 50 19 V24" vector-effect="non-scaling-stroke"/>
+              <path d="M25 0 V5 Q25 12 30 12 H45 Q50 12 50 19 V24" vector-effect="non-scaling-stroke"/>
+            </svg>
+            <div class="mode-selector" id="workflow-mode" data-mode="" role="group" aria-label="Pour-over workflow">
+              <button type="button" id="drs-use-free" aria-pressed="false" disabled>Free</button>
+              <button type="button" id="open-recipes" aria-pressed="false" aria-haspopup="dialog" disabled>Recipe</button>
+              <button type="button" id="view-practice" aria-pressed="false" disabled>Practice</button>
+            </div>
+            <p id="workflow-status" class="settings-status" role="status"></p>
+          </div>
+        </div>
+      </div>
+
+      <section class="readout" id="drs-readout">
+        <output id="practice-flow" aria-label="Live flow" aria-live="off" hidden>&mdash;</output>
         <div id="weight" class="weight"><span id="weight-value">0.0</span><span class="unit">g</span></div>
         <div id="timer" class="timer">0s</div>
         <p id="target-status" class="target-status" role="status"></p>
         <progress id="target-progress" class="target-progress" max="1" value="0" aria-label="Target weight progress" hidden></progress>
+        <section id="recipe-guide" aria-label="Recipe guidance" hidden>
+          <div class="guide-line">
+            <span id="recipe-guide-name"></span>
+            <span id="recipe-guide-position"></span>
+          </div>
+          <details id="recipe-guide-prep" hidden>
+            <summary><span id="recipe-guide-dose"></span></summary>
+            <p id="recipe-guide-setup"></p>
+            <p id="recipe-guide-notes"></p>
+          </details>
+          <div class="guide-line">
+            <strong id="recipe-guide-action" aria-live="polite"></strong>
+            <span id="recipe-guide-time"></span>
+          </div>
+          <p id="recipe-guide-cue" aria-live="polite"></p>
+          <div class="guide-line">
+            <span id="recipe-guide-next"></span>
+            <span id="recipe-guide-result"></span>
+          </div>
+          <div id="recipe-pace" hidden>
+            <div class="guide-line">
+              <span id="recipe-pace-target"></span>
+              <strong id="recipe-pace-state"></strong>
+            </div>
+            <div id="recipe-pace-meter" aria-hidden="true"><span></span></div>
+          </div>
+          <button type="button" class="primary" id="recipe-action" disabled>Tare and start recipe</button>
+        </section>
       </section>
 
-      <section class="metrics">
+      <fieldset id="practice-target-controls" class="target-tools" hidden>
+        <legend class="visually-hidden">Practice flow target</legend>
+        <div class="target-controls-row">
+          <label class="target-cell target-switch">
+            <span class="target-caption">Flow target</span>
+            <input id="practice-target-enabled" class="visually-hidden" type="checkbox" role="switch">
+            <span class="switch-value" aria-hidden="true"><span class="switch-track"></span></span>
+          </label>
+          <label class="target-cell target-choice">
+            <span class="target-caption">Rate</span>
+            <select id="practice-target-value" aria-label="Target flow (g/s)"></select>
+          </label>
+          <label class="target-cell target-choice">
+            <span class="target-caption">Tolerance</span>
+            <select id="practice-target-tolerance" aria-label="Flow tolerance (g/s)"></select>
+          </label>
+        </div>
+        <p class="target-error" id="practice-target-status" role="status"></p>
+      </fieldset>
+      <fieldset id="weight-target-controls" class="target-tools" hidden>
+        <legend id="weight-target-name" class="visually-hidden">Water added</legend>
+        <div class="target-controls-row">
+          <label class="target-cell target-switch">
+            <span class="target-caption">Use target</span>
+            <input id="pour-target-enabled" class="visually-hidden" type="checkbox" role="switch">
+            <span class="switch-value" aria-hidden="true"><span class="switch-track"></span></span>
+          </label>
+          <div class="target-cell target-choice">
+            <label id="weight-ratio-label" class="target-caption" for="free-target-ratio">Ratio</label>
+            <select id="free-target-ratio" aria-label="Ratio"></select>
+            <label id="weight-ratio-entry" class="target-entry" hidden><span aria-hidden="true">1:</span><input id="pour-target-ratio" aria-label="Ratio (1:)" type="number" min="0.1" max="50" step="0.1" inputmode="decimal"></label>
+          </div>
+          <div class="target-cell target-choice">
+            <label id="weight-tolerance-label" class="target-caption" for="free-target-tolerance">Tolerance</label>
+            <select id="free-target-tolerance" aria-label="Tolerance (g)" aria-describedby="legacy-target-tolerance"></select>
+            <label id="weight-tolerance-entry" class="target-entry" hidden><span aria-hidden="true">&plusmn;</span><input id="pour-target-tolerance" aria-label="Tolerance (g)" aria-describedby="legacy-target-tolerance" type="number" min="0" max="100" step="0.1" inputmode="decimal" placeholder="&mdash;"><span class="target-unit" aria-hidden="true">g</span></label>
+          </div>
+        </div>
+        <output id="pour-target-preview" for="pour-target-enabled free-target-ratio free-target-tolerance pour-target-ratio pour-target-tolerance" aria-live="off"></output>
+        <p id="legacy-target-tolerance" hidden></p>
+        <p id="espresso-target-source" hidden></p>
+        <button type="button" id="follow-espresso-target" hidden>Use scale target</button>
+        <p class="target-error" id="drs-targets-status" role="status"></p>
+      </fieldset>
+      <section id="brew-actions" class="actions">
+        <button data-command="drs toggle" class="primary" id="extraction" disabled>DRS unavailable</button>
+        <button data-command="drs tare" id="drs-tare" disabled>Tare</button>
+        <button type="button" data-command="drs timer start" id="timer-action" disabled>Start</button>
+      </section>
+      <p class="settings-status" id="recipe-start-status" role="status"></p>
+
+      <section class="metrics" id="brew-metrics">
         <div class="metric">
           <span class="metric-label">Flow</span>
           <span id="flow" class="metric-value">0.0 g/s</span>
@@ -74,39 +184,53 @@
           <span class="metric-label">Live ratio</span>
           <span id="ratio" class="metric-value">1:0.0</span>
         </div>
-        <div class="metric">
+        <div class="metric dose-metric" id="drs-dose-metric">
           <span class="metric-label">Dose</span>
           <span id="dose" class="metric-value">0.0 g</span>
+          <div id="drs-default-dose-controls" hidden>
+            <div class="dose-picker target-choice">
+              <select id="drs-default-dose-select" aria-label="Default dose (g)" aria-describedby="drs-default-dose-status"></select>
+              <label id="drs-default-dose-entry" class="target-entry" hidden><input id="drs-default-dose-custom" type="number" min="1" max="100" step="0.5" inputmode="decimal" aria-label="Custom default dose (g)" aria-describedby="drs-default-dose-status"><span class="target-unit" aria-hidden="true">g</span></label>
+            </div>
+            <button type="button" id="drs-default-dose-save" aria-label="Save default dose" title="Save default dose" hidden disabled>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>
+            </button>
+          </div>
         </div>
+        <p id="drs-default-dose-status" role="status" hidden></p>
       </section>
 
-      <section class="modes">
-        <button id="mode-pour" class="mode" data-command="drs pour">Pour over</button>
-        <button id="mode-espresso" class="mode" data-command="drs espresso">Espresso</button>
-      </section>
-
-      <section class="actions">
-        <button data-command="drs toggle" class="primary" id="extraction">DRS unavailable</button>
-        <button data-command="drs tare">Tare</button>
-        <button data-command="drs timer start" id="timer-start">Start</button>
-        <button data-command="drs timer stop">Stop</button>
-        <button data-command="drs timer zero">Reset</button>
-      </section>
     </div>
 
     <section class="shot" aria-labelledby="shot-heading">
       <header class="shot-header">
-        <h2 id="shot-heading">Shot trace</h2>
-        <span id="shot-status" role="status">No shot recorded</span>
+        <h2 id="shot-heading" tabindex="-1">Shot trace</h2>
+        <div class="shot-header-status">
+          <span id="shot-status" role="status">No shot recorded</span>
+          <button type="button" id="shot-back-live" hidden>Back to live</button>
+        </div>
       </header>
-      <figure class="chart">
+      <section id="flow-practice-panel" aria-labelledby="flow-practice-heading" hidden>
+        <h3 id="flow-practice-heading">Flow practice</h3>
+        <progress id="practice-meter" class="target-progress" max="15" value="0" aria-label="Pouring flow" hidden></progress>
+        <p id="practice-range" class="practice-range" hidden></p>
+        <div class="practice-summary">
+          <span>Flow variation <output id="practice-variation" aria-label="Flow variation" aria-live="off">&mdash;</output></span>
+          <span>Time in range <output id="practice-in-band" aria-label="Time in range" aria-live="off">&mdash;</output></span>
+        </div>
+      </section>
+      <p id="ghost-summary" class="ghost-summary" hidden></p>
+      <figure class="chart" id="weight-figure">
         <figcaption id="weight-caption">
           <span>Net weight <span class="chart-unit">g</span></span>
           <span class="chart-first-drop" hidden>First drop</span>
+          <span class="chart-plan-label" hidden>Recipe plan</span>
         </figcaption>
         <svg id="weight-chart" role="img" aria-labelledby="weight-caption">
           <path class="chart-grid"></path>
           <g class="chart-scales"></g>
+          <path class="chart-ghost"></path>
+          <path class="chart-plan"></path>
           <path class="chart-trace"></path>
           <g class="chart-marker" visibility="hidden"><line></line></g>
         </svg>
@@ -115,10 +239,15 @@
         <figcaption id="flow-caption">
           <span>Flow <span class="chart-unit">g/s</span></span>
           <span class="chart-first-drop" hidden>First drop</span>
+          <span class="chart-target-label" hidden></span>
+          <span class="chart-plan-label" hidden>Recipe plan</span>
         </figcaption>
         <svg id="flow-chart" role="img" aria-labelledby="flow-caption">
           <path class="chart-grid"></path>
           <g class="chart-scales"></g>
+          <path class="chart-ghost"></path>
+          <path class="chart-plan"></path>
+          <path class="chart-flow-target"></path>
           <path class="chart-trace"></path>
           <g class="chart-marker" visibility="hidden"><line></line></g>
         </svg>
@@ -137,32 +266,242 @@
   </main>
   <dialog id="shot-history" class="shot-history" aria-labelledby="shot-history-heading">
     <header>
-      <h2 id="shot-history-heading">Shot history</h2>
+      <div>
+        <h2 id="shot-history-heading" tabindex="-1">Shot history</h2>
+        <small class="storage-caption">Only in this browser. Export to keep or move a shot.</small>
+      </div>
       <form method="dialog">
         <button type="submit" class="icon-button" aria-label="Close shot history" title="Close shot history">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></svg>
         </button>
       </form>
     </header>
-    <p id="shot-history-status" role="status"></p>
+    <p id="shot-history-save-status" class="history-status" role="status"></p>
+    <p id="shot-history-status" class="history-status" role="status"></p>
     <form id="shot-name-form" class="shot-name-form" hidden>
       <label for="shot-name">Shot name</label>
       <input type="text" id="shot-name" maxlength="60" autocomplete="off">
       <div>
-        <button type="submit">Save</button>
+        <button type="submit" id="save-shot-name">Save</button>
         <button type="button" id="cancel-shot-name">Cancel</button>
       </div>
     </form>
-    <div class="history-entries">
-      <button type="button" id="shot-history-live">Live trace</button>
+    <div id="shot-history-entries" class="history-entries">
+      <div id="ghost-reference-banner" class="history-reference" hidden>
+        <p id="ghost-reference-name"></p>
+        <button type="button" class="icon-button" id="ghost-clear" aria-label="Clear reference" title="Clear reference">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></svg>
+        </button>
+      </div>
       <ul id="shot-history-list"></ul>
     </div>
+    <dialog id="shot-history-menu" class="settings-menu" aria-label="Shot actions" popover>
+      <button type="button" id="ghost-compare" hidden>Use as dashboard reference</button>
+      <button type="button" id="shot-history-rename">Rename</button>
+      <button type="button" id="ghost-send" hidden>Use on OLED <small>Until scale restart</small></button>
+      <button type="button" id="ghost-edit-recipe" hidden>Edit as recipe</button>
+      <button type="button" id="delete-shot">Delete shot</button>
+      <form method="dialog" class="menu-dismiss"><button>Close shot actions</button></form>
+    </dialog>
   </dialog>
-  <template id="shot-rename-icon">
-    <svg aria-hidden="true" viewBox="0 0 24 24">
-      <path d="M21.174 6.812a1 1 0 0 0-3.987-3.986L3.842 16.173a2 2 0 0 0-.5.878L2.021 21.58a.5.5 0 0 0 .62.62l4.526-1.321a2 2 0 0 0 .878-.5z"/>
-      <path d="m15 5 4 4"/>
-    </svg>
+  <dialog id="drs-confirmation" class="shot-history recipe-dialog" aria-labelledby="drs-confirm-title" aria-describedby="drs-confirm-message">
+    <h2 id="drs-confirm-title"></h2>
+    <p id="drs-confirm-message"></p>
+    <form method="dialog" class="confirm-actions">
+      <button type="submit" value="cancel" autofocus>Cancel</button>
+      <button type="submit" value="accept" id="drs-confirm-accept">Continue</button>
+    </form>
+  </dialog>
+  <template id="shot-history-menu-icon">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
   </template>
+  <dialog id="drs-recipes" class="shot-history recipe-dialog" aria-labelledby="recipe-heading">
+    <header>
+      <h2 id="recipe-heading">Pour over recipes</h2>
+      <form method="dialog">
+        <button type="submit" class="icon-button" aria-label="Close recipes" title="Close recipes">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></svg>
+        </button>
+      </form>
+    </header>
+    <form id="recipe-form" novalidate>
+      <div class="recipe-details">
+        <div class="recipe-field recipe-picker">
+          <label for="recipe-library">Recipe library &middot; this browser</label>
+          <span class="recipe-select"><select id="recipe-library"></select></span>
+        </div>
+        <div class="recipe-main-actions">
+          <button type="button" id="recipe-use" aria-describedby="recipe-availability recipe-storage" disabled>Use recipe</button>
+          <button type="button" id="recipe-edit">Edit</button>
+          <button type="button" id="recipe-done" hidden>Preview</button>
+          <button type="button" id="recipe-save" hidden>Save in browser</button>
+        </div>
+        <p id="recipe-availability" class="recipe-status" role="status" hidden></p>
+        <p id="recipe-storage" class="recipe-status"></p>
+        <p id="recipe-status" class="recipe-status" role="status" tabindex="-1"></p>
+        <div id="recipe-overview">
+          <dl id="recipe-reader-facts"></dl>
+          <dl id="recipe-reader-prep"></dl>
+          <div id="recipe-reader-notes" hidden>
+            <h3>Brew notes <small class="storage-caption">This browser only</small></h3>
+            <p></p>
+          </div>
+        </div>
+        <div id="recipe-editor-details" hidden>
+          <div class="recipe-columns">
+            <div class="recipe-field">
+              <label for="recipe-name">Name</label>
+              <input id="recipe-name" type="text" maxlength="16" autocomplete="off">
+            </div>
+            <div class="recipe-field">
+              <label for="recipe-dose">Dose (g)</label>
+              <input id="recipe-dose" type="number" min="0.1" max="300" step="0.1" inputmode="decimal">
+            </div>
+          </div>
+          <details class="recipe-preparation">
+            <summary>Preparation &middot; this browser only</summary>
+            <div class="recipe-step-fields">
+              <label class="recipe-field" for="recipe-brewer">Brewer
+                <input id="recipe-brewer" type="text" autocomplete="off">
+              </label>
+              <label class="recipe-field" for="recipe-grind">Grind
+                <input id="recipe-grind" type="text" autocomplete="off">
+              </label>
+              <label class="recipe-field" for="recipe-temperature">Water (&deg;C)
+                <input id="recipe-temperature" type="number" min="0.1" max="100" step="0.1" inputmode="decimal">
+              </label>
+              <label class="recipe-field recipe-full-field" for="recipe-notes">Brew notes
+                <textarea id="recipe-notes" rows="3"></textarea>
+              </label>
+            </div>
+          </details>
+        </div>
+      </div>
+      <div class="recipe-workspace">
+        <section id="recipe-reader" aria-labelledby="recipe-method-heading">
+          <h3 id="recipe-method-heading">Method</h3>
+          <ol id="recipe-reader-method"></ol>
+        </section>
+        <div id="recipe-steps" hidden></div>
+      </div>
+      <input id="recipe-file" type="file" accept=".json,application/json" hidden>
+    </form>
+    <footer class="recipe-buttons">
+      <button type="button" id="recipe-add">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>
+        Add step
+      </button>
+      <button type="button" id="recipe-delete" hidden>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6m5 4v7m4-7v7"/></svg>
+        <span>Delete from browser</span>
+      </button>
+      <button type="button" id="recipe-import">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-3 5 5 5-5m-5 5V3"/></svg>
+        Import JSON
+      </button>
+      <button type="button" id="recipe-export">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m14-7-5-5-5 5m5-5v12"/></svg>
+        Export JSON
+      </button>
+    </footer>
+  </dialog>
+  <template id="recipe-step-template">
+    <details class="recipe-step">
+      <summary>
+        <span class="recipe-step-position"></span>
+        <span class="recipe-step-summary">
+          <span class="recipe-step-action"></span>
+          <span class="recipe-step-metric" hidden></span>
+          <span class="recipe-step-metric" hidden></span>
+        </span>
+      </summary>
+      <div class="recipe-step-fields">
+        <label class="recipe-field">Action
+          <span class="recipe-select">
+            <select data-step-field="kind">
+              <option value="pour">Pour</option>
+              <option value="wait">Wait</option>
+              <option value="stir">Stir</option>
+              <option value="swirl">Swirl</option>
+              <option value="press">Press</option>
+              <option value="text">Text cue</option>
+            </select>
+          </span>
+        </label>
+        <label class="recipe-field">Advance on
+          <span class="recipe-select">
+            <select data-step-field="advance">
+              <option value="weight">Target weight</option>
+              <option value="time">Pour timer</option>
+            </select>
+          </span>
+        </label>
+        <label class="recipe-field">Total water (g)
+          <input data-step-field="target" type="number" min="0.1" max="1500" step="0.1" inputmode="decimal">
+        </label>
+        <div class="recipe-field recipe-time-field">
+          <label>Pour time (s)</label>
+          <div class="recipe-stepper">
+            <button type="button" class="icon-button" data-time-adjust="up">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>
+            </button>
+            <span class="recipe-select"><select data-time-select></select></span>
+            <button type="button" class="icon-button" data-time-adjust="down">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14"/></svg>
+            </button>
+          </div>
+          <input data-step-field="time" type="number" min="1" max="600" step="1" inputmode="numeric" hidden>
+        </div>
+        <label class="recipe-field recipe-full-field">Cue
+          <input data-step-field="cue" type="text" autocomplete="off">
+        </label>
+        <div class="recipe-step-tools recipe-full-field" role="group">
+          <button type="button" class="icon-button" data-step-action="insert">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>
+          </button>
+          <button type="button" class="icon-button" data-step-action="duplicate">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+          </button>
+          <button type="button" class="icon-button" data-step-action="up">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 11 6-6 6 6M12 5v14"/></svg>
+          </button>
+          <button type="button" class="icon-button" data-step-action="down">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 13 6 6 6-6M12 19V5"/></svg>
+          </button>
+          <button type="button" class="icon-button" data-step-action="remove">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6m5 4v7m4-7v7"/></svg>
+          </button>
+        </div>
+      </div>
+    </details>
+  </template>
+  <script>
+    window.addEventListener('load', async () => {
+      const scripts = [
+        'chart.js', 'recording.js', 'confirmation.js', 'history.js', 'trace-file.js', 'history-panel.js',
+        'device-transfer.js', 'ghost.js', 'recipes.js', 'recipe-panel.js', 'drs-targets.js',
+        'flow-practice.js', 'brew-tools.js', 'recipe-guide.js', 'app.js',
+      ];
+      const loadScript = name => new Promise(resolve => {
+        const script = document.createElement('script');
+        script.onload = () => resolve(true);
+        script.onerror = () => { script.remove(); resolve(false); };
+        script.src = `./${name}`;
+        document.head.append(script);
+      });
+      for (const name of scripts) {
+        let loaded = await loadScript(name);
+        for (const delay of [250, 750]) {
+          if (loaded) break;
+          await new Promise(resolve => setTimeout(resolve, delay));
+          loaded = await loadScript(name);
+        }
+        if (!loaded) {
+          document.getElementById('drs-brew-status').textContent = 'Dashboard could not load. Reload to try again.';
+          break;
+        }
+      }
+    }, { once: true });
+  </script>
 </body>
 </html>

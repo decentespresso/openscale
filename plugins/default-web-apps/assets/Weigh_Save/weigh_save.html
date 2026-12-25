@@ -117,8 +117,18 @@
                     <button id="exportJSON" class="border border-gray-300 bg-gray-50 hover:bg-gray-100 px-4 py-2 rounded-md" disabled>JSON</button>
                 </div>
 
-                <div>
-                    <ul id="weightReadings" class="max-h-72 overflow-y-auto text-gray-700"></ul>
+                <div id="weightReadings" class="max-h-72 overflow-y-auto text-gray-700" hidden>
+                    <table class="w-full border-collapse">
+                        <thead>
+                            <tr>
+                                <th class="w-24 text-left py-2 px-4 text-black border-b-2 border-gray-300">Reading #</th>
+                                <th class="w-32 text-left py-2 px-4 text-black border-b-2 border-gray-300">Weight (g)</th>
+                                <th class="w-32 text-left py-2 px-4 text-black border-b-2 border-gray-300">Rate (g/s)</th>
+                                <th class="flex-1 text-left py-2 px-4 text-black border-b-2 border-gray-300">Date</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
                 </div>
             </div>
         </div>

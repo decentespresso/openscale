@@ -97,10 +97,14 @@ test("main build identities distinguish development firmware from the stable tag
   const builder = "2".repeat(40);
   const selection = {firmware_ref: "main", features: ["pull-ota"], plugins: []};
   const development = identityForSelection(catalog, source, selection, builder);
-  const stable = identityForSelection(catalog, source, {...selection, firmware_ref: "v3.1.17"}, builder);
-  assert.equal(development.firmware_version, "3.1.18-main-custom");
-  assert.equal(stable.firmware_version, "3.1.17-custom");
-  assert.notEqual(development.firmware_version, stable.firmware_version);
+  const header = await readFile(new URL("../../../include/config.h", import.meta.url), "utf8");
+  const [, base] = header.match(/^#define HDS_FIRMWARE_VERSION "([^"]+)"$/m);
+  assert.equal(development.firmware_version, `${base}-main-custom`);
+  for (const tag of ["3.1.17", "3.1.18"]) {
+    const stable = identityForSelection(catalog, source, {...selection, firmware_ref: `v${tag}`}, builder);
+    assert.equal(stable.firmware_version, `${tag}-custom`);
+    assert.notEqual(development.firmware_version, stable.firmware_version);
+  }
 });
 
 

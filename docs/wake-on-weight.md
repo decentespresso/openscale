@@ -66,6 +66,11 @@ The saved interval must still match the retained session; Off or invalid
 retained state does not arm a timer. Normal shutdown keeps its existing
 calibration, battery, and live-sample checks.
 
+If the physical wake inputs cannot be armed, shutdown is cancelled or a
+micro-wake continues into normal boot. If only the timer fails to arm, the
+buttons and charging inputs still wake the scale. This does not change the
+saved Wake-on-Weight setting.
+
 Polling is not an edge latch: pulses shorter than the polling/scheduler gap,
 or entirely within ROM/Arduino startup before setup, are not guaranteed.
 The roughly 500 ms normal power-button press is longer than the measured
@@ -78,6 +83,9 @@ boundaries on hardware; host checks cannot establish electrical timing.
 Arming requires a valid interval, calibration, and an existing live sample.
 An observed low-battery count or a known voltage below 3.2 V prevents arming.
 Non-finite or overflowing calibration thresholds also prevent arming.
+Before sampling, a timer wake checks the retained session marker, armed flag,
+threshold range, and 2, 3, or 4 second interval. An invalid session continues
+into normal boot instead of scheduling more timer wakes.
 
 Wake-on-Weight has **no fixed session time limit**. Selecting a sleep interval
 enables ongoing weight checks until a wake event or loss of battery power.

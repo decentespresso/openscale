@@ -1611,18 +1611,17 @@ index 6c2390f..db7841a 100644
  #endif
        showMenu();
      } else if (GPIO_power_on_with == BATTERY_CHARGING && !b_calibration) {
-@@ -2708,6 +2718,15 @@ void loop() {
-         pureScale();
-         if (!scaleSignal.invalid) tapDetectTick();
+@@ -2827,6 +2837,14 @@ void loop() {
+         constexpr bool deferOled = false;
+ #endif
 +#if HDS_ENABLE_PRESSENSOR
 +        pressensorRuntimeTick(f_displayedValue, false);
-+        if (pressensorActive()) {
-+          updatePressensorOled();
-+        } else {
-+          updateOled();
++        if (!deferOled) {
++          if (pressensorActive()) updatePressensorOled();
++          else updateOled();
 +        }
 +#else
-         updateOled();
+         if (!deferOled) updateOled();
 +#endif
  #if HDS_ENABLE_GRINDER
          grinderRuntimeTick(f_displayedValue, grinderFastWeightSequence != priorWeightSequence);

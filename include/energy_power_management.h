@@ -11,10 +11,7 @@ public:
   bool begin() {
     if (initialized) return configured;
 
-    if (!configure(true)) {
-      configure(false);
-      return false;
-    }
+    if (!configure(false)) return false;
 
     if (createLocks()) {
       initialized = true;
@@ -48,6 +45,12 @@ public:
   bool setPerformanceCritical(bool required) {
     performanceCritical = required;
     return updateLocks();
+  }
+
+  bool setIdleWait(bool waiting) {
+    if (updateLocks(waiting)) return true;
+    failClosed();
+    return false;
   }
 
   void setSerialTransportActive(bool active) {
@@ -109,9 +112,9 @@ private:
     return true;
   }
 
-  bool updateLocks() {
+  bool updateLocks(bool idleWait = false) {
     if (!initialized) return false;
-    const bool stockSleepRequired = !lightSleepEnabled || performanceCritical;
+    const bool stockSleepRequired = !lightSleepEnabled || !idleWait || performanceCritical;
     const bool serialSleepRequired =
       lightSleepEnabled && serialTransportActive && !usbSleepTestEnabled;
     const bool stockSleepAcquireOk =
@@ -166,6 +169,7 @@ public:
   bool begin() { return true; }
   bool applyLightSleepSetting(bool) { return true; }
   bool setPerformanceCritical(bool) { return true; }
+  bool setIdleWait(bool) { return true; }
   void setSerialTransportActive(bool) {}
   void setUsbSleepTestEnabled(bool) {}
   bool service(uint32_t) { return true; }

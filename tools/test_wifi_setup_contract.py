@@ -55,7 +55,7 @@ def main():
     assert 'object["scanned"].is<bool>()' in routes
     assert 'object["preserve_edges"].is<bool>()' in routes
     assert "pass.size(), credentials, !scanned && !preserveEdges" in routes
-    assert 'if (url == "/ota/start")' in server
+    assert 'if (url == "/ota/start" || url == "/ota/littlefs/start")' in server
     assert "(wifiSetupBusy() || b_ota)" in server
     assert 'url == "/setup/wifi/scan" && request->method() == HTTP_POST' in server
     assert "if (!wifiReserveExternalOperation())" in server
@@ -63,7 +63,7 @@ def main():
     assert "wifiReleaseExternalOperation();" in pull_ota
     assert "if (action == WifiSwitchAction::Save)" in worker
     assert worker.index("if (action == WifiSwitchAction::Save)") < worker.index(
-        "params.saveCredentials(wifiSetupRuntime.candidate.ssid"
+        "params.saveCredentials(wifiSetupRuntime.candidate)"
     )
     assert "xTaskGetCurrentTaskHandle() != wifiWorkerTask" in radio
     assert "xSemaphoreTake(wifiRadioMutex, portMAX_DELAY)" in radio
@@ -79,12 +79,15 @@ def main():
     assert 'putString(wifiPassKey, record.pass)' in settings
     assert 'putBytes("credentials", &record, sizeof(record))' in settings
     assert 'memcmp(&record, &stored, sizeof(record)) == 0' in settings
-    assert settings.index("memcmp(&record, &stored") < settings.index("ssid = newSsid")
+    save = settings[settings.index("bool WiFiParams::saveCredentials("):]
+    assert save.index("wifiWriteCredentialRecord(preferences, record)") < save.index("credentials = record")
     assert "preferences.clear()" not in settings
     assert "return ssidRemoved && passRemoved && wifiLegacyCredentialsMatch" in settings
-    assert "!preferences.isKey(wifiSSIDKey) && !preferences.isKey(wifiPassKey)" in settings
+    assert "wifiCredentialKeyMissing(wifiSSIDKey) && wifiCredentialKeyMissing(wifiPassKey)" in settings
+    assert "nvs_find_key(handle, key, nullptr)" in settings
+    assert "return result == ESP_ERR_NVS_NOT_FOUND;" in settings
     assert "WiFiParams::prepareLegacyDowngrade()" in settings
-    assert 'preferences.remove("credentials") && !preferences.isKey("credentials")' in settings
+    assert 'preferences.remove("credentials") && wifiCredentialKeyMissing("credentials")' in settings
     for element in ("wifi-form", "wifi-networks", "wifi-scan-button", "show-password",
                     "wifi-scan-progress", "wifi-reset-dialog", "wifi-network-dialog", "wifi-network-target", "wifi-network-address", "wifi-check-result", "wifi-open-scale"):
         assert f'id="{element}"' in script
@@ -121,8 +124,8 @@ def main():
     assert "form.dataset.wifiSetup = 'verified'" in script
     assert read("plugins/default-web-apps/assets/shared/wifi-legacy.css").strip() == \
         script.split('R"css(', 1)[1].split(')css";', 1)[0].strip()
-    resetSave = radio[radio.index("bool saveCredentials(const String &ssid, const String &pass) {"):]
-    assert resetSave.index("params.saveCredentials(ssid, pass)") < resetSave.index("if (saved) wifiCancelSetup()")
+    resetSave = radio[radio.index("bool resetWifiCredentials() {"):]
+    assert resetSave.index("params.saveCredentials({})") < resetSave.index("if (saved) wifiCancelSetup()")
     print("WiFi setup contracts passed")
 
 

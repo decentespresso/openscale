@@ -254,7 +254,8 @@ def main():
     assert_ordered(
         WEBSOCKET_HEADER,
         [
-            "uint32_t mask = b_ota ? (wsPendingMask & WSP_OTA_RESET) : wsPendingMask;",
+            "const uint32_t pending = wsPendingMask;",
+            "uint32_t mask = b_ota ? (pending & WSP_OTA_RESET) : pending;",
             "wsPendingMask &= ~mask;",
             "if (mask & WSP_OTA_RESET)",
         ],

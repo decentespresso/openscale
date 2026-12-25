@@ -72,8 +72,10 @@ before grinding can re-arm. If USB arrives during battery shutdown and cancels
 sleep, normal weighing resumes without leaving grinder progression paused.
 Hold either button to return to weighing, or tap with Quick Boot enabled. Wake
 presses are consumed rather than interpreted as tare or timer actions. Holding
-both buttons for 500 ms opens the menu on USB without unplugging or rebooting;
-the existing grinder shortcut still opens its own menu when active.
+both buttons for 500 ms from USB standby opens Main, even if one button wakes
+the scale before the other is pressed. The second button must join within
+one second of the first press, not of wake. Grinder and SofronioDRS shortcuts
+apply to weighing, not standby.
 Consumed releases reset and prime AceButton's click state before normal input
 resumes. Ignored short presses and BLE disconnects leave a blank charging screen
 off. BLE disconnect display restoration is queued and checked on the main loop.
@@ -134,6 +136,17 @@ Allowed from AsyncTCP callbacks:
 
 The WebSocket callback updates visible state and queues hardware work. `loop()` drains pending work at the top via `processWsPendingCmds()`, before the soft-sleep guard, so queued wake and shutdown work can still run.
 
+The pending mask and BLE response counters support atomic idle checks. Their
+payloads and compound updates still require the owning critical section.
+Sample the clock after acquiring the mailbox lock: a timestamp published
+between a clock read and the lock can otherwise look overdue after unsigned
+subtraction. The main loop publishes weight, battery, drift and timer readings
+together; the WebSocket callback copies them before formatting the response.
+
+The main loop starts pull updates. The worker clears `b_ota` before clearing
+`b_pullOtaRunning` on exit. The browser upload watchdog checks the pull flag
+first so it cannot mistake a finishing pull update for an idle browser upload.
+
 Use `wsQueuePending(bits)` for single actions. Use `wsReplacePending(set, clear)` for mutually exclusive pairs such as display, low power, and sleep. Timer START/ZERO reset effects survive a newer STOP until the main loop drains the batch; a newer START or ZERO supersedes earlier timer intent. The shared helper applies this composition to BLE and WebSocket commands.
 
 ## Auto-Off And Light Sleep
@@ -170,11 +183,22 @@ Drift compensation uses its own raw-weight reference at 100 ms intervals, never 
 
 Zero-display recovery checks drift-corrected weight before tracking. It resets stuck tracking/output filters without discarding valid drift compensation or displaying uncorrected raw weight. The existing +/-2 g compensation budget applies at zero as under load; the previous raw-weight watchdog's incidental 0.5 g limit is not a thermal-drift discriminator. Weight-only compensation cannot distinguish sufficiently slow real loading from thermal drift. Use Drift Comp Off when that slow-load sensitivity is required, and validate hot cups and slow pours on hardware.
 
-`tareScaleWhenAdcReady()` refreshes a timed-out, stale, or incomplete dataset
-before taring. A full buffer alone does not prove freshness after a menu pause.
-Keep the timestamp check and `tools/test_tare_freshness_runtime.py` coverage.
+`tareScaleWhenAdcReady()` uses a full, fresh window immediately. Otherwise it
+requests one bounded refill. Validate every conversion: the pinned driver's
+`refreshDataSet()` counts saturated samples and only reports the last range flag.
+Check DOUT immediately after a raw zero, not later when the next conversion may
+already be ready. A stuck-low line is not a valid zero.
 
-The USB ADS debug packet keeps its 41-byte framing and checksum. Byte 24 is the raw reset reason captured at boot. Bytes 25-37 are zero-filled because the current library does not precompute stats.
+Boot tare starts with an empty four-sample window. Only commit after validating
+the fourth sample; the driver's automatic fresh tare commits before that check.
+Runtime tare consumes the driver's one-shot status immediately and retains it
+for `completeScaleTare()` in the weighing loop. After an ADC reset, wait for a
+normal reading before broadcasting weight. See `tools/test_adc_sampling_runtime.py`
+and `tools/test_tare_freshness_runtime.py`.
+
+The shared USB/BLE ADS debug packet keeps its 41-byte framing and checksum. Byte 24 is the raw reset reason captured at boot. Bytes 25-37 are zero-filled because the current library does not precompute stats. Byte 38 bit 0 describes the last raw conversion even after discarding its sample window, which clears the driver's range flag but retains the raw value. A timeout sets bit 1 independently.
+
+Reject invalid samples immediately. Only the OLED can hold the last good weight, until 300 ms after the sample. Tare, failed recovery and startup without a good weight do not use that hold. Repeated bad samples never extend it. Show `ADC RANGE` for a recent signed 24-bit limit and `ADC RECOVER` or `ADC ERROR` for missing conversions. The first accepted sample clears the warning without a button press. This does not rearm the grinder or bypass the fresh startup tare.
 
 ## Scale-Top Taps
 

@@ -5,6 +5,8 @@ import shutil
 import subprocess
 import tempfile
 
+from firmware_host import section
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -23,9 +25,10 @@ using std::isfinite;
 #define ADS1232ADC
 #define RTC_DATA_ATTR
 #define USB_DET 8
-constexpr int LOW = 0, HIGH = 1, INPUT = 0, OUTPUT = 1;
+constexpr int LOW = 0, HIGH = 1, INPUT = 0, OUTPUT = 1, ESP_OK = 0;
 constexpr int BUTTON_CIRCLE = 1, BUTTON_SQUARE = 2, BATTERY_CHARGING = 10;
 constexpr int SCALE_DOUT = 11, SCALE_SCLK = 12, SCALE_PDWN = 13, SCALE_A0 = -1, PWR_CTRL = 3;
+constexpr unsigned long DEFAULT_SIGNAL_TIMEOUT_MS = 300;
 constexpr int ESP_SLEEP_WAKEUP_TIMER = 1, ESP_SLEEP_WAKEUP_EXT1 = 2, ESP_EXT1_WAKEUP_ANY_LOW = 0;
 constexpr uint64_t PIN_BITMASK = (1ULL << 1) | (1ULL << 2) | (1ULL << 10);
 uint64_t deepSleepWakeMask() { return PIN_BITMASK | (1ULL << USB_DET); }
@@ -37,8 +40,9 @@ unsigned long nowMs = 0, cpuMhz = 240, readyAt = 500, pressAt = ULONG_MAX;
 unsigned long pressDuration = 500;
 int pressPin = BUTTON_CIRCLE, wakeCause = ESP_SLEEP_WAKEUP_TIMER;
 int liveAdcs = 0, endedAdcs = 0, begunAdcs = 0;
-bool badSample = false, sampleAvailable = true, ext1 = false, pressOnRearm = false;
-bool rtcInputsReady = false;
+bool badSample = false, sampleAvailable = true, ext1 = false, pressOnRearm = false, stuckLow = false;
+bool rtcInputsReady = false, failExt1 = false, failTimer = false;
+int failRtcAt = 0, rtcSetupCalls = 0;
 uint64_t timerUs = 0;
 bool holds[64] = {};
 int levels[64] = {};
@@ -53,9 +57,11 @@ struct DebugInfo {
   int32_t rawValue = 1000;
   bool dataOutOfRange = false;
   bool signalTimeout = false;
+  int samplesInUse = 64;
+  unsigned long lastConversionTimestamp = 0;
 };
 struct Scale { DebugInfo info; DebugInfo getDebugInfo() { return info; } } scale;
-struct { void setPowerSave(int) {} } u8g2;
+void stopScalePeripheralsForSleep() {}
 unsigned long millis() { return nowMs; }
 void delay(unsigned long ms) { nowMs += ms; }
 unsigned long getCpuFrequencyMhz() { return cpuMhz; }
@@ -71,20 +77,36 @@ int rtc_gpio_get_level(int pin) {
   if (!rtcInputsReady) return LOW;
   return pin == pressPin && nowMs >= pressAt && nowMs - pressAt < pressDuration ? LOW : HIGH;
 }
-int digitalRead(int pin) { assert(pin == SCALE_DOUT); return sampleAvailable && nowMs >= readyAt ? LOW : HIGH; }
+int digitalRead(int pin) { assert(pin == SCALE_DOUT); return stuckLow || (sampleAvailable && nowMs >= readyAt) ? LOW : HIGH; }
+using ADS1232DebugInfo = DebugInfo;
+#include "scale_sample.h"
 void pinMode(int, int) {}
 void digitalWrite(int pin, int value) { levels[pin] = value; }
 void gpio_hold_en(int pin) { holds[pin] = true; }
 void gpio_hold_dis(int pin) { holds[pin] = false; }
 void gpio_deep_sleep_hold_en() {}
 void gpio_deep_sleep_hold_dis() {}
-void configureWakePinsForDeepSleep() { rtcInputsReady = true; }
-void esp_sleep_enable_ext1_wakeup_io(uint64_t mask, int) {
+bool configureWakePinsForDeepSleep() {
+  rtcInputsReady = ++rtcSetupCalls != failRtcAt;
+  return rtcInputsReady;
+}
+int esp_sleep_enable_ext1_wakeup_io(uint64_t mask, int) {
   assert(mask == deepSleepWakeMask());
+  if (failExt1) return -1;
   ext1 = true;
   if (pressOnRearm) pressAt = nowMs;
+  return ESP_OK;
 }
-void esp_sleep_enable_timer_wakeup(uint64_t us) { timerUs = us; }
+int esp_sleep_disable_ext1_wakeup_io(uint64_t mask) {
+  assert(mask == deepSleepWakeMask() && ext1);
+  ext1 = false;
+  return ESP_OK;
+}
+int esp_sleep_enable_timer_wakeup(uint64_t us) {
+  if (failTimer) return -1;
+  timerUs = us;
+  return ESP_OK;
+}
 void esp_sleep_disable_wakeup_source(int cause) { assert(cause == ESP_SLEEP_WAKEUP_TIMER); timerUs = 0; }
 struct Sleep {};
 void esp_deep_sleep_start() { throw Sleep{}; }
@@ -98,7 +120,9 @@ struct ADS1232_ADC {
     readyAt = nowMs + 100;
     return true;
   }
-  DebugInfo getDebugInfo() { return {1, 1000, lastSampleRaw, badSample || samplesRead == invalidSampleAt}; }
+  DebugInfo getDebugInfo() {
+    return {1, 1000, lastSampleRaw, badSample || samplesRead == invalidSampleAt, false, 64, nowMs};
+  }
   void powerDown() { poweredDown = true; }
   void end() { assert(poweredDown); liveAdcs--; endedAdcs++; }
 };
@@ -110,6 +134,10 @@ std::string actionMessage, actionMessage2;
 int t_actionMessageDelay = 0, menuNotifications = 0, settingsWrites = 0;
 int storedInterval = -1;
 const int KEY_WOW_INTERVAL = 1;
+int storageGetInt(int, int) { return storedInterval; }
+void loadInterval() {
+LOAD_INTERVAL
+}
 bool storageWorks = true;
 bool storagePutInt(int, int value) {
   settingsWrites++;
@@ -122,11 +150,13 @@ MENU_FUNCTIONS
 void resetBoot() {
   nowMs = 0; cpuMhz = 240; timerUs = 0; ext1 = false;
   rtcInputsReady = false;
+  failRtcAt = rtcSetupCalls = 0;
+  failExt1 = failTimer = false;
   GPIO_power_on_with = -1; wowButtonWake = false; wowTimerArmedThisBoot = false;
   liveAdcs = 0; endedAdcs = 0; begunAdcs = 0;
   pressAt = ULONG_MAX; pressOnRearm = false; pressPin = BUTTON_CIRCLE;
   readyAt = 500; sampleAvailable = true; badSample = false; sampleRaw = 1000;
-  samplesRead = 0; invalidSampleAt = 0; sampleSequence.clear();
+  samplesRead = 0; invalidSampleAt = 0; sampleSequence.clear(); stuckLow = false;
   wowWakeDiagnostics = {};
   wakeCause = ESP_SLEEP_WAKEUP_TIMER;
   for (int pin = 0; pin < 64; pin++) { holds[pin] = true; levels[pin] = LOW; }
@@ -186,6 +216,26 @@ void checkRejectedButtonWake() {
 int main() {
   static_assert(sizeof(WowRtcState) == 20);
   checkRejectedButtonWake();
+  for (int fault = 0; fault < 5; ++fault) {
+    resetBoot(); arm();
+    if (fault == 0) wowRtc.intervalUs = 0;
+    if (fault == 1) wowRtc.intervalUs = 1;
+    if (fault == 2) wowRtc.armed = 2;
+    if (fault == 3) wowRtc.thresholdRaw = -1;
+    if (fault == 4) wowRtc.thresholdRaw = INT32_MAX;
+    assert(tick() && !wowRtc.armed && !timerUs && !begunAdcs);
+  }
+  resetBoot(); arm(); failRtcAt = 1;
+  assert(tick() && !wowRtc.armed && !begunAdcs && GPIO_power_on_with == -1);
+  resetBoot(); arm(); failRtcAt = 2;
+  assert(tick() && !wowRtc.armed && !timerUs && !ext1);
+  resetBoot(); arm(); failExt1 = true;
+  assert(tick() && !wowRtc.armed && !timerUs && !ext1);
+  resetBoot(); arm(); failTimer = true;
+  wowArmSleepTimer();
+  assert(!wowRtc.armed && !wowTimerArmedThisBoot && !timerUs);
+  resetBoot(); arm(); failTimer = true;
+  assert(!tick() && !wowRtc.armed && !timerUs && ext1);
   for (bool outOfRange : {false, true}) {
     for (bool timeout : {false, true}) {
       resetBoot(); arm();
@@ -209,9 +259,13 @@ int main() {
     }
   }
   resetBoot(); arm(); pressOnRearm = true;
-  assert(tick() && wowButtonWake && !wowRtc.armed);
+  assert(tick() && wowButtonWake && !wowRtc.armed && !ext1);
   resetBoot(); arm(); pressOnRearm = true; badSample = true;
   assert(tick() && wowButtonWake && timerUs == 0);
+  resetBoot(); arm(); sampleRaw = 0; stuckLow = true;
+  assert(!tick() && wowRtc.armed && timerUs == 2000000 && samplesRead == 2);
+  resetBoot(); arm(); sampleRaw = 0;
+  assert(tick() && !wowRtc.armed && samplesRead == 3);
   for (int32_t raw : {499, 1501, INT32_MIN, INT32_MAX}) {
     resetBoot(); arm(); sampleRaw = raw;
     assert(tick() && !wowRtc.armed && GPIO_power_on_with == -1);
@@ -316,6 +370,14 @@ int main() {
     }
   }
   f_calibration_value = 10;
+  for (int interval : {INT_MIN, -2, -1, 0, 1, 2, 3, 4, INT_MAX}) {
+    storedInterval = interval;
+    loadInterval();
+    assert(i_wow_interval == (interval >= 0 && interval < 4 ? interval : 0));
+    cycleWakeOnWeight();
+    assert(storedInterval == (interval >= 0 && interval < 4 ? (interval + 1) % 4 : 1));
+  }
+  i_wow_interval = 0;
   for (int expected : {1, 2, 3, 0}) {
     cycleWakeOnWeight();
     assert(i_wow_interval == expected && storedInterval == expected);
@@ -338,12 +400,16 @@ def main():
     wow = (ROOT / "include/wake_on_weight.h").read_text(encoding="utf-8")
     power = (ROOT / "include/power.h").read_text(encoding="utf-8")
     sleep = power[power.index("void esp32_sleep("):power.index("void shut_down_now()")]
-    preparation = sleep[sleep.index("  u8g2.setPowerSave(1);"):sleep.index("  scale.powerDown();")]
+    timer = "wowArmSleepTimer();"
+    preparation = sleep[sleep.rindex("if (resumeWowSession)", 0, sleep.index("wowResumeSleepSession();")):
+                        sleep.index(timer) + len(timer)]
     prepare_sleep = "void prepareSleep(bool resumeWowSession) {\n(void)resumeWowSession;\n" + preparation + "}\n"
     menu = (ROOT / "include/menu.h").read_text(encoding="utf-8")
     menuFunctions = menu[menu.index("void updateWakeOnWeightLabel() {"):]
     menuFunctions = menuFunctions[:menuFunctions.index("#endif")]
     source = HARNESS + state + re.sub(r"^#include[^\n]*", "", wow, flags=re.MULTILINE) + prepare_sleep + CHECKS.replace("MENU_FUNCTIONS", menuFunctions)
+    source = source.replace("LOAD_INTERVAL", section("src/hds.ino", "i_wow_interval = storageGetInt",
+                                                       "if (!bootRollbackReason) Serial.println"))
     with tempfile.TemporaryDirectory(prefix="wow-test-") as directory:
         cpp = Path(directory) / "wow.cpp"
         binary = Path(directory) / "wow-test.exe"

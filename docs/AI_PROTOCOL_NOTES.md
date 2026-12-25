@@ -4,7 +4,7 @@ Read this when changing Decent binary commands, BLE or USB framing, shared respo
 
 ## Sources
 
-- Shared Decent packet helpers, response builders, command lengths, and dispatch: `include/decent_protocol.h`.
+- Decent frame lengths and checksums: `include/decent_protocol_frame.h`. Response builders and dispatch: `include/decent_protocol.h`.
 - BLE GATT transport and `BleDecentCommandSink`: `include/ble.h`.
 - USB buffering, text/binary separation, and `UsbDecentCommandSink`: `include/usbcomm.h`.
 - WebSocket text and JSON protocol: `include/websocket.h`; its user-facing wire contract is in `README.md`.
@@ -45,7 +45,22 @@ until reconnection. Neither USB nor WebSocket exposes this text command. See
 
 A live BLE connection does not imply an FFF4 notification subscription. A client becomes eligible for outbound FFF4 notifications only after its current connection handle subscribes to the characteristic.
 
-All outbound FFF4 paths pass through `bleCanNotifyCurrent()`. The shared gate checks the feature state, characteristic, live connection, and current subscription before touching the characteristic.
+All outbound FFF4 paths pass through `bleCanNotifyCurrent()`. On NimBLE the
+loop copies each packet into an eight-slot FIFO after checking the connection
+generation and subscription. Only the BLE host updates the characteristic and
+notifies it. The pinned framework modifies its subscriber vector on that task,
+before calling `onSubscribe`; locking just the application callback would not
+protect iteration from another task. A full FIFO leaves status, voltage and
+single debug requests pending. Live samples are best effort.
+
+GATT write buffers and connection descriptors are borrowed only during the
+callback. On disconnect, discard queued frames, the cached FFF4 value, debug
+mode and pending replies, even if the next connection reuses the same handle.
+Unsubscribing drops queued frames without ending the connection. At terminal
+shutdown, stop the NimBLE host before releasing its event and server objects.
+Arduino-ESP32 3.3.11 deletes the server before its own host stop; the pinned
+NimBLE implementation returns `BLE_HS_EALREADY` on a second stop. Recheck
+both behaviors when changing the framework pin.
 
 On iOS 9 the pinned arduino-esp32 framework can insert a peer before descriptor lookup, then skip both `onConnect` and its connection-count increment when that lookup fails. `onSubscribe` removes the uncounted peer before disconnect can underflow the framework counter, adopts the connection without clearing queued responses, and records that the connection requires direct NimBLE notifications. Normal connections continue through `BLECharacteristic::notify()`.
 
@@ -55,11 +70,12 @@ Display status responses are deferred through a mailbox. The BLE callback queues
 
 Decent binary frames begin with model byte `0x03`. Checksums are XORs of the preceding bytes.
 
-- `0x0F` tare is a seven-byte checksummed command; an invalid checksum must not tare.
+- `0x0F` tare requires exactly seven bytes and a valid checksum. A BLE write is one command; USB resolves one frame at a time.
+- `0x1A` accepts manual (0) or smart (1) calibration. USB dispatches directly. BLE replaces the pending calibration mode under the command lock; only the main loop enters calibration. Keep calibration, beep and optional brewing masks disjoint, including across OTA deferral.
 - `0x0A`, `0x0B`, `0x25`, and `0x26` have legacy short-form compatibility in the USB length resolver. Do not make checksums universally mandatory without checking existing clients.
 - A short USB form is accepted after the receive timeout; a complete valid checksummed form takes precedence.
-- Shared seven-byte response builders calculate byte 6 from bytes 0 through 5.
-- The `03 0A` LED response stores weight in bytes 2-3, battery state in byte 4, firmware major in byte 5, and checksum in byte 6. The firmware byte must be assigned before calculating the checksum.
+- Weight, voltage, gyro, button and power-off responses calculate byte 6 from bytes 0 through 5.
+- The `03 0A` LED response stores weight in bytes 2-3, battery state in byte 4, the firmware major in packed decimal in byte 5, and `(minor << 4) | patch` in byte 6, not a checksum. The minor and patch each have four bits (0-15). For example, 3.2.0 ends in `03 20`. This limit is separate from the OTA target command.
 - Weight packets use command `0xCE` and signed tenths of a gram. Decent fixed-point values are rounded to the nearest tenth rather than truncated, then clamped to the `int16_t` range.
 
 `0x1B` starts a WiFi pull OTA and has two accepted forms:
@@ -115,6 +131,7 @@ Preserve response ownership: BLE replies notify `fff4`; USB replies use `Serial.
 - Keep BLE and USB response payloads identical when they use the same shared builder.
 - Do not add a WebSocket `type` field to weight snapshots; clients use its absence to identify legacy snapshot frames.
 - Keep the legacy WebSocket text `tare` command silent; JSON tare returns a status response.
+- Reject trailing non-whitespace after a WebSocket JSON command. USB text actions such as `tare`, `set`, `cal0` and `reset` match exact trimmed commands, not prefixes.
 - Treat `03 0A` as compatibility-sensitive because it covers display, power, low-power, heartbeat, soft-sleep, and the LED response.
 - Keep `0x1B` version bytes biased with `0x80`. An unbiased payload could hold `0x03`, which older firmware would read as the start of a command: a `3.10.2` target would decode to `03 0A 02`, the power-off command, and `3.11.x` would land on the timer opcode.
 
@@ -127,8 +144,11 @@ python tools/test_ads_debug_protocol.py
 python tools/test_decode_ads_debug.py
 python tools/test_soft_sleep_ads_wake.py
 python tools/test_ble_subscription_contract.py
+python tools/test_ble_lifetime.py
+python tools/test_ble_callback_order.py
 python tools/test_decent_ota_target_contract.py
+python tools/test_decent_weight_frame_contract.py
 pio run -e esp32s3
 ```
 
-Device checks are still required for transport timing and delivery: use `tools/ble_scale_client.py` for BLE heartbeat behavior, `tools/usb_rate_check.py` for USB framing/rate behavior, and the matching ADS monitor for debug packets. There is no complete host-side test for the shared Decent dispatcher, so command-length or dispatch changes need focused coverage rather than relying only on a successful build.
+Device checks are still required for transport timing and delivery: use `tools/ble_scale_client.py` for BLE heartbeat behavior, `tools/usb_rate_check.py` for USB framing/rate behavior, and the matching ADS monitor for debug packets. The host contract exercises the shared dispatcher with simulated BLE and USB sinks, including legacy commands and exact response bytes.

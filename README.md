@@ -20,6 +20,17 @@ To build and flash the scale from your computer, make sure you have the `pio` co
 After this, one can simply use `$pio run -t upload` and platformio will build and flash the firmware to the connected Esp32s3 chip.
 
 
+# Planned for 3.2.0 (unreleased)
+
+- The scale checks fresh weight readings before taring or sending data. Calibration and saved settings are better protected when storage reads or writes fail.
+- [Grind by Weight](plugins/grind-by-weight/README.md) adds an adjustable maximum grind rate. For Bluetooth control, install [Tasmota Auto Doser v2.0.1](https://github.com/decentespresso/tasmota-auto-doser/releases/tag/v2.0.1) on the plug, not the scale. Test with a lamp before connecting the grinder.
+- WiFi setup and reconnection, BLE notifications, and USB command handling now work more reliably when connections change or the scale is busy.
+- [Weigh and Save](plugins/default-web-apps/assets/Weigh_Save/) adds each reading without rebuilding the history table. Install the matching app files to get this change.
+- [Browser app-file uploads](docs/wifi-ota.md) require confirmation on the scale. This manual path is unsigned. Use a trusted network and a matching `littlefs.bin`; signed WiFi updates remain the recommended path.
+- Standard firmware includes [SofronioDRS](plugins/hds-drs/README.md) for standalone brewing, recipe scaling and guided pour-overs. Select **SofronioDRS > Enable DRS** in the scale menu. The matching WiFi dashboard includes 57 recipes and eight illustrated covers. The external BLE dashboard keeps its photos.
+- A saturated load-cell signal shows **ADC RANGE**. The scale withholds invalid readings instead of taring or reporting a false weight.
+- Optional custom builds improve Light Sleep button handling.
+
 # New in 3.1.18
 
 See the [v3.1.18 release notes and downloads](https://github.com/decentespresso/openscale/releases/tag/v3.1.18)
@@ -69,8 +80,13 @@ information, capacity settings, and the limits of this protection.
 USB power keeps the scale awake even when Battery Protect pauses charging.
 Manual Off enters USB charging standby; its display follows the Charging OLED
 setting. Hold either button to return to weighing, or tap with Quick Boot
-enabled; the wake gesture does not also tare or start the timer. Holding both
-buttons opens setup even when the standby display is blank.
+enabled; the wake gesture does not also tare or start the timer.
+
+To open HDS setup, wait for **Off** to disappear and release both buttons.
+Hold either button and press the other within one second. Keep both down
+for half a second. This works even if the first button wakes the scale,
+the standby display is blank or SofronioDRS is active.
+
 Light Sleep builds also handle expired clicks before returning to idle sleep.
 
 ## App Text
@@ -86,6 +102,10 @@ retain priority. Hold Circle while text is visible to block it until reconnectio
 See the [protocol and browser example](examples/ble-app-text/README.md).
 
 ## Combined Integrations
+
+Standard 3.2.0 includes SofronioDRS and Grind by Weight. Neither is active on
+a new scale. Updating preserves a saved selection. Custom builds can select
+each separately and can also add Pressensor. Only one can run at a time.
 
 Custom builds from `v3.1.16`, `v3.1.17`, `v3.1.18`, and `main` can include both Pressensor
 and Grind by Weight. Their Enabled controls switch between them in the HDS menu
@@ -122,7 +142,7 @@ Development builds require confirmation and are for testing. Download a build
 for USB installation or assign it to linked scales for signed WiFi installation.
 
 Custom builds from the `v3.1.18` release tag use `3.1.18-custom`; builds
-from this version of `main` use `3.1.18-main-custom`. Older tags keep their
+from this version of `main` use `3.2.0-main-custom`. Older tags keep their
 own version numbers. Firmware 3.1.15 does not include App Text or the
 combined Pressensor and Grind by Weight integration.
 
@@ -285,6 +305,10 @@ The same commands can be sent as JSON (full form):
 { "tare": true }
 { "timer": "start" }
 ```
+
+Tare is a one-time request, not a toggle. Use `{"tare":true}` or
+`{"command":"tare"}`. A false or off request returns an error without taring.
+Commands containing a NUL byte, including one decoded from JSON, are rejected.
 
 Bool values map to on/off (`{"display":false}` → off). The `power` key is excluded from the bool form — power-off requires the explicit `{"command":"power","action":"off"}` or text `power off`.
 

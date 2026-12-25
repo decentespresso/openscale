@@ -18,7 +18,7 @@ static bool rejects(const char *text) {
   return !pullOtaParseTargetVersion(text, strlen(text), target);
 }
 
-static void assertTargetWaitsForPayload(const uint8_t request[5]) {
+static void assertTargetWaitsForPayload(const uint8_t (&request)[5]) {
   for (size_t length = 1; length < 5; length++) {
     assert(decentCommandFrameLength(request, length, false) == 0);
   }
@@ -30,10 +30,10 @@ static void assertTargetWaitsForPayload(const uint8_t request[5]) {
       0x03, 0x22, 0x03, 0x22, 0x03, 0x22, 0x03, 0x22, 0x03, 0x22,
       request[0], request[1], request[2], request[3], request[4]};
   for (size_t offset = 0; offset < 30; offset += 2) {
-    assert(decentCommandFrameLength(stream + offset, 32 - offset, false) == 2);
+    assert(decentCommandFrameLength(std::span(stream).subspan(offset), 32 - offset, false) == 2);
   }
-  assert(decentCommandFrameLength(stream + 30, 2, false) == 0);
-  assert(decentCommandFrameLength(stream + 30, sizeof(stream) - 30, false) == 5);
+  assert(decentCommandFrameLength(std::span(stream).subspan(30), 2, false) == 0);
+  assert(decentCommandFrameLength(std::span(stream).subspan(30), sizeof(stream) - 30, false) == 5);
 }
 
 int main() {
@@ -47,7 +47,7 @@ int main() {
   assert(decentCommandFrameLength(customRequest, 4, false) == 0);
   const uint8_t customThenCommand[] = {0x03, 0x1B, 0x80, 0x80, 0x80, 0x03, 0x22};
   assert(decentCommandFrameLength(customThenCommand, sizeof(customThenCommand), false) == 5);
-  assert(decentCommandFrameLength(customThenCommand + 5, 2, false) == 2);
+  assert(decentCommandFrameLength(std::span(customThenCommand).subspan(5), 2, false) == 2);
   assert(pullOtaTargetIsAssignedCustomBuild(pullOtaTargetFromBiasedBytes(customRequest + 2)));
   assert(!pullOtaTargetIsAssignedCustomBuild(pullOtaMakeTargetVersion(3, 1, 14)));
   assert(!pullOtaTargetIsAssignedCustomBuild(pullOtaMakeTargetVersion(0, 0, 1)));
@@ -117,7 +117,7 @@ int main() {
 
   const uint8_t bareThenCommand[] = {0x03, 0x1B, 0x03, 0x22};
   assert(decentCommandFrameLength(bareThenCommand, sizeof(bareThenCommand), false) == 2);
-  assert(decentCommandFrameLength(bareThenCommand + 2, 2, false) == 2);
+  assert(decentCommandFrameLength(std::span(bareThenCommand).subspan(2), 2, false) == 2);
 
   const uint8_t targeted[] = {0x03, 0x1B, 0x83, 0x81, 0x8D};
   assertTargetWaitsForPayload(targeted);
@@ -128,13 +128,13 @@ int main() {
 
   const uint8_t truncatedOneByte[] = {0x03, 0x1B, 0x83, 0x03, 0x22};
   assert(decentCommandFrameLength(truncatedOneByte, sizeof(truncatedOneByte), false) == 1);
-  assert(decentCommandFrameLength(truncatedOneByte + 1, 4, false) == 1);
-  assert(decentCommandFrameLength(truncatedOneByte + 2, 3, false) == 1);
-  assert(decentCommandFrameLength(truncatedOneByte + 3, 2, false) == 2);
+  assert(decentCommandFrameLength(std::span(truncatedOneByte).subspan(1), 4, false) == 1);
+  assert(decentCommandFrameLength(std::span(truncatedOneByte).subspan(2), 3, false) == 1);
+  assert(decentCommandFrameLength(std::span(truncatedOneByte).subspan(3), 2, false) == 2);
 
   const uint8_t truncatedTwoBytes[] = {0x03, 0x1B, 0x83, 0x81, 0x03, 0x22};
   assert(decentCommandFrameLength(truncatedTwoBytes, sizeof(truncatedTwoBytes), false) == 1);
-  assert(decentCommandFrameLength(truncatedTwoBytes + 4, 2, false) == 2);
+  assert(decentCommandFrameLength(std::span(truncatedTwoBytes).subspan(4), 2, false) == 2);
 
   const uint8_t stillWaiting[] = {0x03, 0x1B, 0x83, 0x81};
   assert(decentCommandFrameLength(stillWaiting, sizeof(stillWaiting), false) == 0);

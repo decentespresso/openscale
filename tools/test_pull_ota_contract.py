@@ -1,3 +1,4 @@
+from functools import cache
 from pathlib import Path
 
 
@@ -10,20 +11,32 @@ WEBSOCKET_HEADER = ROOT / "include" / "websocket.h"
 OTA_STAGE_MARKER = ROOT / "plugins" / "default-web-apps" / "assets" / ("ota-stage-" + "test.txt")
 
 
-def assert_contains(path, text):
+@cache
+def source_text(path):
     contents = path.read_text(encoding="utf-8")
+    if path == PULL_OTA_HEADER:
+        for name in ("manifest", "integrity", "picker", "download"):
+            header = path.with_name(f"pull_ota_{name}.h")
+            directive = f'#include "{header.name}"'
+            assert contents.count(directive) == 1
+            contents = contents.replace(directive, header.read_text(encoding="utf-8"))
+    return contents
+
+
+def assert_contains(path, text):
+    contents = source_text(path)
     if text not in contents:
         raise AssertionError(f"{path.name} missing {text}")
 
 
 def assert_not_contains(path, text):
-    contents = path.read_text(encoding="utf-8")
+    contents = source_text(path)
     if text in contents:
         raise AssertionError(f"{path.name} contains {text}")
 
 
 def assert_before(path, first, second):
-    contents = path.read_text(encoding="utf-8")
+    contents = source_text(path)
     if contents.find(first) >= contents.find(second):
         raise AssertionError(f"{path.name} must place {first} before {second}")
 
@@ -69,7 +82,7 @@ def main():
     assert_contains(PULL_OTA_HEADER, "HDS_OTA_MAX_RELEASE_CHOICES = 10")
     assert_contains(PULL_OTA_HEADER, "pullOtaReleaseCanRunFromCurrent")
     assert_contains(PULL_OTA_HEADER, 'HDS_OTA_MIN_INSTALL_VERSION = "3.1.13"')
-    assert_contains(PULL_OTA_HEADER, "pullOtaCompareVersions(manifest.version, HDS_OTA_MIN_INSTALL_VERSION) < 0")
+    assert_contains(PULL_OTA_HEADER, "pullOtaTryCompareVersions(manifest.version, HDS_OTA_MIN_INSTALL_VERSION, order)")
     assert_contains(PULL_OTA_HEADER, "pullOtaBuildSelectableReleases")
     assert_contains(PULL_OTA_HEADER, "PullOtaReleaseSelection")
     assert_contains(PULL_OTA_HEADER, "currentCompare != 0")
@@ -92,7 +105,7 @@ def main():
     assert_contains(PULL_OTA_HEADER, "candidate.version != currentVersion")
     assert_contains(ROOT / "include" / "pull_ota_version.h", "#define HDS_OTA_RELEASE_RECOVERY_VERSION 1")
     assert_contains(PULL_OTA_HEADER, "pullOtaParseManifestObject(root, candidate, HDS_OTA_ASSET_URL_PREFIX, false)")
-    source = PULL_OTA_HEADER.read_text(encoding="utf-8")
+    source = source_text(PULL_OTA_HEADER)
     release_version = function_body(source, "pullOtaCurrentReleaseVersion")
     assert "pullOtaVersionIsRelease(version.c_str())" in release_version
     assert "pullOtaNormalizeVersionPrefix" not in release_version
@@ -149,7 +162,7 @@ def main():
     assert_not_contains(PULL_OTA_HEADER, "setupWifi();")
     assert_not_contains(PULL_OTA_HEADER, "setInsecure")
     assert_not_contains(PULL_OTA_HEADER, "if (list.count == 1)")
-    pull_ota = PULL_OTA_HEADER.read_text(encoding="utf-8")
+    pull_ota = source
     pending_load = function_body(pull_ota, "pullOtaLoadPendingLittleFs")
     assert "loaded.asset.url, loaded.combinationHash" in pending_load
     assert "loaded.rollbackAsset.url, loaded.rollbackCombinationHash" in pending_load

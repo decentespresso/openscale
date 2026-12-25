@@ -288,15 +288,28 @@ static void grinderBleStartScanOnHost() {
                    grinderBleGenerationArg()) != 0) grinderBleResetOnHost();
 }
 
-static bool grinderBleSendOnHost(uint16_t handle, const GrinderBleCommand &command) {
+enum class GrinderBleSendResult : uint8_t { Sent, Superseded, Failed };
+
+static GrinderBleSendResult grinderBleSendOnHost(uint32_t generation, uint16_t handle,
+                                                const GrinderBleCommand &command) {
+  auto &link = grinderBleTransport;
+  const bool off = GrinderBleCommand::isOff(command.bytes, command.size);
   for (size_t offset = 0; offset < command.size; offset += grinderBleFragmentSize) {
     const size_t remaining = command.size - offset;
     const size_t count = remaining < grinderBleFragmentSize ? remaining : grinderBleFragmentSize;
     uint8_t packet[grinderBleFragmentSize + 1] = {command.id};
     memcpy(packet + 1, command.bytes + offset, count);
-    if (ble_gattc_write_no_rsp_flat(handle, grinderBleTransport.commandHandle, packet, count + 1) != 0) return false;
+    portENTER_CRITICAL(&grinderBleMux);
+    const bool admitted = link.current(generation, handle) && link.phase == GrinderBlePhase::Ready &&
+                          (off || (!link.closeRequested &&
+                                   !GrinderBleCommand::isOff(link.command.bytes, link.command.size)));
+    portEXIT_CRITICAL(&grinderBleMux);
+    if (!admitted) return GrinderBleSendResult::Superseded;
+    if (ble_gattc_write_no_rsp_flat(handle, link.commandHandle, packet, count + 1) != 0) {
+      return GrinderBleSendResult::Failed;
+    }
   }
-  return true;
+  return GrinderBleSendResult::Sent;
 }
 
 static void grinderBleDriveOnHost(ble_npl_event *) {
@@ -306,17 +319,20 @@ static void grinderBleDriveOnHost(ble_npl_event *) {
   const GrinderBlePhase phase = link.phase;
   const bool close = link.closeRequested;
   const uint16_t handle = link.handle;
+  const uint32_t generation = link.generation;
   const GrinderBleCommand command = link.takeCommand();
   portEXIT_CRITICAL(&grinderBleMux);
 
-  if (close) {
-    if (command.size != 0) grinderBleSendOnHost(handle, command);
-    grinderBleCloseOnHost();
-  } else if (phase == GrinderBlePhase::StartScan) {
-    grinderBleStartScanOnHost();
-  } else if (command.size != 0 && !grinderBleSendOnHost(handle, command)) {
-    grinderBleCloseOnHost();
+  if (command.size != 0) {
+    const GrinderBleSendResult result = grinderBleSendOnHost(generation, handle, command);
+    if (result == GrinderBleSendResult::Superseded) return;
+    if (result == GrinderBleSendResult::Failed) {
+      grinderBleCloseOnHost();
+      return;
+    }
   }
+  if (close) grinderBleCloseOnHost();
+  else if (phase == GrinderBlePhase::StartScan) grinderBleStartScanOnHost();
 }
 
 static void grinderBleSchedule() {

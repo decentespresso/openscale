@@ -13,6 +13,10 @@ IntegrationMode activeIntegration = IntegrationMode::None;
 IntegrationMode selectedIntegration = IntegrationMode::None;
 #include "app_prompt_state.h"
 #include "app_prompt_scroll.h"
+#if defined(CONFIG_NIMBLE_ENABLED)
+#include <nimble/nimble_npl.h>
+#include "ble_fff4_queue.h"
+#endif
 
 portMUX_TYPE appPromptMux = portMUX_INITIALIZER_UNLOCKED;
 volatile AppPromptState appPromptState;
@@ -26,10 +30,10 @@ StaticSemaphore_t wifiRadioMutexStorage;
 StaticSemaphore_t wifiSettingsMutexStorage;
 SemaphoreHandle_t wifiRadioMutex = nullptr;
 SemaphoreHandle_t wifiSettingsMutex = nullptr;
-volatile TaskHandle_t wifiWorkerTask = nullptr;
+volatile std::atomic<TaskHandle_t> wifiWorkerTask{nullptr};
 volatile bool wifiWorkerStarting = false;
 volatile bool wifiWorkerStartRequested = false;
-volatile bool wifiWorkerStopRequested = false;
+volatile std::atomic<bool> wifiWorkerStopRequested{false};
 volatile bool wifiOperationReserved = false;
 volatile WifiSetupRequest wifiPendingRequest;
 volatile WifiSetupStatus wifiSetupStatus;
@@ -62,7 +66,11 @@ struct PowerCadenceState {
 PowerCadenceState powerCadence;
 struct ScaleSignalState {
   unsigned long lastSampleAt = 0;
+  unsigned long lastWeightAt = 0;
+  uint32_t lastConversionSequence = 0;
   bool invalid = false;
+  bool tareConfirmed = false;
+  bool hasDisplayWeight = false;
 };
 ScaleSignalState scaleSignal;
 static inline void rejectScaleSignal();
@@ -74,8 +82,8 @@ struct EnergyRuntimeState {
   OledFrameGate oledFrames;
   CadenceGate oledIdle;
   DisplayIdleMode displayMode = DisplayIdleMode::Active;
-  volatile bool explicitDisplayOff = false;
-  volatile uint8_t requestedDisplayContrast = 255;
+  volatile std::atomic<bool> explicitDisplayOff{false};
+  volatile std::atomic<uint8_t> requestedDisplayContrast{255};
 };
 EnergyRuntimeState energyRuntime;
 struct EnergyIdleState {
@@ -89,7 +97,7 @@ struct EnergyIdleState {
   bool squareButtonWakeFallback = false;
   bool usbWakeFallback = false;
   uint64_t rtcWakeMask = 0;
-  volatile bool wakePinsNeedRestore = false;
+  volatile std::atomic<uint32_t> wakePinsNeedRestore{0};
   bool buttonGestureActive = false;
   unsigned long lastButtonActivityAt = 0;
   unsigned long lastButtonPoll = 0;
@@ -121,7 +129,6 @@ inline void clearPendingEnergyActivity() {
 }
 
 inline void recordEnergyActivity() {
-  if (!energyPolicy.settings.enabled(EnergyFeature::OledIdle)) return;
   portENTER_CRITICAL(&energyActivityMux);
   energyActivityPending = true;
   portEXIT_CRITICAL(&energyActivityMux);
@@ -132,7 +139,7 @@ inline void processEnergyActivities(unsigned long now) {
   const bool pending = energyActivityPending;
   energyActivityPending = false;
   portEXIT_CRITICAL(&energyActivityMux);
-  if (pending) energyPolicy.recordActivity(now);
+  if (pending && energyPolicy.settings.enabled(EnergyFeature::OledIdle)) energyPolicy.recordActivity(now);
 }
 
 inline void invalidateEnergyOledFrame() {
@@ -145,17 +152,20 @@ inline void invalidateEnergyOledFrame() {}
 #endif
 
 //ble
-// volatile: read by the AsyncTCP task in the WS status frame, written by the
-// main loop during boot/charging-mode transitions.
-volatile bool b_ble_enabled = false;
+volatile std::atomic<bool> b_ble_enabled{false};
 volatile uint16_t bleFff4SubscriptionHandle = 0xFFFF;
-volatile uint16_t bleStatusResponsesPending = 0;
-volatile uint16_t bleVoltageResponsesPending = 0;
+volatile std::atomic<uint16_t> bleStatusResponsesPending{0};
+volatile std::atomic<uint16_t> bleVoltageResponsesPending{0};
 volatile unsigned long bleStatusRequestAt = 0;
 volatile bool bleNotifyFailureLogged = false;
 volatile bool bleDirectNotifyRequired = false;
 volatile uint32_t bleFff4ConnectionGeneration = 0;
-volatile bool bleDisconnectWorkPending = false;
+#if defined(CONFIG_NIMBLE_ENABLED)
+volatile BleFff4Queue bleFff4Queue;
+ble_npl_event bleFff4Event{};
+#endif
+volatile bool bleGyroResponsePending = false;
+volatile std::atomic<bool> bleDisconnectWorkPending{false};
 portMUX_TYPE bleFff4Mux = portMUX_INITIALIZER_UNLOCKED;
 volatile bool b_usbweight_enabled = false;
 unsigned long weightBleNotifyInterval = 100;  // BLE notify interval (ms). Fixed at 100ms (10Hz); not runtime-configurable over BLE.
@@ -169,28 +179,198 @@ const unsigned long WEBSOCKET_2HZ_NOTIFY_INTERVAL_MS = 500;
 const unsigned long WEBSOCKET_5HZ_NOTIFY_INTERVAL_MS = 200;
 const unsigned long WEBSOCKET_10HZ_NOTIFY_INTERVAL_MS = 100;
 const unsigned long WEBSOCKET_DEFAULT_NOTIFY_INTERVAL_MS = WEBSOCKET_2HZ_NOTIFY_INTERVAL_MS;
-// volatile: written from the AsyncTCP task (WS event callback) and read
-// from the main loop. Without volatile, the compiler may keep these cached
-// in a register across the loop's WS gate check on the other core.
-volatile unsigned long weightWebsocketNotifyInterval = WEBSOCKET_DEFAULT_NOTIFY_INTERVAL_MS;
-volatile bool b_websocketEventsEnabled = false;
-volatile bool b_websocketLowPowerEnabled = false;
+volatile std::atomic<unsigned long> weightWebsocketNotifyInterval{WEBSOCKET_DEFAULT_NOTIFY_INTERVAL_MS};
+volatile std::atomic<bool> b_websocketEventsEnabled{false};
+volatile std::atomic<bool> b_websocketLowPowerEnabled{false};
 std::atomic<uint8_t> g_websocketClientCount{0};
 
 inline bool websocketHasClients() {
   return g_websocketClientCount.load(std::memory_order_relaxed) > 0;
 }
 
-// Snapshot of the stopWatch state, refreshed once per main-loop iteration. The
-// WS status frame is built on the AsyncTCP task (response to {"command":"status"}
-// from handleWebsocketControlCommand); stopWatch is a multi-field object (running
-// flag + start ts + accumulator) also mutated from BLE/USB and the main loop, so
-// reading it directly off the AsyncTCP task can tear (CLAUDE.md threading model
-// "stopWatch.* -- No -- multi-field..."). sendWebsocketStatus reads these single
-// aligned volatiles instead. g_timerElapsed carries stopWatch.elapsed() in its
-// configured resolution (SECONDS) -- the WS "timer_seconds" field.
-volatile bool g_timerRunning = false;
-volatile unsigned long g_timerElapsed = 0;
+#if HDS_FEATURE_WEBSOCKET
+volatile std::atomic<uint32_t> wsBroadcastHeapSkips{0};
+volatile std::atomic<unsigned long> wsBroadcastLastLog{0};
+struct WebsocketReadings {
+  float grams;
+  float voltage;
+  float maxDrift;
+  int percent;
+  bool timerRunning;
+  unsigned long timerSeconds;
+};
+portMUX_TYPE websocketReadingsMux = portMUX_INITIALIZER_UNLOCKED;
+volatile WebsocketReadings websocketReadings{};
+#endif
+
+#if HDS_ENABLE_HDS_DRS
+#include "hds_drs_wire.h"
+class BLECharacteristic;
+BLECharacteristic *drsCharacteristic = nullptr;
+DrsWire::Session drsSession;
+unsigned long drsLastFrame = 0;
+uint8_t drsFrameId = 0;
+volatile uint8_t drsInbox[DrsWire::maxWrite]{};
+volatile uint8_t drsInboxSize = 0;
+volatile uint32_t drsInboxGeneration = 0;
+volatile uint16_t drsSubscriber = 0xffff;
+volatile uint32_t drsSubscription = 0;
+uint32_t drsActiveSubscription = 0;
+#include "hds_drs_guide_transfer_types.h"
+volatile std::atomic<bool> drsApiBle{false};
+#include "hds_drs_controls.h"
+DrsControls drsUi{};
+DrsGuideRecipe drsGuideCustomRecipe{};
+const DrsGuideRecipe *drsGuideActiveRecipe = nullptr;
+uint8_t drsGuideBrewChoice = 0;
+uint32_t drsGuideRevision = 0;
+DrsGuideGhost drsGuideGhost{};
+DrsGuideRun drsGuideRun{};
+AppPromptScrollState drsGuideCueScroll;
+volatile DrsGuideTransferStatus drsGuideTransferShared{};
+DrsGuideTransferPayload *volatile drsGuidePendingPayload = nullptr;
+portMUX_TYPE drsGuideTransferMux = portMUX_INITIALIZER_UNLOCKED;
+
+enum class DrsShotPhase : uint8_t { Idle, Waiting, Brewing, Finished };
+enum class DrsRecipeStart : uint8_t { Idle, Requested, AwaitingTare, AwaitingWater, Failed, CancelledTare };
+enum class DrsBrewStartPhase : uint8_t { Idle, Taring, AwaitingWater, AwaitingDrop, TareFailed };
+enum class DrsGuideDisplayPhase : uint8_t { None, Setup, Taring, Ready, Pour, Wait, Drawdown, Finished, TareFailed, AwaitingWater };
+enum class DrsGuidePaceState : uint8_t { None, Below, InRange, Above };
+
+struct DrsGuideSnapshot {
+  char name[drsGuideNameSize];
+  char cue[drsGuideCueSize];
+  DrsGuideDisplayPhase phase;
+  uint8_t step;
+  uint8_t count;
+  uint16_t targetDg;
+  uint16_t doseDg;
+  uint16_t nextDg;
+  uint16_t paceRateDg;
+  int16_t paceDg;
+  DrsGuidePaceState paceState;
+  uint16_t previousTargetDg;
+  uint32_t remainingMs;
+  bool reached;
+  bool overshot;
+  bool missedAny;
+};
+
+struct DrsBrewResult {
+  float weight, ratio, averageFlow, peakFlow;
+  unsigned long seconds;
+  bool valid;
+};
+
+struct DrsShotTiming {
+  uint32_t id;
+  uint32_t originMs;
+  uint32_t sampleMs;
+  uint32_t timerStartMs;
+  bool sampleValid;
+  bool timerStarted;
+  bool fallingSample;
+};
+
+inline bool drsHasTraceSample(const DrsShotTiming &timing) {
+  return timing.sampleValid || timing.fallingSample;
+}
+
+inline uint32_t drsBleSampleMs(const DrsShotTiming &timing) {
+  return drsHasTraceSample(timing) ? timing.sampleMs : UINT32_MAX;
+}
+
+struct DrsStatusSnapshot {
+  bool enabled;
+  bool extraction;
+  int mode;
+  float weight;
+  float flow;
+  float ratio;
+  float dose;
+  unsigned long timer;
+  bool timerRunning;
+  DrsShotPhase shotPhase;
+  DrsShotTiming shotTiming;
+  uint32_t firstDropMs;
+  bool firstDropSeen;
+  float shotDose;
+  float shotTarget;
+  uint8_t precision;
+  DrsBrewResult result;
+  DrsGuideSnapshot guide;
+  DrsBrewStartPhase start;
+  int shotMode;
+  uint32_t guideRevision;
+};
+volatile DrsStatusSnapshot drsStatusSnapshot{};
+portMUX_TYPE drsStatusMux = portMUX_INITIALIZER_UNLOCKED;
+DrsRecipeStart drsRecipeStart = DrsRecipeStart::Idle;
+unsigned long drsRecipeStartAt = 0;
+DrsGuideSignal drsRecipeWater{}, drsRecipeLift{};
+bool drsWebTarePending = false;
+float drsPourLastWeight = 0.0f;
+float drsPourStableWeight = 0.0f;
+unsigned long drsPourStableSince = 0;
+bool drsPourStable = false;
+float drsExtractionWeight = 0.0f;
+struct DrsFlowWindow {
+  struct Sample {
+    unsigned long at;
+    float weight;
+  };
+  static constexpr unsigned int capacity = 12;
+  Sample samples[capacity];
+  unsigned int next;
+  unsigned int count;
+};
+struct {
+  unsigned long since;
+  unsigned long last;
+  float peak;
+} drsPourStart{};
+struct DrsBrewCapture {
+  DrsWire::EspressoProfile profile;
+  float startWeight;
+  float lastWeight;
+  float dose;
+  float targetWeight;
+  float firstFlowWeight;
+  float lastFlowWeight;
+  float peakFlow;
+  float fallingWeight;
+  unsigned long firstFlowAt;
+  unsigned long lastFlowAt;
+  unsigned long fallStableSince;
+  bool hasDrink;
+  bool falling;
+  uint8_t mode;
+  uint8_t precision;
+};
+enum class DrsTargetState { None, Near, Reached };
+DrsFlowWindow drsFlowWindow{};
+DrsBrewCapture drsBrewCapture{};
+DrsBrewResult drsBrewResult{};
+DrsShotTiming drsShotTiming{};
+struct {
+  float cupWeight;
+  unsigned long settledSince;
+  unsigned long lastSampleAt;
+  bool waiting;
+  bool settling;
+} drsEspressoRearm{};
+uint32_t drsShotSequence = 0;
+bool drsUseDefaultDose = true;
+bool drsEspressoPrimeTarePending = false;
+bool drsEspressoAwaitingDrop = false;
+unsigned long drsEspressoCupTaredAt = 0;
+int drsBrewMode = 0;
+float drsPourDose = 16.0f;
+float drsEspressoDose = 18.0f;
+constexpr uint8_t drsTargetRatioDefault = 20;
+uint8_t drsEspressoTargetRatio = drsTargetRatioDefault;
+bool drsEspressoTargetEnabled = false;
+#endif
 
 // Websocket pending-command mask. Set on the AsyncTCP task by the WS event
 // callback; drained on the main loop. Defers hardware-touching ops (u8g2,
@@ -207,12 +387,36 @@ const uint32_t WSP_TIMER_STOP  = 1u << 8;
 const uint32_t WSP_TIMER_ZERO  = 1u << 9;
 const uint32_t WSP_SET_SAMPLES = 1u << 10;
 const uint32_t WSP_WIFI_UPDATE = 1u << 11;
+const uint32_t WSP_CALIBRATION_MANUAL = 1u << 26;
+const uint32_t WSP_CALIBRATION_SMART  = 1u << 27;
+const uint32_t WSP_CALIBRATION = WSP_CALIBRATION_MANUAL | WSP_CALIBRATION_SMART;
 const uint32_t WSP_RESET       = 1u << 12;
+const uint32_t WSP_BLE_BEEP    = 1u << 25;
 const uint32_t WSP_BLE_GYRO    = 1u << 13;
 const uint32_t WSP_OTA_RESET   = 1u << 14;
 const uint32_t WSP_DISPLAY_RESTORE = 1u << 15;
+#if HDS_ENABLE_HDS_DRS
+const uint32_t WSP_DRS_EXTRACT_ON     = 1u << 16;
+const uint32_t WSP_DRS_EXTRACT_OFF    = 1u << 17;
+const uint32_t WSP_DRS_EXTRACT_TOGGLE = 1u << 18;
+const uint32_t WSP_DRS_MODE_POUR      = 1u << 19;
+const uint32_t WSP_DRS_MODE_ESPRESSO  = 1u << 20;
+const uint32_t WSP_DRS_TIMER_START    = 1u << 21;
+const uint32_t WSP_DRS_TIMER_STOP     = 1u << 22;
+const uint32_t WSP_DRS_TIMER_ZERO     = 1u << 23;
+const uint32_t WSP_DRS_TARE           = 1u << 24;
+const uint32_t WSP_DRS_RECIPE_START   = 1u << 29;
+const uint32_t WSP_DRS_BREW_START     = 1u << 28;
+volatile DrsWire::EspressoProfile pendingDrsProfile{};
+constexpr uint32_t WSP_DRS_EXTRACTION = WSP_DRS_EXTRACT_ON | WSP_DRS_EXTRACT_OFF | WSP_DRS_EXTRACT_TOGGLE;
+constexpr uint32_t WSP_DRS_MODE = WSP_DRS_MODE_POUR | WSP_DRS_MODE_ESPRESSO;
+constexpr uint32_t WSP_DRS_TIMER = WSP_DRS_TIMER_START | WSP_DRS_TIMER_STOP | WSP_DRS_TIMER_ZERO |
+                                  WSP_DRS_RECIPE_START | WSP_DRS_BREW_START;
+static_assert(((WSP_DRS_TIMER | WSP_DRS_EXTRACTION | WSP_DRS_MODE | WSP_DRS_TARE) &
+               (WSP_BLE_BEEP | WSP_CALIBRATION)) == 0);
+#endif
 portMUX_TYPE wsPendingMux = portMUX_INITIALIZER_UNLOCKED;
-volatile uint32_t wsPendingMask = 0;
+volatile std::atomic<uint32_t> wsPendingMask{0};
 volatile uint8_t pendingSamplesInUse = 0;
 volatile uint8_t pendingOtaTargetMajor = 0;
 volatile uint8_t pendingOtaTargetMinor = 0;
@@ -226,11 +430,19 @@ volatile bool requestedOtaTargetPresent = false;
 volatile unsigned long pendingResetAt = 0;
 volatile unsigned long pendingOtaResetAt = 0;
 std::mutex otaDispatchMutex;
+#if HDS_FEATURE_ELEGANT_OTA && HDS_FEATURE_LITTLEFS
+struct LittleFsUpload;
+LittleFsUpload *volatile littleFsUpload = nullptr;
+std::mutex littleFsUploadMutex;
+volatile std::atomic<bool> littleFsUploadWork{false};
+volatile std::atomic<unsigned> webFilesystemReaders{0};
+#endif
 
 const uint8_t OTA_DISPLAY_NONE = 0;
 const uint8_t OTA_DISPLAY_PROGRESS = 1;
 const uint8_t OTA_DISPLAY_SUCCESS = 2;
 const uint8_t OTA_DISPLAY_FAILURE = 3;
+const uint8_t OTA_DISPLAY_RETRY = 4;
 const unsigned long OTA_RUNTIME_PAUSE_TIMEOUT_MS = 10000;
 portMUX_TYPE otaDisplayMux = portMUX_INITIALIZER_UNLOCKED;
 volatile uint8_t otaDisplayState = OTA_DISPLAY_NONE;
@@ -273,14 +485,12 @@ inline void remoteQueueOtaResetAt(unsigned long resetAt) {
 }
 
 int i_onWrite_counter = 0;
-volatile unsigned long t_heartBeat = 0;
-volatile unsigned long t_firstConnect = 0;
-// volatile: read by the AsyncTCP task in the WS status frame, written by the
-// main-loop menu/NVS restore paths.
-volatile bool b_requireHeartBeat = true;
-volatile bool b_screenFlipped = false;
-volatile bool b_timeOnTop = false;
-volatile bool b_btnFuncWhileConnected = false;
+volatile std::atomic<unsigned long> t_heartBeat{0};
+volatile std::atomic<unsigned long> t_firstConnect{0};
+volatile std::atomic<bool> b_requireHeartBeat{true};
+volatile std::atomic<bool> b_screenFlipped{false};
+volatile std::atomic<bool> b_timeOnTop{false};
+volatile std::atomic<bool> b_btnFuncWhileConnected{false};
 bool b_tapTareEnabled = false;
 bool b_tapTimerEnabled = false;
 bool b_tapTraceEnabled = false;
@@ -297,11 +507,11 @@ int bufferIndex = 0;
 const int i_margin_top = 8;
 const int i_margin_bottom = 8;
 
-int b_beep = 1;
+volatile std::atomic<int> b_beep{1};
 bool b_about = false;
 bool b_debug = false;
 
-volatile bool b_softSleep = false;
+volatile std::atomic<bool> b_softSleep{false};
 #if defined(ACC_MPU6050) || defined(ACC_BMA400)
 bool b_gyroEnabled = true;
 #endif
@@ -314,7 +524,12 @@ int GPIO_power_on_with = -1;
 unsigned long t_power_on_button = 0;  // Variable to store the timestamp when the button is pressed
 bool b_button_pressed = false;        // Boolean flag to indicate whether the button is currently pressed
 bool b_buttonChordSuppressUntilRelease = false;
+bool usbWakeChordPending = false;
+unsigned long usbWakePressedAt = 0;
 unsigned long menuChordPressedAt = 0;
+#if HDS_ENABLE_HDS_DRS
+bool drsMenuDirectEntry = false;
+#endif
 #if HDS_ENABLE_GRINDER
 bool b_grinderMenuDirectEntry = false;
 #endif
@@ -339,8 +554,7 @@ bool b_chargingOLED = true;
 bool b_heartBeatIcon = false; //debug ble heart icon
 unsigned long t_shutdownFailBle = 0;  //for popping up shut down fail due to ble is connected.
 bool b_shutdownFailBle = false;
-// volatile: now also written from the AsyncTCP task (WS display/sleep commands).
-volatile bool b_u8g2Sleep = true;
+volatile std::atomic<bool> b_u8g2Sleep{true};
 
 #if HDS_ENABLE_ENERGY_MENU
 inline void requestEnergyDisplay(bool enabled) {
@@ -376,9 +590,7 @@ int i_tareDelay = 0;             //tare delay 0ms for finger detection
 unsigned long t_tareByButton = 0;  //tare time stamp used by button to mimic delay
 unsigned long t_quickZeroStart = 0;
 bool b_tareByButton = false;
-unsigned long t_tareByBle = 0;
 uint8_t i_remoteTareRequests = 0;
-bool b_tareByBle = false;
 portMUX_TYPE remoteTareMux = portMUX_INITIALIZER_UNLOCKED;
 unsigned long t_tareStatus = 0;  //tare done time stamp
 unsigned long t_power_off;       //关机倒计时
@@ -393,13 +605,10 @@ unsigned long t_temp;            //上次更新温度和度数时间
 float f_temp_tare = 0;
 
 void requestRemoteTare() {
-  unsigned long now = millis();
   portENTER_CRITICAL(&remoteTareMux);
   if (i_remoteTareRequests < 255) {
     i_remoteTareRequests++;
   }
-  b_tareByBle = true;
-  t_tareByBle = now;
   portEXIT_CRITICAL(&remoteTareMux);
 #if HDS_ENABLE_ENERGY_MENU
   notifyEnergyMainLoop();
@@ -420,7 +629,6 @@ uint8_t consumeRemoteTareRequests() {
   portENTER_CRITICAL(&remoteTareMux);
   requests = i_remoteTareRequests;
   i_remoteTareRequests = 0;
-  b_tareByBle = false;
   portEXIT_CRITICAL(&remoteTareMux);
   return requests;
 }
@@ -429,10 +637,9 @@ uint8_t consumeRemoteTareRequests() {
 int i_icon = 0;  //充电指示电量数字0-6
 int i_setContainerWeight = 0;
 float f_filtered_temperature = 0;
-// volatile: surfaced from AsyncTCP status while menu/setup code updates them.
-volatile bool b_wifiOnBoot = false;
-volatile bool b_autoSleep = true;
-volatile bool b_quickBoot = false;
+volatile std::atomic<bool> b_wifiOnBoot{false};
+volatile std::atomic<bool> b_autoSleep{true};
+volatile std::atomic<bool> b_quickBoot{false};
 int i_wow_interval = 0;
 #ifdef ADS1232ADC
 struct WowRtcState {
@@ -650,8 +857,8 @@ inline bool chargingUiActive() {
 }
 
 bool calibrationReturnToMenu = false;
-volatile bool b_ota = false; //wifi ota flag
-volatile bool b_pullOtaRunning = false;
+volatile std::atomic<bool> b_ota{false};
+volatile std::atomic<bool> b_pullOtaRunning{false};
 volatile std::atomic<bool> filesystemRecoveryActive{false};
 volatile std::atomic<bool> webFilesystemReady{false};
 int i_calibration = 0;       //0 for manual cal, 1 for smart cal

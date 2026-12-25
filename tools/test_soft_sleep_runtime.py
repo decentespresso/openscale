@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     ble = (ROOT / "include/ble.h").read_text(encoding="utf-8")
     usb = (ROOT / "include/usbcomm.h").read_text(encoding="utf-8")
+    protocol = (ROOT / "include/decent_protocol.h").read_text(encoding="utf-8")
     ws = (ROOT / "include/websocket.h").read_text(encoding="utf-8")
     hds = (ROOT / "src/hds.ino").read_text(encoding="utf-8")
     parameter = (ROOT / "include/parameter.h").read_text(encoding="utf-8")
@@ -23,6 +24,7 @@ def main():
     assert loop.index(wifiGuard) < sleepGate
     assert loop.index("if (b_ota)") < loop.index(wifiGuard)
     harness = r'''
+#include <atomic>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -51,7 +53,7 @@ void fuelGaugeResume() {}
 bool rail = true, accessory = true, oled = true;
 int wakes = 0, sleeps = 0, supervises = 0, adcRefreshes = 0, outputResets = 0;
 constexpr int PWR_CTRL = 3, ACC_PWR_CTRL = 14, LOW = 0, HIGH = 1;
-uint32_t wsPendingMask = 0;
+volatile std::atomic<uint32_t> wsPendingMask{0};
 uint8_t pendingSamplesInUse = 0;
 uint8_t pendingOtaTargetMajor = 0, pendingOtaTargetMinor = 0, pendingOtaTargetPatch = 0;
 bool pendingOtaTargetPresent = false;
@@ -117,14 +119,19 @@ struct {
   bool explicitDisplayOff = false;
   DisplayIdleMode displayMode = DisplayIdleMode::Active;
   int requestedDisplayContrast = 255;
-  struct { void invalidate() {} } oledFrames;
+  OledFrameGate oledFrames;
 } energyRuntime;
 struct { void recordActivity(unsigned long) {} } energyPolicy;
 unsigned long clockMs = 1;
 unsigned long millis() { return clockMs; }
 void delay(int) { assert(wsPendingMux == 0); }
 void reset() { assert(false); }
-bool setScaleSamplesInUseWhenReady(uint8_t, const char*) { return true; }
+int appliedSamples = 0;
+bool setScaleSamplesInUseWhenReady(uint8_t samples, const char*) {
+  assert(wsPendingMux == 0);
+  appliedSamples = samples;
+  return true;
+}
 void applyEnergyLowPowerCommand() {}
 void recordEnergyActivity() {}
 void clearPendingEnergyActivity() {}
@@ -185,7 +192,62 @@ void queueTimerCommand(int source, int action) {
   if (source == 0) bleTimerCommand(action);
   else assert(wsTimerCommand(action));
 }
+#if HDS_ENABLE_ENERGY_MENU
+bool qualifying = false;
+bool energyButtonQualifying() { return qualifying; }
+uint32_t energyWsRunnableMask(uint32_t pending) { @WS_READY@ }
+#endif
+#define BUZZER 38
+constexpr int BUZZER_DURATION = 50;
+struct {
+  int calls = 0;
+  void beep(int count, int duration) {
+    assert(!wsPendingMux && !b_ota && count == 1 && duration == BUZZER_DURATION);
+    ++calls;
+  }
+} buzzer;
+void bleBeep() { @BLE_BEEP@ }
+bool b_menu, b_calibration;
+int i_cal_weight, i_button_cal_status, i_calibration;
+void leaveMenu() { assert(!wsPendingMux && !b_ota); b_menu = false; }
+void startDecentCalibration(uint8_t mode, const char *transport) { @START_CALIBRATION@ }
+void bleCalibration(uint8_t mode) { @BLE_CALIBRATION@ }
+void usbCalibration(uint8_t mode) {
+  const auto transportName = [] { return "USB"; };
+  @USB_CALIBRATION@
+}
 void dispatch() { @DISPATCH@ }
+void testCalibrationHandoff() {
+  for (uint8_t mode = 0; mode <= 1; ++mode) {
+    b_menu = b_calibration = true;
+    i_cal_weight = i_button_cal_status = 3;
+    i_calibration = 1 - mode;
+    bleCalibration(1 - mode);
+    bleCalibration(mode);
+    assert(b_menu && b_calibration && i_cal_weight == 3 && i_button_cal_status == 3);
+    assert(i_calibration == 1 - mode);
+    dispatch();
+    assert(!b_menu && b_calibration && i_cal_weight == 0 && i_button_cal_status == 1);
+    assert(i_calibration == mode && wsPendingMask == 0);
+
+    b_menu = true;
+    i_cal_weight = i_button_cal_status = 3;
+    usbCalibration(1 - mode);
+    assert(!b_menu && b_calibration && i_cal_weight == 0 && i_button_cal_status == 1);
+    assert(i_calibration == 1 - mode && wsPendingMask == 0);
+  }
+  b_menu = true;
+  i_cal_weight = 3;
+  bleCalibration(0);
+  afterSnapshot = [] { bleCalibration(1); b_ota = true; };
+  dispatch();
+  assert(b_menu && i_cal_weight == 3 && wsPendingMask == WSP_CALIBRATION_SMART);
+  dispatch();
+  assert(b_menu && i_cal_weight == 3);
+  b_ota = false;
+  dispatch();
+  assert(!b_menu && i_cal_weight == 0 && i_calibration == 1 && wsPendingMask == 0);
+}
 int deferredTimerSource = 0, deferredTimerAction = 0;
 void queueTimerBeforeOtaPause() {
   queueTimerCommand(deferredTimerSource, deferredTimerAction);
@@ -214,7 +276,7 @@ void testTimerCommands() {
               afterSnapshot = queueTimerBeforeOtaPause;
               dispatch();
               assert(!afterSnapshot && b_ota && stopWatch.calls == 0);
-              const auto pending = wsPendingMask;
+              const uint32_t pending = wsPendingMask;
               dispatch();
               assert(wsPendingMask == pending && stopWatch.calls == 0);
               b_ota = false;
@@ -234,17 +296,24 @@ void testTimerCommands() {
   }
 }
 #if HDS_ENABLE_ENERGY_MENU
+#include "tap_detector.h"
+TapDetector tapDetector;
+bool tapDetectionGated = true;
 AppPromptScrollState appPromptScrollState;
 constexpr int LCDWidth = 128;
 int remoteTareMux = 0;
 uint8_t i_remoteTareRequests = 0;
-bool b_tareByBle = false;
-unsigned long t_tareByBle = 0;
 unsigned long t_batteryRefresh = 0, t_oled_refresh = 0;
 unsigned long i_batteryRefreshTareInterval = 30000;
 unsigned long t_firstConnect = 0, t_heartBeat = 0, t_lastDisconnectAttempt = 0;
 bool b_weight_in_serial = false, b_usbweight_enabled = false, b_requireHeartBeat = true;
-unsigned int bleStatusResponsesPending = 0, bleVoltageResponsesPending = 0;
+bool b_usbLinked = false, b_bootTare = false, b_tareByButton = false;
+bool b_adc_recovery_active = false;
+unsigned long t_tareByButton = 0, i_tareDelay = 0;
+unsigned long gaugeWait = UINT32_MAX;
+struct { bool invalid = false; } scaleSignal;
+unsigned long fuelGaugeWaitMs(unsigned long) { return gaugeWait; }
+unsigned long bleResponseWaitMs(unsigned long) { return UINT32_MAX; }
 unsigned int otaDisplayState = 0;
 constexpr unsigned int OTA_DISPLAY_NONE = 0;
 constexpr int SCALE_DOUT = 11;
@@ -256,7 +325,7 @@ constexpr unsigned long ENERGY_ADC_SIGNAL_TIMEOUT_MS = 301;
 constexpr unsigned long ADS1232_DEFAULT_CONVERSION_MS = 100;
 constexpr unsigned long BUTTON_POLL_INTERVAL_MS = 2;
 constexpr unsigned long ENERGY_USB_FALLBACK_POLL_MS = 10;
-constexpr unsigned long ENERGY_DISPLAY_DEADLINE_MS = 500;
+constexpr unsigned long i_oled_print_interval = 100;
 constexpr unsigned long WIFI_SUPERVISE_INTERVAL_MS = 250;
 constexpr unsigned long HEARTBEAT_TIMEOUT = 5000;
 constexpr unsigned long HEARTBEAT_DISCONNECT_RETRY_INTERVAL = 10000;
@@ -270,12 +339,27 @@ struct {
 bool anyScaleButtonPressed() { return false; }
 bool bleHasLiveClient() { return false; }
 bool energyMainLoopCanBlock() { return true; }
+struct {
+  bool waiting = false;
+  bool setIdleWait(bool enabled) {
+    assert(enabled != waiting);
+    waiting = enabled;
+    return true;
+  }
+} energyPowerManagement;
+void serviceEnergyLightSleepWakeRestore() { assert(false); }
+void setEnergyLightSleepEnabled(bool) { assert(false); }
+void clearEnergyLightSleepProfileSelection() { assert(false); }
 using TickType_t = unsigned long;
 constexpr bool pdTRUE = true;
 TickType_t pdMS_TO_TICKS(unsigned long ms) { return ms; }
 int waits = 0;
 TickType_t lastWaitTicks = 0;
-void ulTaskNotifyTake(bool, TickType_t ticks) { ++waits; lastWaitTicks = ticks; }
+void ulTaskNotifyTake(bool, TickType_t ticks) {
+  assert(energyPowerManagement.waiting);
+  ++waits;
+  lastWaitTicks = ticks;
+}
 void requestRemoteTare() { @REQUEST_TARE@ }
 bool hasRemoteTareRequest() { @HAS_TARE@ }
 uint8_t consumeRemoteTareRequests() { @CONSUME_TARE@ }
@@ -306,6 +390,12 @@ void assertDisplay(bool enabled) {
 #endif
 }
 int main() {
+  testCalibrationHandoff();
+  bleBeep();
+  assert(buzzer.calls == 0);
+  dispatch();
+  dispatch();
+  assert(buzzer.calls == 1);
   testTimerCommands();
   for (transport = 0; transport < 3; ++transport) {
     sleepCommand();
@@ -563,6 +653,67 @@ int main() {
   assert(energyMainLoopWaitMs(clockMs) == 200);
   appPromptScrollState = {};
   assert(energyMainLoopWaitMs(clockMs) == 200);
+  stopWatch.running = false;
+  b_tareByButton = true;
+  t_tareByButton = clockMs;
+  assert(energyMainLoopWaitMs(clockMs) == 1);
+  assert(energyMainLoopWaitMs(clockMs + 1) == 0);
+  b_bootTare = true;
+  assert(energyMainLoopWaitMs(clockMs + 1) == 200);
+  b_bootTare = false;
+  scaleSignal.invalid = true;
+  assert(energyMainLoopWaitMs(clockMs + 1) == 200);
+  scaleSignal.invalid = false;
+  b_tareByButton = false;
+  b_usbweight_enabled = true;
+  assert(energyMainLoopWaitMs(clockMs) == 0);
+  b_adc_recovery_active = true;
+  assert(energyMainLoopWaitMs(clockMs) == 200);
+  b_adc_recovery_active = false;
+  scaleSignal.invalid = true;
+  assert(energyMainLoopWaitMs(clockMs) == 200);
+  scaleSignal.invalid = b_usbweight_enabled = false;
+  tapDetectionGated = false;
+  tapDetector.reset(clockMs, 0);
+  assert(energyMainLoopWaitMs(clockMs + 95) == 5);
+  tapDetectionGated = true;
+  t_oled_refresh = clockMs;
+  energyRuntime.oledFrames.trackWeighingFrame(12.3f, 0, false);
+  assert(energyMainLoopWaitMs(clockMs + 95) == 5);
+  b_u8g2Sleep = true;
+  assert(energyMainLoopWaitMs(clockMs + 95) == 200);
+  b_u8g2Sleep = false;
+  energyRuntime.oledFrames.trackWeighingFrame(12.3f, 0, true);
+  energyRuntime.oledFrames.trackWeighingFrame(12.31f, 0, false);
+  assert(energyMainLoopWaitMs(clockMs + 95) == 200);
+  b_hasFuelGauge = true;
+  t_batteryRefresh = 0;
+  assert(energyMainLoopWaitMs(clockMs) == 200);
+  gaugeWait = 2;
+  waitForEnergyMainLoopWork();
+  assert(lastWaitTicks == 2 && !energyPowerManagement.waiting);
+  gaugeWait = 0;
+  assert(energyMainLoopWaitMs(clockMs) == 0);
+  gaugeWait = UINT32_MAX;
+  b_hasFuelGauge = false;
+  qualifying = true;
+  wsPendingMask = WSP_SET_SAMPLES | WSP_DISPLAY_ON;
+  assert(!energyMainLoopHasPendingWork());
+  pendingSamplesInUse = 4;
+  stopWatch.running = false;
+  remoteQueuePending(WSP_TIMER_START);
+  assert(energyMainLoopHasPendingWork());
+  dispatch();
+  assert(stopWatch.running && !appliedSamples);
+  assert(wsPendingMask == (WSP_SET_SAMPLES | WSP_DISPLAY_ON));
+  assert(!energyMainLoopHasPendingWork());
+  wsPendingMask |= WSP_POWER_OFF;
+  assert(energyMainLoopHasPendingWork());
+  wsPendingMask &= ~WSP_POWER_OFF;
+  pendingSamplesInUse = 8;
+  qualifying = false;
+  dispatch();
+  assert(!wsPendingMask && appliedSamples == 8);
 #endif
   b_wifiEnabled = false;
   supervise();
@@ -616,10 +767,15 @@ int main() {
         "WS_TIMER_STOP": block_after(timerCommand, 'if (websocketEqualsIgnoreCase(action, "stop"))'),
         "WS_TIMER_ZERO": block_after(timerCommand, 'if (websocketEqualsIgnoreCase(action, "zero") ||'),
         "DISPATCH": block_after(ws, "void processWsPendingCmds()"),
+        "BLE_BEEP": block_after(ble, "void buzzerBeep()"),
+        "START_CALIBRATION": block_after(protocol, "static inline void startDecentCalibration("),
+        "BLE_CALIBRATION": block_after(ble, "void startCalibration("),
+        "USB_CALIBRATION": block_after(usb, "void startCalibration("),
         "WIFI": block_after(loop, wifiGuard),
         "REQUEST_TARE": block_after(parameter, "void requestRemoteTare()"),
         "HAS_TARE": block_after(parameter, "bool hasRemoteTareRequest()"),
         "CONSUME_TARE": block_after(parameter, "uint8_t consumeRemoteTareRequests()"),
+        "WS_READY": block_after(hds, "uint32_t energyWsRunnableMask(uint32_t pending) {"),
         "PENDING_WORK": block_after(hds, "bool energyMainLoopHasPendingWork()"),
         "WAIT_MS": block_after(hds, "unsigned long energyMainLoopWaitMs("),
         "WAIT_WORK": block_after(hds, "void waitForEnergyMainLoopWork() {"),

@@ -4,7 +4,7 @@ const settings = {
   webserver: ["Open your scale in a browser", "Change settings from a phone or computer on the same network."],
   websocket: ["Live weight updates", "Let web apps follow weight changes as you pour."],
   littlefs: ["Files for built-in apps", "Store the pages and files your chosen apps need on the scale."],
-  "elegant-ota": ["Upload software in a browser", "For advanced users with a firmware file. This does not update app files."],
+  "elegant-ota": ["Upload software in a browser", "Upload a firmware file without changing your apps. On supported versions, you can upload app files separately."],
   "pull-ota": ["Update from your scale", "Install saved custom software or official releases over WiFi."],
   grinder: ["Grind by weight", ""],
 };

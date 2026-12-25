@@ -26,6 +26,9 @@ def testPullRequests():
         ("include/usbcomm.h", ["minimal"]),
         ("platformio.ini", ["minimal"]),
         ("include/websocket.h", ["stock"]),
+        ("include/hds_drs.h", ["stock"]),
+        ("include/littlefs_upload.h", ["stock"]),
+        ("tools/stage_stock_assets.py", ["stock"]),
         ("include/pull_ota.h", ["stock"]),
         ("include/custom_build_ota.h", ["stock"]),
         ("include/mdns_name.h", ["stock"]),
@@ -81,17 +84,20 @@ def testPullRequests():
     assert not ci.pullRequestPlan(["docs/AI_PLUGIN_NOTES.md"], catalog)["native"]
     assert ci.pullRequestPlan(["test/test_wifi_setup/test_main.cpp"], catalog)["native"]
     assert ci.pullRequestPlan(["plugins/hds-drs/test_web.cjs"], catalog)["drs"]
+    assert ci.pullRequestPlan(["include/hds_drs_guide.h"], catalog)["drs"]
 
 
 def testRelease():
     plan = ci.releasePlan()
     assert all(plan[key] for key in ("native", "stock", "energy", "layouts", "drs", "webapps"))
     assert plan["custom"] == ["minimal", "grinder"]
-    assert plan["matrix"] == [
-        {"plugin": pluginId, "firmware_ref": ref}
-        for pluginId, (_, _, patches) in sorted(customBuild.loadPluginCatalog().items())
-        for ref in sorted(patches) if "-preview." not in ref
-    ]
+    expected = {
+        (pluginId, ref)
+        for pluginId, (_, _, patches) in customBuild.loadPluginCatalog().items()
+        for ref in patches if "-preview." not in ref
+    }
+    expected.update(("hds-drs", ref) for ref in customBuild.DRS_BUILTIN_REFS)
+    assert [(row["plugin"], row["firmware_ref"]) for row in plan["matrix"]] == sorted(expected)
     assert {row["plugin"] for row in plan["matrix"]} >= {"pressensor", "hds-drs"}
 
 

@@ -131,8 +131,8 @@ bool customBuildRequest(
   String deviceId;
   String deviceSecret;
   if (!customBuildLoadCredentials(deviceId, deviceSecret)) return false;
-  HTTPClient http;
   WiFiClientSecure client;
+  HTTPClient http;
   const String url = String(HDS_CUSTOM_BUILD_SERVICE_URL) + path;
   if (!pullOtaBeginHttp(http, client, url)) return false;
   http.addHeader("Authorization", "Bearer " + deviceSecret);
@@ -288,8 +288,8 @@ bool customBuildManifestUrl(const String &combinationHash, String &manifestUrl) 
 bool customBuildFetchManifestFile(const String &url, String &body) {
   if (!url.startsWith(String(HDS_CUSTOM_BUILD_SERVICE_URL) + "/v1/") ||
       !url.endsWith("/ota-manifest.json")) return false;
-  HTTPClient http;
   WiFiClientSecure client;
+  HTTPClient http;
   if (!pullOtaBeginHttp(http, client, url)) return false;
   const int status = http.GET();
   if (status != HTTP_CODE_OK) {
@@ -309,8 +309,8 @@ bool customBuildFetchManifestSignature(
   if (!manifestUrl.endsWith(suffix)) return false;
   const String signatureUrl = manifestUrl.substring(0, manifestUrl.length() - suffix.length()) +
                               "/ota-manifest.sig";
-  HTTPClient http;
   WiFiClientSecure client;
+  HTTPClient http;
   if (!pullOtaBeginHttp(http, client, signatureUrl)) return false;
   const int status = http.GET();
   if (status != HTTP_CODE_OK) {
@@ -441,6 +441,10 @@ void customBuildRun(bool interactive = true) {
   PullOtaManifest rollbackManifest;
   if (!customBuildFetchManifest(assignment.combinationHash, manifest)) {
     pullOtaFail("Signature failed");
+    return;
+  }
+  if (!pullOtaReleaseCanRunFromCurrent(manifest)) {
+    pullOtaFail("Version unsupported");
     return;
   }
   if (interactive && !customBuildConfirmInstall(manifest, assignment.combinationHash)) return;

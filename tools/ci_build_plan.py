@@ -17,6 +17,7 @@ LAYOUT_INPUTS = {
 }
 STOCK_INPUTS = {
     "include/mdns_name.h", "include/espnow.h", "include/filesystem_recovery.h",
+    "include/littlefs_upload.h", "tools/stage_stock_assets.py",
     "include/custom_build_ota.h", "ota_public_key_header.py", "custom_ota_public_key_header.py",
     "tools/write_ota_public_key_header.py", "tools/write_custom_ota_public_key_header.py",
     "tools/patch_elegant_ota_portal.py", "tools/test_elegant_ota_portal.cjs",
@@ -42,7 +43,9 @@ def pullRequestPlan(paths, catalog=None):
     if catalog is None:
         catalog = customBuild.loadPluginCatalog()
     paths = {path.replace("\\", "/") for path in paths}
-    core = stock = energy = grinder = native = False
+    core = energy = grinder = native = False
+    drsSource = any(path.startswith("include/hds_drs") for path in paths)
+    stock = drsSource
     layouts = bool(paths & LAYOUT_INPUTS) or any(path.startswith("include/app_prompt") for path in paths)
     custom = set()
     for path in paths - FILESYSTEM_INPUTS:
@@ -75,7 +78,7 @@ def pullRequestPlan(paths, catalog=None):
         "native": native or core or stock or energy or grinder or layouts,
         "custom": sorted(custom), "matrix": matrix,
         "webapps": bool(changedWebapps(paths, catalog)),
-        "drs": "hds-drs" in plugins.changedPluginIds(paths),
+        "drs": drsSource or "hds-drs" in plugins.changedPluginIds(paths),
     }
 
 

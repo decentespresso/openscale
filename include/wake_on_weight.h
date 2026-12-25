@@ -13,6 +13,7 @@
 #ifdef ADS1232ADC
 #include <ADS1232_ADC.h>
 #include "declare.h"
+#include "scale_sample.h"
 
 const float WOW_TRIGGER_GRAMS = 50.0f;
 const unsigned long WOW_READ_TIMEOUT_MS = 900;
@@ -38,8 +39,20 @@ void wowCaptureBaselineForSleep() {
   wowRtc.intervalUs = wowIntervalUs[i_wow_interval];
 }
 
+static bool wowSessionValid() {
+  if (wowRtc.magic != WOW_RTC_MAGIC || wowRtc.armed != 1 ||
+      wowRtc.thresholdRaw < WOW_MIN_THRESHOLD_RAW ||
+      wowRtc.thresholdRaw > static_cast<int32_t>(WOW_TRIGGER_GRAMS * CALIBRATION_VALUE_MAX_ABS)) {
+    return false;
+  }
+  for (uint8_t i = 1; i < WOW_INTERVAL_COUNT; ++i) {
+    if (wowRtc.intervalUs == wowIntervalUs[i]) return true;
+  }
+  return false;
+}
+
 void wowResumeSleepSession() {
-  if (wowRtc.magic != WOW_RTC_MAGIC ||
+  if (!wowSessionValid() ||
       i_wow_interval <= 0 || i_wow_interval >= WOW_INTERVAL_COUNT ||
       wowRtc.intervalUs != wowIntervalUs[i_wow_interval]) {
     wowRtc.armed = 0;
@@ -47,10 +60,12 @@ void wowResumeSleepSession() {
 }
 
 void wowArmSleepTimer() {
-  if (wowRtc.armed && wowRtc.intervalUs > 0) {
-    esp_sleep_enable_timer_wakeup(wowRtc.intervalUs);
+  if (wowSessionValid() && esp_sleep_enable_timer_wakeup(wowRtc.intervalUs) == ESP_OK) {
     wowTimerArmedThisBoot = true;
-  } else if (wowTimerArmedThisBoot) {
+    return;
+  }
+  wowRtc.armed = 0;
+  if (wowTimerArmedThisBoot) {
     esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
     wowTimerArmedThisBoot = false;
   }
@@ -92,7 +107,7 @@ static bool wowReadWakeSamples(ADS1232_ADC &adc, int32_t &rawSample, bool &outOf
         samplesRead++;
         wowWakeDiagnostics.samplesRead = samplesRead;
         if (samplesRead > 1) {
-          outOfRange = info.validSamples <= 0 || info.dataOutOfRange || info.signalTimeout;
+          outOfRange = !scaleSampleFresh(info) || !scaleConversionInRange(info);
           if (outOfRange) return false;
           if (samplesRead == 3) {
             const int64_t previousDelta = (int64_t)previousSample - wowRtc.baselineRaw;
@@ -133,9 +148,7 @@ static void wowSetCpuFrequencyMhz(unsigned long frequencyMhz) {
 
 void wowMicroWakeOrContinue() {
   if (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_TIMER) return;
-  if (wowRtc.magic != WOW_RTC_MAGIC || !wowRtc.armed) return;
-  configureWakePinsForDeepSleep();
-  if (wowPhysicalWakeRequested()) {
+  if (!wowSessionValid() || !configureWakePinsForDeepSleep() || wowPhysicalWakeRequested()) {
     wowRtc.armed = 0;
     return;
   }
@@ -181,15 +194,16 @@ void wowMicroWakeOrContinue() {
     }
   }
 
-  configureWakePinsForDeepSleep();
-  esp_sleep_enable_ext1_wakeup_io(deepSleepWakeMask(), ESP_EXT1_WAKEUP_ANY_LOW);
-  if (wowPhysicalWakeRequested()) {
+  const bool wakeReady = configureWakePinsForDeepSleep() &&
+      esp_sleep_enable_ext1_wakeup_io(deepSleepWakeMask(), ESP_EXT1_WAKEUP_ANY_LOW) == ESP_OK;
+  if (!wakeReady || wowPhysicalWakeRequested()) {
+    if (wakeReady) esp_sleep_disable_ext1_wakeup_io(deepSleepWakeMask());
     wowRtc.armed = 0;
     wowSetCpuFrequencyMhz(bootFreqMhz);
     return;
   }
   wowLatchMicroPins();
-  if (wowRtc.armed) esp_sleep_enable_timer_wakeup(wowRtc.intervalUs);
+  wowArmSleepTimer();
   esp_deep_sleep_start();
 }
 

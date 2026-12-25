@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 
 from test_ota_runtime_isolation_contract import body_at, function_body
+from test_pull_ota_contract import PULL_OTA_HEADER, source_text
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,7 +45,7 @@ def check_menu_escape():
 def main():
     check_menu_escape()
     wifi = (ROOT / "include/wifi_ota.h").read_text(encoding="utf-8")
-    pull = (ROOT / "include/pull_ota.h").read_text(encoding="utf-8")
+    pull = source_text(PULL_OTA_HEADER)
     parameter = (ROOT / "include/parameter.h").read_text(encoding="utf-8")
     loop = function_body((ROOT / "src/hds.ino").read_text(encoding="utf-8"), "loop")
     assert loop.index("processMenuInfoPageExit();") < loop.index("if (b_ota)")
@@ -62,7 +63,7 @@ def main():
     timeout = re.search(r"OTA_RUNTIME_PAUSE_TIMEOUT_MS = (\d+)", parameter)
     assert timeout and int(timeout.group(1)) == 10000
     for name, first_effect in (
-        ("pullOtaStreamAsset", "HTTPClient http;"),
+        ("pullOtaStreamAsset", "WiFiClientSecure client;"),
         ("pullOtaInstall", "params.prepareLegacyDowngrade()"),
         ("pullOtaResumePendingLittleFs", "pullOtaLoadPendingLittleFs"),
     ):

@@ -25,9 +25,13 @@ inline AppPromptState appPromptConnection(uint16_t handle, unsigned long now) {
   return state;
 }
 
+inline bool appPromptExpired(const volatile AppPromptState &state, unsigned long now) {
+  return state.connectionHandle == APP_PROMPT_NO_CONNECTION || now - state.heartbeatAt >= APP_PROMPT_TIMEOUT_MS;
+}
+
 inline AppPromptState appPromptExpire(const AppPromptState &state, unsigned long now) {
   AppPromptState next = state;
-  if (state.connectionHandle == APP_PROMPT_NO_CONNECTION || now - state.heartbeatAt >= APP_PROMPT_TIMEOUT_MS) {
+  if (appPromptExpired(state, now)) {
     next.active = false;
     memset(next.text, 0, sizeof(next.text));
   }

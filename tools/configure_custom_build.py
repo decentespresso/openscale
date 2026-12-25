@@ -25,6 +25,7 @@ FIRMWARE_REFS = (
     "v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4", "main",
     "v3.1.15", "v3.1.16", "v3.1.17", "v3.1.18",
 )
+DRS_BUILTIN_REFS = ("main",)
 BROWSER_FIRMWARE_REFS = ("v3.1.18", "v3.1.17", "v3.1.16", "v3.1.15", "v3.1.14", "main")
 FEATURES = {
     "wifi": ("HDS_FEATURE_WIFI", ("webserver",), FIRMWARE_REFS),
@@ -627,7 +628,10 @@ def writeServiceCatalog(path):
 
 
 def resolveConfiguration(configPath):
-    config = readJson(configPath)
+    return resolveBuild(readJson(configPath))
+
+
+def resolveBuild(config, pluginCatalog=None):
     if not isinstance(config, dict) or set(config) != CONFIG_KEYS:
         raise ValueError("custom build must contain firmware_ref, features, and plugins")
     firmwareRef = config["firmware_ref"]
@@ -638,7 +642,8 @@ def resolveConfiguration(configPath):
     if unknownFeatures:
         raise ValueError(f"unknown features: {sorted(unknownFeatures)}")
     requestedPluginIds = requireStringList(config["plugins"], "plugins")
-    pluginCatalog = loadPluginCatalog()
+    if pluginCatalog is None:
+        pluginCatalog = loadPluginCatalog()
     unknownPlugins = set(requestedPluginIds) - set(pluginCatalog)
     if unknownPlugins:
         raise ValueError(f"unknown plugins: {sorted(unknownPlugins)}")
@@ -651,9 +656,22 @@ def resolveConfiguration(configPath):
     for pluginId in pluginIds:
         manifest, pluginAssets, pluginPatches = pluginCatalog[pluginId]
         plugins.append(manifest)
-        assets.extend(pluginAssets)
+        if pluginId == "hds-drs" and any(target.parts[2:] == ("wifi", "index.html") for _, target in pluginAssets):
+            classic = firmwareRef not in DRS_BUILTIN_REFS
+            shared = {"recording.js", "history.js", "trace-file.js", "recipes.js", "ghost.js",
+                      "flow-practice.js"}
+            for source, target in pluginAssets:
+                modern = target.parts[2:3] == ("wifi",)
+                if modern and not classic:
+                    assets.append((source, PurePosixPath(*target.parts[:2], *target.parts[3:])))
+                elif not modern and (classic or target.name in shared):
+                    assets.append((source, target))
+        else:
+            assets.extend(pluginAssets)
         if firmwareRef in pluginPatches:
             patches.append((pluginId, pluginPatches[firmwareRef]))
+    if assetTargetCollision([target.as_posix() for _, target in assets]):
+        raise ValueError("plugin asset target collision")
     return {
         "firmware_ref": firmwareRef,
         "requested_features": sorted(requestedFeatures),
@@ -671,15 +689,48 @@ def writeHeader(configuration, outputDir):
     lines = ["#ifndef HDS_GENERATED_FEATURES_H", "#define HDS_GENERATED_FEATURES_H", ""]
     for feature, (macro, _, _) in FEATURES.items():
         lines.append(f"#define {macro} {int(feature in enabled)}")
+    if configuration["firmware_ref"] in DRS_BUILTIN_REFS:
+        drs = any(plugin["id"] == "hds-drs" for plugin in configuration["plugins"])
+        lines.append(f"#define HDS_ENABLE_HDS_DRS {int(drs)}")
     lines.extend(("", "#endif", ""))
     (outputDir / "generated_features.h").write_text("\n".join(lines), encoding="ascii")
+
+
+def stageDrsScripts(assets, stageDir):
+    root = PurePosixPath("apps/hds-drs")
+    scripts = {target.name: source for source, target in assets if target.parent == root and target.suffix == ".js"}
+    if "wifi.js" not in scripts:
+        return False
+    order = ("recording", "history", "trace-file", "recipes", "ghost", "drs-targets", "flow-practice",
+             "device-transfer", "wifi", "controls", "profiles", "motion", "collection", "library", "scaling", "discovery", "espresso",
+             "instrument", "brew")
+    if set(scripts) != {name + ".js" for name in order}:
+        raise ValueError("unexpected SofronioDRS WiFi dashboard scripts")
+    bundle = stageDir / root / "dashboard.js"
+    bundle.parent.mkdir(parents=True, exist_ok=True)
+
+    def compactScript(source):
+        lines = source.read_bytes().splitlines(keepends=True)
+        inTemplate = False
+        for i, line in enumerate(lines):
+            if not inTemplate and not (i and lines[i - 1].rstrip().endswith(b"\\")):
+                lines[i] = line.lstrip(b" ")
+            if line.count(b"`") % 2:
+                inTemplate = not inTemplate
+        return b"".join(lines)
+
+    bundle.write_bytes(b"\n;\n".join(compactScript(scripts[name + ".js"]) for name in order))
+    return True
 
 
 def stageAssets(configuration, stageDir):
     if stageDir.exists():
         shutil.rmtree(stageDir)
     stageDir.mkdir(parents=True)
+    bundled = configuration.get("firmware_ref") in DRS_BUILTIN_REFS and stageDrsScripts(configuration["assets"], stageDir)
     for source, target in configuration["assets"]:
+        if bundled and target.parent == PurePosixPath("apps/hds-drs") and target.suffix == ".js":
+            continue
         destination = stageDir.joinpath(*target.parts)
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, destination)

@@ -72,6 +72,16 @@ Grind by weight ships in stock firmware and is disabled by default on a scale wi
 
 Starting with 3.1.18, the grinder uses BLE and has no WiFi feature dependencies. Older tagged builds still need WiFi and mDNS for the grinder. Copy the containment pattern, not the feature mapping. Patch plugin dependencies belong in `plugin.json`. Add a plugin to the core feature graph only when it is intentionally becoming a built-in firmware feature.
 
+## SofronioDRS
+
+Stock firmware includes SofronioDRS, disabled on a fresh scale. Custom
+builds enable `HDS_ENABLE_HDS_DRS` only when the resolved selection includes
+`hds-drs`. The plugin still supplies the dashboard and its dependencies.
+Keep a single implementation in the firmware tree for `DRS_BUILTIN_REFS`;
+only older supported tags need DRS patches and the classic dashboard.
+The targeted plugin matrix covers both kinds of ref. Run
+`python tools/test_stock_drs.py` and the `tools/test_hds_drs_*.py` checks.
+
 ## Dependencies
 
 Declare only dependencies exercised by the plugin:
@@ -115,7 +125,8 @@ otherwise the supported stable refs. Web assets select filesystem builds rather
 than firmware compiles. The built-in Grind by Weight selector uses the
 Wi-Fi-free grinder build. See `tools/ci_build_plan.py` for mixed changes.
 
-Release preflight checks every mapped main and stable patch environment, the
+Release preflight checks every mapped main and stable patch environment,
+the built-in DRS environments listed in the manifest, the
 combined integration configurations, and the minimal and grinder custom builds.
 The source for `main` and the trusted builder must be the approved candidate.
 Stable patch builds use their actual tags, not the candidate source override.

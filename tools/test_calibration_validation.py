@@ -325,8 +325,8 @@ def main():
     assert_not_contains(HEADER.parent / "menu.h", "calibrationFail(CAL_REJECT_UNPLUG_USB")
     assert_contains(HEADER.parent / "menu.h", "consumeScaleTareStatus();")
     assert_contains(HEADER.parent / "menu.h", "clearPendingAutomaticTareState();")
-    assert read(HDS_SOURCE).count("scale.tareNoDelay()") == 1
-    assert read(HDS_SOURCE).count("scale.tareFreshNoDelay()") == 1
+    assert read(HDS_SOURCE).count("scale.tareNoDelay()") == 2
+    assert_not_contains(HDS_SOURCE, "scale.tareFreshNoDelay()")
     assert_not_contains(HDS_SOURCE, 'tareScaleWhenAdcReady("boot tare")')
 
     fast_tare = method_body(HDS_SOURCE, "tareScaleWhenAdcReady")
@@ -341,7 +341,6 @@ def main():
         boot_start,
         [
             "scale.setSamplesInUse(BOOT_FRESH_TARE_SAMPLES);",
-            "scale.tareFreshNoDelay();",
             "b_bootFreshTarePending = true;",
         ],
     )
@@ -354,13 +353,15 @@ def main():
             "t_bootTare = millis();",
             "if (millis() - t_bootTare <= (unsigned long)i_bootTareDelay)",
             "return startBootFreshTare();",
-            "if (scale.getTareStatus())",
+            "info.samplesInUse == BOOT_FRESH_TARE_SAMPLES && scaleDatasetReady(info)",
+            "scale.tareNoDelay();",
+            "if (!scale.getTareStatus())",
             "restoreBootFreshTareSamples();",
             "resetScaleOutputAfterAdcDiscontinuity();",
             "b_bootTare = false;",
         ],
     )
-    if "b_bootTare = false;" in boot_process.split("if (scale.getTareStatus())", 1)[0]:
+    if "b_bootTare = false;" in boot_process.split("if (!scale.getTareStatus())", 1)[0]:
         raise AssertionError("boot tare cleared before fresh tare completion")
 
     loop_body = method_body(HDS_SOURCE, "loop")
