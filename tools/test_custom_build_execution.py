@@ -499,7 +499,7 @@ def main():
     assert "detect_plugins:" in workflow
     assert "verify_plugins:" in workflow
     assert "compile_custom:" in workflow
-    assert "tools/list_changed_patch_plugins.py" in workflow
+    assert "tools/ci_build_plan.py" in workflow
     assert "fromJSON(needs.detect_plugins.outputs.matrix)" in workflow
     assert '--verify-plugin-environment "esp32s3-$PLUGIN_ID"' in workflow
     assert "recommendedPluginSelection" in workflow
@@ -509,8 +509,7 @@ def main():
     assert "compile-matrix:" not in workflow
     assert "default-web-apps" in workflow
     assert "pio run -e esp32s3-custom" not in workflow
-    for path in ('"*.py"', '"keys/**"', '"partitions/**"', '"requirements-platformio.txt"', '"tools/**"'):
-        assert path in workflow
+    assert "  pull_request:\n  workflow_dispatch:" in workflow
     assert "github.workflow_sha == inputs.builder_commit" in workflow
     assert 'ref: ${{ inputs.builder_commit || github.sha }}' in workflow
     configurator = (customBuild.SCRIPT_ROOT / "docs" / "custom-build" / "app.js").read_text(
@@ -531,10 +530,14 @@ def main():
     assert '"docs/custom-build/**"' in configuratorWorkflow
     assert '"!docs/custom-build/catalog.json"' in configuratorWorkflow
     assert '"!docs/custom-build/service-catalog.json"' in configuratorWorkflow
-    assert "python tools/test_plugin_catalog.py" in configuratorWorkflow
-    assert "python tools/test_custom_build_execution.py" in configuratorWorkflow
+    nightly = (customBuild.SCRIPT_ROOT / ".github" / "workflows" / "nightly.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "for test in tools/test_*.py" in nightly
+    assert "node --test cloudflare/custom-build-worker/test/*.test.mjs" in nightly
+    assert "python tools/test_" not in configuratorWorkflow
     assert "node --check docs/custom-build/app.js" in configuratorWorkflow
-    assert "node --test cloudflare/custom-build-worker/test/configurator.test.mjs" in configuratorWorkflow
+    assert "node --check docs/custom-build/fleet.js" in configuratorWorkflow
     print("custom build execution tests passed")
 
 

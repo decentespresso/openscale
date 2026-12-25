@@ -36,31 +36,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
-      - run: |
-          python tools/test_generate_release_manifest.py
-          python tools/test_pull_ota_contract.py
-          python tools/test_release_workflow_contract.py
-          python tools/test_release_catalog_download.py
-          python tools/test_verify_release_assets.py
-          python tools/test_ota_rollback_contract.py
-          python tools/test_ota_public_key_header.py
-          python tools/test_custom_ota_public_key_header.py
-          python tools/test_decent_ota_target_contract.py
-          python tools/test_custom_build_ota_contract.py
-          python tools/test_ota_selection_runtime.py
-          python tools/test_ota_wifi_runtime.py
-          python tools/test_filesystem_recovery_runtime.py
-
   public-key-header-platforms:
     strategy:
       matrix:

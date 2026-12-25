@@ -19,17 +19,18 @@ def changedPaths(base, head, repositoryRoot=ROOT):
             "git",
             "diff",
             "--name-only",
-            "--diff-filter=ACMRTD",
+            "--no-renames",
+            "-z",
             f"{base}...{head}",
             "--",
-            "plugins",
         ],
         cwd=repositoryRoot,
         check=True,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="surrogateescape",
     )
-    return result.stdout.splitlines()
+    return result.stdout.rstrip("\0").split("\0") if result.stdout else []
 
 
 def changedPluginIds(paths):
@@ -54,18 +55,39 @@ def affectedPluginIds(pluginCatalog, changedIds):
         affected = expanded
 
 
+def releasePluginMatrix(pluginCatalog):
+    return [
+        {"plugin": pluginId, "firmware_ref": ref}
+        for pluginId, (_, _, patches) in sorted(pluginCatalog.items())
+        for ref in sorted(patches)
+        if "-preview." not in ref
+    ]
+
+
 def changedPluginMatrix(paths, pluginCatalog=None):
     if pluginCatalog is None:
         pluginCatalog = customBuild.loadPluginCatalog()
-    matrix = []
-    for pluginId in affectedPluginIds(pluginCatalog, changedPluginIds(paths)):
-        _, _, patches = pluginCatalog[pluginId]
-        matrix.extend(
-            {"plugin": pluginId, "firmware_ref": firmwareRef}
-            for firmwareRef in sorted(patches)
-            if "-preview." not in firmwareRef
-        )
-    return matrix
+    paths = {path.replace("\\", "/") for path in paths}
+    targets = set()
+    for changed in changedPluginIds(paths):
+        if changed not in pluginCatalog:
+            continue
+        prefix = f"plugins/{changed}/"
+        manifest = pluginCatalog[changed][0]
+        editedRefs = {
+            ref for ref, patch in manifest.get("patches", {}).items()
+            if prefix + patch in paths and "-preview." not in ref
+        }
+        for pluginId in affectedPluginIds(pluginCatalog, [changed]):
+            patches = pluginCatalog[pluginId][2]
+            refs = editedRefs.intersection(patches)
+            if prefix + "plugin.json" in paths:
+                if "main" in patches:
+                    refs.add("main")
+                else:
+                    refs.update(ref for ref in patches if "-preview." not in ref)
+            targets.update((pluginId, ref) for ref in refs)
+    return [{"plugin": pluginId, "firmware_ref": ref} for pluginId, ref in sorted(targets)]
 
 
 def writeGithubOutput(path, matrix):
