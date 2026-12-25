@@ -227,7 +227,7 @@ function showGuide(f, recipe, step, weight, flow, closing) {
   const rate = closing || waiting ? 0 : pourRate(f,step,weight);
   const status = reached ? 'Reached' : step.cue === 'Steep closed' ? 'Steeping' :
     closing || waiting ? 'Waiting' : !step.seconds ? 'By weight' : 'Pour';
-  const liveFlow = f.sample_ms != null && f.flow > .15 ? flow : null;
+  const liveFlow = f.sample_ms != null ? flow : null;
   showPaceBar(rate,liveFlow,status,waiting || closing ? 'No pouring' : pace && step.seconds ? 'Awaiting flow' : 'No pace target');
 }
 
@@ -244,7 +244,7 @@ function showPaceBar(rate, flow, status, goal='No pouring') {
     }
   }
   if (state === 'hold') {
-    const label = rate ? 'No flow' : status;
+    const label = rate ? 'No data' : status;
     if ($('paceStatus').textContent !== label) $('paceStatus').textContent = label;
   } else {
     const position = 50 + (flow-rate)/(rate*brewAids.tolerance)*14;

@@ -139,6 +139,18 @@ async function test(data) {
       assert.equal(await el('#next').textContent(),'Wait with valve open');
       assert.equal(await el('#paceStatus').textContent(),'Too slow');
       assert(await el('#paceTrack').isVisible());
+      assert.deepEqual(await page.evaluate(()=>{
+        const latest = shot.samples.at(-1);
+        const read = changes=>{
+          renderFrame({...frame,...changes});
+          return $('flow').textContent;
+        };
+        const status = {status:true,flow:0,sample_ms:null,interval:500};
+        const values = [read({...status,now:latest.timestamp+20}),read({...status,now:latest.timestamp+600}),
+          read({status:false,flow:6,sample_ms:latest.timestamp})];
+        renderFrame(frame);
+        return values;
+      }),['5.0','0.0','6.0']);
       await shot('live');
       scale.drop();
       await el('#connect:not(.online)').waitFor({state:'attached'});
