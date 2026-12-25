@@ -95,10 +95,10 @@ index 71c135cafc3322075ee7cb90a05cbc0a9fb856b9..4414267eba1b49ffbac7a4dc84cd82a0
      t_tareByButton = millis();
 diff --git a/include/hds_drs.h b/include/hds_drs.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..0f72a107e942aa46873edc571523d2ea7e743594
+index 0000000000000000000000000000000000000000..5961e169bce3eb080efaa32be5f7ff21ebd7b3bf
 --- /dev/null
 +++ b/include/hds_drs.h
-@@ -0,0 +1,751 @@
+@@ -0,0 +1,770 @@
 +#ifndef HDS_DRS_H
 +#define HDS_DRS_H
 +
@@ -115,6 +115,7 @@ index 0000000000000000000000000000000000000000..0f72a107e942aa46873edc571523d2ea
 +}
 +
 +constexpr float HDS_DRS_POUR_START_MIN_G = 1.0f;
++constexpr unsigned long HDS_DRS_POUR_CONFIRM_MS = 400;
 +constexpr unsigned long HDS_DRS_POUR_START_DELAY_MS = 3000;
 +constexpr float HDS_DRS_POUR_STABLE_G = 0.2f;
 +constexpr unsigned long HDS_DRS_POUR_STABLE_MS = 1000;
@@ -406,6 +407,7 @@ index 0000000000000000000000000000000000000000..0f72a107e942aa46873edc571523d2ea
 +}
 +
 +inline void hdsDrsResetFlow() {
++  drsPourStart = {};
 +  f_flow_rate = 0.0f;
 +  drsFlowWindow.count = 0;
 +  drsShotTiming.sampleValid = drsShotTiming.fallingSample = false;
@@ -706,16 +708,34 @@ index 0000000000000000000000000000000000000000..0f72a107e942aa46873edc571523d2ea
 +  return true;
 +}
 +
++inline bool hdsDrsConfirmPour(unsigned long now, bool armed) {
++  const float weight = drsExtractionWeight;
++  if (armed ? weight < HDS_DRS_POUR_START_MIN_G : weight <= HDS_DRS_POUR_START_MIN_G) {
++    drsPourStart = {};
++    return false;
++  }
++  if (drsPourStart.peak == 0.0f || now - drsPourStart.last > HDS_DRS_FLOW_GAP_MS) {
++    drsPourStart = {now, now, weight};
++    return false;
++  }
++  if (drsPourStart.peak - weight > HDS_DRS_POUR_STABLE_G) {
++    drsPourStart = {};
++    return false;
++  }
++  drsPourStart.last = now;
++  drsPourStart.peak = fmaxf(drsPourStart.peak, weight);
++  return now - drsPourStart.since >= HDS_DRS_POUR_CONFIRM_MS;
++}
++
 +inline void hdsDrsUpdatePour(unsigned long now) {
 +  const bool guided = hdsDrsSelectedRecipe();
 +  if (!stopWatch.isRunning()) {
-+    if (!guided && b_ready_to_brew && drsExtractionWeight > HDS_DRS_POUR_START_MIN_G &&
-+               now - t_ready_to_brew >= HDS_DRS_POUR_START_DELAY_MS) {
-+      hdsDrsTimerStart();
-+      drsBrewCapture.startWeight = 0.0f;
-+    } else {
-+      return;
-+    }
++    const bool armed = drsRecipeStart == DrsRecipeStart::AwaitingWater;
++    if (!armed && (guided || !b_ready_to_brew || hdsDrsRecipeStartPending() ||
++                   now - t_ready_to_brew < HDS_DRS_POUR_START_DELAY_MS)) return;
++    if (!hdsDrsConfirmPour(now, armed)) return;
++    hdsDrsStartClock(now);
++    if (!armed) drsBrewCapture.startWeight = 0.0f;
 +  }
 +  const bool lifted = drsPourStable && drsPourStableWeight - drsExtractionWeight >= HDS_DRS_POUR_CUP_REMOVED_G;
 +  if (guided ? drsGuideConfirmSignal(drsRecipeLift, now, lifted, HDS_DRS_FLOW_GAP_MS) : lifted) {
@@ -812,9 +832,8 @@ index 0000000000000000000000000000000000000000..0f72a107e942aa46873edc571523d2ea
 +    hdsDrsCheckEspressoRearm(now);
 +    return false;
 +  }
-+  if (drsRecipeStart == DrsRecipeStart::AwaitingWater) {
-+    const float minimum = drsBrewMode ? HDS_DRS_MIN_BREW_GAIN_G : HDS_DRS_POUR_START_MIN_G;
-+    if (!drsGuideConfirmSignal(drsRecipeWater, now, drsExtractionWeight >= minimum,
++  if (drsBrewMode && drsRecipeStart == DrsRecipeStart::AwaitingWater) {
++    if (!drsGuideConfirmSignal(drsRecipeWater, now, drsExtractionWeight >= HDS_DRS_MIN_BREW_GAIN_G,
 +                               HDS_DRS_FLOW_GAP_MS)) return false;
 +    hdsDrsStartClock(now);
 +  }
@@ -3227,10 +3246,10 @@ index a992787260c18fd22449bed5b065c54003ff8d7c..a94dbadbe553db3f5bf29b72c0cd4071
        totalPages = (currentMenuSize + linesPerPage - 1) / linesPerPage;
        const int firstMenuIndex = (currentPage - 1) * linesPerPage;
 diff --git a/include/parameter.h b/include/parameter.h
-index 6ffa9137dc920c2458fe88632775e456accf85e9..72a84c4023694b326586acabc488de362d8dc3b9 100644
+index 6ffa9137dc920c2458fe88632775e456accf85e9..66a57493905cfd71fce57bdb92ac655032fa78db 100644
 --- a/include/parameter.h
 +++ b/include/parameter.h
-@@ -192,6 +192,170 @@ inline bool websocketHasClients() {
+@@ -192,6 +192,175 @@ inline bool websocketHasClients() {
  volatile bool g_timerRunning = false;
  volatile unsigned long g_timerElapsed = 0;
  
@@ -3355,6 +3374,11 @@ index 6ffa9137dc920c2458fe88632775e456accf85e9..72a84c4023694b326586acabc488de36
 +  unsigned int next;
 +  unsigned int count;
 +};
++struct {
++  unsigned long since;
++  unsigned long last;
++  float peak;
++} drsPourStart{};
 +struct DrsBrewCapture {
 +  DrsWire::EspressoProfile profile;
 +  float startWeight;
@@ -3401,7 +3425,7 @@ index 6ffa9137dc920c2458fe88632775e456accf85e9..72a84c4023694b326586acabc488de36
  // Websocket pending-command mask. Set on the AsyncTCP task by the WS event
  // callback; drained on the main loop. Defers hardware-touching ops (u8g2,
  // stopWatch, power-rail GPIOs) so they never race the main loop.
-@@ -211,6 +375,24 @@ const uint32_t WSP_RESET       = 1u << 12;
+@@ -211,6 +380,24 @@ const uint32_t WSP_RESET       = 1u << 12;
  const uint32_t WSP_BLE_GYRO    = 1u << 13;
  const uint32_t WSP_OTA_RESET   = 1u << 14;
  const uint32_t WSP_DISPLAY_RESTORE = 1u << 15;
@@ -3426,7 +3450,7 @@ index 6ffa9137dc920c2458fe88632775e456accf85e9..72a84c4023694b326586acabc488de36
  portMUX_TYPE wsPendingMux = portMUX_INITIALIZER_UNLOCKED;
  volatile uint32_t wsPendingMask = 0;
  volatile uint8_t pendingSamplesInUse = 0;
-@@ -314,7 +496,12 @@ int GPIO_power_on_with = -1;
+@@ -314,7 +501,12 @@ int GPIO_power_on_with = -1;
  unsigned long t_power_on_button = 0;  // Variable to store the timestamp when the button is pressed
  bool b_button_pressed = false;        // Boolean flag to indicate whether the button is currently pressed
  bool b_buttonChordSuppressUntilRelease = false;
@@ -5177,10 +5201,10 @@ index 0000000000000000000000000000000000000000..37c6182442dde59e9b7a45d816dd6d52
 +}
 diff --git a/tools/test_hds_drs_extraction.py b/tools/test_hds_drs_extraction.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..1cc57ca099e60e7ff4b8864ac3d6ef32d1668074
+index 0000000000000000000000000000000000000000..6550a24e9d3c51f3b316f83d527edd82991ce903
 --- /dev/null
 +++ b/tools/test_hds_drs_extraction.py
-@@ -0,0 +1,778 @@
+@@ -0,0 +1,788 @@
 +import os
 +import re
 +import shutil
@@ -5199,7 +5223,7 @@ index 0000000000000000000000000000000000000000..1cc57ca099e60e7ff4b8864ac3d6ef32
 +    "PrepareBrew", "StartClock", "ArmRecipe",
 +    "PrepareManualTare", "ApplyEspressoPrimeTare", "EnterExtraction", "ExitExtraction",
 +    "FailRecipeStart", "RequestStart", "RequestBrewStart", "RequestRecipeStart", "TimerStart", "CheckRecipeStart", "ServiceRecipeStart",
-+    "SetMode", "OnTareComplete", "UpdateFlow", "RecordBrewSample", "BrewWeightSettled", "UpdatePour", "TrackEspressoFlow",
++    "SetMode", "OnTareComplete", "UpdateFlow", "RecordBrewSample", "BrewWeightSettled", "ConfirmPour", "UpdatePour", "TrackEspressoFlow",
 +    "UpdateEspresso", "CheckEspressoRearm", "Sample",
 +)
 +
@@ -5450,21 +5474,29 @@ index 0000000000000000000000000000000000000000..1cc57ca099e60e7ff4b8864ac3d6ef32
 +  const auto taredAt = clockMs;
 +  hdsDrsOnTareComplete(false);
 +  assert(tareRequests == requests + 3 && snapshot().start == waiting && !hdsDrsSetMode(!mode, false));
++  sample(taredAt + 25, -5.0f);
++  sample(taredAt + 75, -100.0f);
++  assert(snapshot().start == waiting && !stopWatch.isRunning());
 +  sample(taredAt + 100, minimum, true);
 +  sample(taredAt + 200, minimum);
 +  sample(taredAt + 200, minimum);
 +  assert(snapshot().start == waiting && !stopWatch.isRunning());
 +  sample(taredAt + 300, minimum);
++  if (!mode) {
++    assert(!stopWatch.isRunning());
++    sample(taredAt + 450, minimum);
++    sample(taredAt + 600, minimum);
++  }
 +  assert(snapshot().start == DrsBrewStartPhase::Idle && stopWatch.isRunning() && !stopWatch.elapsed());
 +  assert(!hdsDrsSetMode(!mode, false) && drsBrewCapture.hasDrink && drsBrewCapture.dose == dose);
 +  if (mode) {
 +    assert(snapshot().firstDropMs == 300 && snapshot().shotTiming.timerStartMs == 300);
 +    assert(drsEspressoRearm.cupWeight == 60.0f);
 +  }
-+  sample(taredAt + 550, 10.0f);
++  sample(clockMs + 250, 10.0f);
 +  const float peak = drsBrewCapture.peakFlow;
 +  assert(peak > 0.0f);
-+  sample(taredAt + 650, 40.0f, true);
++  sample(clockMs + 100, 40.0f, true);
 +  const auto held = snapshot();
 +  assert(!held.shotTiming.sampleValid && held.flow == 0.0f && held.weight == 10.0f);
 +  sendWebsocketWeightAll(40.0f, clockMs);
@@ -5540,8 +5572,8 @@ index 0000000000000000000000000000000000000000..1cc57ca099e60e7ff4b8864ac3d6ef32
 +  hdsDrsEnterExtraction();
 +  assert(b_extraction && f_weight_dose == 18.0f);
 +  hdsDrsOnTareComplete(false);
-+  assert(!sample(3200, 2.0f) && stopWatch.isRunning());
-+  sample(4300, 2.0f);
++  confirmTestPour(3200);
++  sample(4700, 2.0f);
 +  sample(5000, 100.0f);
 +  sample(6100, 100.0f);
 +  drsUi.confirming = true;
@@ -5789,8 +5821,7 @@ index 0000000000000000000000000000000000000000..1cc57ca099e60e7ff4b8864ac3d6ef32
 +  scaleTimerLegacy();
 +  hdsDrsServiceRecipeStart();
 +  assert(!stopWatch.isRunning() && drsRecipeStart == DrsRecipeStart::AwaitingWater);
-+  sample(clockMs + 100, 1.0f);
-+  sample(clockMs + 100, 2.0f);
++  confirmTestPour(clockMs + 100);
 +  assert(stopWatch.isRunning() && drsGuideRun.phase == DrsGuidePhase::Pour && f_weight_dose == 15.0f);
 +  sample(clockMs + 100, 50.1f);
 +  sample(clockMs + 100, 50.2f);
@@ -5800,7 +5831,7 @@ index 0000000000000000000000000000000000000000..1cc57ca099e60e7ff4b8864ac3d6ef32
 +  drsGuideActiveRecipe = nullptr;
 +  hdsDrsOnTareComplete(false);
 +  clockMs += 4000;
-+  sample(clockMs, 2.0f);
++  confirmTestPour(clockMs);
 +  assert(stopWatch.isRunning() && drsGuideRun.phase == DrsGuidePhase::Idle);
 +  testRecipeStart();
 +  testKasuyaFirstPour();
@@ -5890,6 +5921,9 @@ index 0000000000000000000000000000000000000000..1cc57ca099e60e7ff4b8864ac3d6ef32
 +  assert(snapshot().shotPhase == DrsShotPhase::Idle && !drsBrewResult.valid);
 +  testDrsSubscription();
 +  testBleDiagnostics();
++  testPourLiftBeforeWater(false, false);
++  testPourLiftBeforeWater(true, false);
++  testPourLiftBeforeWater(false, true);
 +}
 +"""
 +
@@ -6184,10 +6218,10 @@ index 0000000000000000000000000000000000000000..edb271379348b24136a4093499de5e46
 +}
 diff --git a/tools/test_hds_drs_guide_scenarios.h b/tools/test_hds_drs_guide_scenarios.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..7ac6a99b462cb07d1b37e922b77f07eaf7298038
+index 0000000000000000000000000000000000000000..2f4d180003eca86dae5d2d1dbcec275c8c6bc3e7
 --- /dev/null
 +++ b/tools/test_hds_drs_guide_scenarios.h
-@@ -0,0 +1,295 @@
+@@ -0,0 +1,361 @@
 +#ifndef TEST_HDS_DRS_GUIDE_SCENARIOS_H
 +#define TEST_HDS_DRS_GUIDE_SCENARIOS_H
 +
@@ -6254,6 +6288,70 @@ index 0000000000000000000000000000000000000000..7ac6a99b462cb07d1b37e922b77f07ea
 +  drsEspressoTargetEnabled = previousTarget;
 +}
 +
++void confirmTestPour(unsigned long at) {
++  sample(at, 1.2f);
++  sample(at + 200, 1.6f);
++  assert(!stopWatch.isRunning());
++  assert(!sample(at + 400, 2.0f) && stopWatch.isRunning());
++}
++
++void testPourLiftBeforeWater(bool guided, bool manualTare) {
++  hdsDrsExitExtraction();
++  drsApiBle = false;
++  assert(hdsDrsSetMode(0, false));
++  const DrsGuideRecipe recipe{"V60", 150, 1, DrsGuideTiming::Time, {{500, 10, 10, ""}}};
++  drsGuideActiveRecipe = guided ? &recipe : nullptr;
++  f_displayedValue = 100.0f;
++  tareAccepted = true;
++  if (manualTare) hdsDrsEnterExtraction();
++  else {
++    hdsDrsRequestBrewStart();
++    hdsDrsServiceRecipeStart();
++  }
++  hdsDrsOnTareComplete(false);
++  clockMs += 4000;
++  for (float weight : {0.0f, 1.2f, 4.1f, 3.4f, 2.8f, 1.8f, -70.0f, -100.0f, -100.0f}) {
++    sample(clockMs + 100, weight);
++    const auto state = snapshot();
++    assert(!state.timerRunning && !state.shotTiming.id && !state.result.valid);
++    if (guided) assert(state.guide.phase == DrsGuideDisplayPhase::AwaitingWater);
++  }
++  sendWebsocketWeightAll(-100.0f, clockMs);
++  assert(websocket.frame.find("\"weight\":-100.00") != std::string::npos);
++  assert(websocket.frame.find("\"trun\":0") != std::string::npos);
++  drsApiBle = true;
++  linkMtu = guided ? 73 : 23;
++  drsSession.fragmentsOnly = false;
++  drsSubscriber = connId;
++  drsActiveSubscription = drsSubscription;
++  drsSession.generation = bleFff4ConnectionGeneration;
++  const int before = sent;
++  drsSendFrame(clockMs, connId);
++  DrsFrame frame{};
++  memcpy(&frame, payload, sizeof(frame));
++  assert(sent - before == (guided ? 1 : 4) && frame.weight == -10000 && !frame.id && !(frame.flags & 4));
++  assert(frame.timerStart == UINT32_MAX && frame.sample == UINT32_MAX);
++  sample(clockMs + 100, 0.0f);
++  sample(clockMs + 100, 1.3f);
++  sample(clockMs + 500, 1.4f);
++  sample(clockMs + 100, 2.0f);
++  sample(clockMs + 100, INFINITY);
++  for (float weight : {1.2f, 1.6f, 2.0f, 2.5f}) {
++    sample(clockMs + 100, weight);
++    assert(!stopWatch.isRunning());
++  }
++  sample(clockMs + 100, 3.0f);
++  assert(snapshot().timerRunning && drsBrewCapture.hasDrink);
++  drsSendFrame(clockMs, connId);
++  memcpy(&frame, payload, sizeof(frame));
++  assert(frame.id && (frame.flags & 4) && frame.weight == 300);
++  drsApiBle = false;
++  sendWebsocketWeightAll(3.0f, clockMs);
++  assert(websocket.frame.find("\"trun\":1") != std::string::npos);
++  hdsDrsExitExtraction();
++  drsGuideActiveRecipe = nullptr;
++}
++
 +void testRecipeStart() {
 +  hdsDrsExitExtraction();
 +  const DrsGuideRecipe recipe{"V60 \"test\\\"", 150, 3, DrsGuideTiming::Time,
@@ -6297,7 +6395,8 @@ index 0000000000000000000000000000000000000000..7ac6a99b462cb07d1b37e922b77f07ea
 +  sample(196710, 4.0f, true);
 +  sample(196810, 1.2f);
 +  assert(!stopWatch.isRunning());
-+  sample(199900, 1.2f);
++  sample(199600, 1.2f);
++  sample(199800, 1.4f);
 +  sample(200000, 1.8f);
 +  assert(stopWatch.isRunning() && drsShotTiming.originMs == 200000 && drsShotTiming.timerStartMs == 0);
 +  assert(drsShotTiming.sampleValid && drsBrewCapture.hasDrink && drsBrewCapture.lastWeight == 1.8f);
@@ -6454,7 +6553,8 @@ index 0000000000000000000000000000000000000000..7ac6a99b462cb07d1b37e922b77f07ea
 +  sample(armedAt + 8000, 0.0f);
 +  assert(!stopWatch.isRunning() && snapshot().guide.phase == DrsGuideDisplayPhase::AwaitingWater);
 +  sample(armedAt + 8100, 1.0f);
-+  const auto start = armedAt + 8200;
++  sample(armedAt + 8300, 1.5f);
++  const auto start = armedAt + 8500;
 +  sample(start, 2.0f);
 +  assert(stopWatch.isRunning() && drsShotTiming.originMs == start);
 +  sample(start + 10000, 50.0f);
