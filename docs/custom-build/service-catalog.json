@@ -576,7 +576,7 @@
         },
         {
           "target": "apps/hds-drs/wifi/instrument.js",
-          "sha256": "8d8f812cc4b640691e6bcfffd8ca49534c595ba6da8e060fdd9a4ea6b160a3c8"
+          "sha256": "216393cd6ecedac8a629e3a19c073fc2a407b9f3c5354817558494a679a5caca"
         },
         {
           "target": "apps/hds-drs/wifi/library.js",
@@ -604,7 +604,7 @@
         },
         {
           "target": "apps/hds-drs/wifi/wifi.js",
-          "sha256": "8ab821e3abcae7d5c8b257a6c62a93e07401dfdf54b38557e67ff5ba36e9c1cd"
+          "sha256": "7e4952f5473e82da3b851e2cf614b1fe50f3f2111a764710523c73fffe882fe5"
         }
       ],
       "webapp": {

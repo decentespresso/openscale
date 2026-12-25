@@ -146,11 +146,11 @@ async function test(data) {
           return $('flow').textContent;
         };
         const status = {status:true,flow:0,sample_ms:null,interval:500};
-        const values = [read({...status,now:latest.timestamp+20}),read({...status,now:latest.timestamp+600}),
-          read({status:false,flow:6,sample_ms:latest.timestamp,remaining:current.recipe.steps[0].seconds*1000})];
+        const values = [read({...status,now:latest.timestamp+20}),read({...status,now:latest.timestamp+1600}),
+          read({status:false,flow:6,sample_ms:latest.timestamp})];
         renderFrame(frame);
         return values;
-      }),['5.0','0.0','6.0']);
+      }),['5.0','0.0','5.0']);
       await shot('live');
       scale.drop();
       await el('#connect:not(.online)').waitFor({state:'attached'});

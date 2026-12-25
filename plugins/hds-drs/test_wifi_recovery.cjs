@@ -30,7 +30,12 @@ module.exports = async function recovery(browser, data) {
     await a.goto(url);
     await a.waitForSelector('#connect.online',{timeout:18000});
     assert(failures > 0 && attempts === 2 && frames > 5);
-    assert.deepEqual(scale.commands,[]);
+    await a.waitForFunction(()=>frame?.interval===100);
+    assert.deepEqual(scale.commands,['rate 10']);
+    scale.drop();
+    await a.waitForSelector('#connect:not(.online)',{state:'attached'});
+    await a.waitForFunction(()=>connected && frame?.interval===100);
+    assert.deepEqual(scale.commands,['rate 10','rate 10']);
     const smoothing = await a.evaluate(()=>[100,200,500].map(ms => {
       const samples = [0,10,0].map((flow_g_s,i)=>({timer_elapsed_ms:i*ms,segment:Number(i===2),flow_g_s,weight_g:0}));
       const rates = [0,200,400,800].map(value=>{
@@ -45,6 +50,10 @@ module.exports = async function recovery(browser, data) {
     await a.click('#practice');
     await a.click('#start');
     await a.waitForFunction(()=>recorder.visible()?.samples.length>4);
+    assert(await a.evaluate(()=>{
+      const points = recorder.visible().samples.slice(-5);
+      return points.at(-1).timestamp - points[0].timestamp < 800;
+    }));
     await a.click('#stop');
     await a.waitForSelector('#done');
     assert.equal(await a.evaluate(async()=>(await historyDb.list()).length),0);
