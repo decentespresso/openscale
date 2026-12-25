@@ -319,7 +319,7 @@ struct DrsFlowWindow {
     unsigned long at;
     float weight;
   };
-  static constexpr unsigned int capacity = 12;
+  static constexpr unsigned int capacity = 64;
   Sample samples[capacity];
   unsigned int next;
   unsigned int count;

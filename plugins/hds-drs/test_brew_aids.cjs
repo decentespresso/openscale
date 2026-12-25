@@ -102,8 +102,9 @@ async function checkPace(page) {
     const now = performance.now;
     let ms = 0;
     performance.now = ()=>ms;
+    const baseline = paceLog.length;
     const read = (weight,flow,sample=true)=>{
-      ms += 400;
+      ms += 500;
       const f = {phase:2,guide:4,step:1,trun:1,target:50,remaining:10000-ms,flow,sample_ms:sample ? ms : null};
       showGuide(f,recipe,recipe.steps[0],weight,flow,false);
       const track = $('paceTrack');
@@ -111,23 +112,25 @@ async function checkPace(page) {
     };
     try {
       brewAids.run(true);
-      const first = read(2,5);
-      const dip = read(1.8,0);
-      const paused = [read(1.8,0),read(1.8,0),read(1.8,0),read(1.8,0,false)];
-      const resumed = read(4,6);
+      const first = read(2.5,5);
+      const dip = read(2.3,0);
+      const paused = [read(2.3,0),read(2.2,-.1),read(2.2,0)];
+      const missing = read(2.2,0,false);
+      const resumed = read(4.5,7);
       const reached = read(50,0);
-      return {first,dip,paused,resumed,reached,tones:paceLog.length};
+      return {first,dip,paused,missing,resumed,reached,tones:paceLog.slice(baseline).map(p=>p.notes)};
     } finally {
       brewAids.run(false);
       performance.now = now;
     }
   });
   assert.deepEqual(views.first,[true,true,'On pace','Target 5.0 g/s']);
-  assert.deepEqual(views.dip,[true,false,'No flow','Target 5.2 g/s']);
-  for (const view of views.paused) assert.deepEqual(view.slice(0,3),[true,false,'No flow']);
-  assert.deepEqual(views.resumed,[true,true,'On pace','Target 6.4 g/s']);
+  assert.deepEqual(views.dip,[true,true,'Too slow','Target 5.3 g/s']);
+  for (const view of views.paused) assert.deepEqual(view.slice(0,3),[true,true,'Too slow']);
+  assert.deepEqual(views.missing.slice(0,3),[true,false,'No data']);
+  assert.deepEqual(views.resumed,[true,true,'On pace','Target 7.0 g/s']);
   assert.equal(views.reached[0],false);
-  assert.equal(views.tones,result.played.length);
+  assert.deepEqual(views.tones,[[50,79]]);
 }
 
 async function checkGuidePreview(page) {
