@@ -95,10 +95,10 @@ index 71c135cafc3322075ee7cb90a05cbc0a9fb856b9..4414267eba1b49ffbac7a4dc84cd82a0
      t_tareByButton = millis();
 diff --git a/include/hds_drs.h b/include/hds_drs.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..5961e169bce3eb080efaa32be5f7ff21ebd7b3bf
+index 0000000000000000000000000000000000000000..9c9f1e9dcf8956ef6867f510909966e218474775
 --- /dev/null
 +++ b/include/hds_drs.h
-@@ -0,0 +1,770 @@
+@@ -0,0 +1,775 @@
 +#ifndef HDS_DRS_H
 +#define HDS_DRS_H
 +
@@ -632,7 +632,7 @@ index 0000000000000000000000000000000000000000..5961e169bce3eb080efaa32be5f7ff21
 +  }
 +}
 +
-+inline void hdsDrsUpdateFlow(unsigned long now) {
++inline void hdsDrsUpdateFlow(unsigned long now, bool collectOnly = false) {
 +  constexpr auto capacity = DrsFlowWindow::capacity;
 +  auto &window = drsFlowWindow;
 +  if (window.count) {
@@ -649,7 +649,7 @@ index 0000000000000000000000000000000000000000..5961e169bce3eb080efaa32be5f7ff21
 +    --window.count;
 +  }
 +  const auto oldest = window.samples[(window.next + capacity - window.count) % capacity];
-+  if (now - oldest.at < HDS_DRS_FLOW_MIN_SPAN_MS) {
++  if (collectOnly || now - oldest.at < HDS_DRS_FLOW_MIN_SPAN_MS) {
 +    f_flow_rate = 0.0f;
 +    return;
 +  }
@@ -693,7 +693,8 @@ index 0000000000000000000000000000000000000000..5961e169bce3eb080efaa32be5f7ff21
 +    brew.falling = false;
 +    return true;
 +  }
-+  hdsDrsResetFlow();
++  if (drsBrewMode || drsExtractionWeight < 0.0f) hdsDrsResetFlow();
++  else f_flow_rate = 0.0f;
 +  if (drsExtractionWeight < 0.0f) return false;
 +  if (!brew.falling || fabsf(drsExtractionWeight - brew.fallingWeight) >
 +                       HDS_DRS_POUR_STABLE_G) {
@@ -711,20 +712,22 @@ index 0000000000000000000000000000000000000000..5961e169bce3eb080efaa32be5f7ff21
 +inline bool hdsDrsConfirmPour(unsigned long now, bool armed) {
 +  const float weight = drsExtractionWeight;
 +  if (armed ? weight < HDS_DRS_POUR_START_MIN_G : weight <= HDS_DRS_POUR_START_MIN_G) {
-+    drsPourStart = {};
++    hdsDrsResetFlow();
 +    return false;
 +  }
 +  if (drsPourStart.peak == 0.0f || now - drsPourStart.last > HDS_DRS_FLOW_GAP_MS) {
++    hdsDrsResetFlow();
 +    drsPourStart = {now, now, weight};
-+    return false;
 +  }
 +  if (drsPourStart.peak - weight > HDS_DRS_POUR_STABLE_G) {
-+    drsPourStart = {};
++    hdsDrsResetFlow();
 +    return false;
 +  }
 +  drsPourStart.last = now;
 +  drsPourStart.peak = fmaxf(drsPourStart.peak, weight);
-+  return now - drsPourStart.since >= HDS_DRS_POUR_CONFIRM_MS;
++  if (now - drsPourStart.since >= HDS_DRS_POUR_CONFIRM_MS) return true;
++  hdsDrsUpdateFlow(now, true);
++  return false;
 +}
 +
 +inline void hdsDrsUpdatePour(unsigned long now) {
@@ -734,7 +737,9 @@ index 0000000000000000000000000000000000000000..5961e169bce3eb080efaa32be5f7ff21
 +    if (!armed && (guided || !b_ready_to_brew || hdsDrsRecipeStartPending() ||
 +                   now - t_ready_to_brew < HDS_DRS_POUR_START_DELAY_MS)) return;
 +    if (!hdsDrsConfirmPour(now, armed)) return;
++    const auto initialFlow = drsFlowWindow;
 +    hdsDrsStartClock(now);
++    drsFlowWindow = initialFlow;
 +    if (!armed) drsBrewCapture.startWeight = 0.0f;
 +  }
 +  const bool lifted = drsPourStable && drsPourStableWeight - drsExtractionWeight >= HDS_DRS_POUR_CUP_REMOVED_G;
@@ -3246,7 +3251,7 @@ index a992787260c18fd22449bed5b065c54003ff8d7c..a94dbadbe553db3f5bf29b72c0cd4071
        totalPages = (currentMenuSize + linesPerPage - 1) / linesPerPage;
        const int firstMenuIndex = (currentPage - 1) * linesPerPage;
 diff --git a/include/parameter.h b/include/parameter.h
-index 6ffa9137dc920c2458fe88632775e456accf85e9..68ebf36d5a4c2d4dec074fa25cb02fd08edccb76 100644
+index 6ffa9137dc920c2458fe88632775e456accf85e9..66a57493905cfd71fce57bdb92ac655032fa78db 100644
 --- a/include/parameter.h
 +++ b/include/parameter.h
 @@ -192,6 +192,175 @@ inline bool websocketHasClients() {
@@ -3369,7 +3374,7 @@ index 6ffa9137dc920c2458fe88632775e456accf85e9..68ebf36d5a4c2d4dec074fa25cb02fd0
 +    unsigned long at;
 +    float weight;
 +  };
-+  static constexpr unsigned int capacity = 64;
++  static constexpr unsigned int capacity = 12;
 +  Sample samples[capacity];
 +  unsigned int next;
 +  unsigned int count;
@@ -6218,10 +6223,10 @@ index 0000000000000000000000000000000000000000..edb271379348b24136a4093499de5e46
 +}
 diff --git a/tools/test_hds_drs_guide_scenarios.h b/tools/test_hds_drs_guide_scenarios.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..2f4d180003eca86dae5d2d1dbcec275c8c6bc3e7
+index 0000000000000000000000000000000000000000..0626e6bd4d1bccdfeef2c882696e18430ad6ae48
 --- /dev/null
 +++ b/tools/test_hds_drs_guide_scenarios.h
-@@ -0,0 +1,361 @@
+@@ -0,0 +1,371 @@
 +#ifndef TEST_HDS_DRS_GUIDE_SCENARIOS_H
 +#define TEST_HDS_DRS_GUIDE_SCENARIOS_H
 +
@@ -6338,16 +6343,26 @@ index 0000000000000000000000000000000000000000..2f4d180003eca86dae5d2d1dbcec275c
 +  sample(clockMs + 100, INFINITY);
 +  for (float weight : {1.2f, 1.6f, 2.0f, 2.5f}) {
 +    sample(clockMs + 100, weight);
-+    assert(!stopWatch.isRunning());
++    assert(!stopWatch.isRunning() && f_flow_rate == 0.0f && !drsShotTiming.sampleValid);
 +  }
 +  sample(clockMs + 100, 3.0f);
 +  assert(snapshot().timerRunning && drsBrewCapture.hasDrink);
 +  drsSendFrame(clockMs, connId);
 +  memcpy(&frame, payload, sizeof(frame));
 +  assert(frame.id && (frame.flags & 4) && frame.weight == 300);
++  assert(frame.flow == 450);
 +  drsApiBle = false;
 +  sendWebsocketWeightAll(3.0f, clockMs);
 +  assert(websocket.frame.find("\"trun\":1") != std::string::npos);
++  assert(websocket.frame.find("\"flow\":4.50") != std::string::npos);
++  sample(clockMs + 103, 2.3f);
++  assert(f_flow_rate == 0.0f && drsBrewCapture.lastWeight == 3.0f);
++  sample(clockMs + 97, 3.8f);
++  assert(f_flow_rate > 4.0f && f_flow_rate < 5.0f);
++  for (int i = 0; i < 8; ++i) sample(clockMs + 100, 3.8f);
++  assert(f_flow_rate == 0.0f);
++  for (float weight : {4.0f, 4.9f, 5.0f, 5.0f, 6.4f, 7.2f, 7.4f}) sample(clockMs + 100, weight);
++  assert(f_flow_rate > 5.0f && f_flow_rate < 6.0f);
 +  hdsDrsExitExtraction();
 +  drsGuideActiveRecipe = nullptr;
 +}
@@ -6400,9 +6415,9 @@ index 0000000000000000000000000000000000000000..2f4d180003eca86dae5d2d1dbcec275c
 +  sample(200000, 1.8f);
 +  assert(stopWatch.isRunning() && drsShotTiming.originMs == 200000 && drsShotTiming.timerStartMs == 0);
 +  assert(drsShotTiming.sampleValid && drsBrewCapture.hasDrink && drsBrewCapture.lastWeight == 1.8f);
-+  assert(drsFlowWindow.count == 1 && f_flow_rate == 0.0f && !hdsDrsSetMode(1, false));
++  assert(drsFlowWindow.count == 3 && fabsf(f_flow_rate - 1.5f) < 0.01f && !hdsDrsSetMode(1, false));
 +  sample(200250, 3.05f);
-+  assert(fabsf(f_flow_rate - 5.0f) < 0.01f);
++  assert(fabsf(f_flow_rate - 2.82f) < 0.01f);
 +  sample(200350, 60.0f, true);
 +  assert(drsGuideRun.step == 0 && !drsGuideRun.reached && !drsShotTiming.sampleValid);
 +
