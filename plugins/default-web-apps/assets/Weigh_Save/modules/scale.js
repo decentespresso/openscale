@@ -5,7 +5,6 @@ export class DecentScale {
     constructor(uiController, timerManager) {
         this.uiController = uiController;
         this.timerManager = timerManager;
-        this.weightReadings = [];
         this.weightData = [];
         this.readingCount = 0;
         this.lastWeight = 0;
@@ -63,11 +62,10 @@ export class DecentScale {
         this.lastWeight = weight;
         this.lastWeightTime = currentTime;
         this.weightData.push(reading);
-        this.weightReadings.push(
-            `${this.readingCount}, ${reading.weight}g, ${rate.toFixed(1)}g/s, ${reading.timestamp}`
-        );
-        this.uiController.displayWeightReadings(this.weightReadings);
-        this.uiController.updateExportButtonStates(true);
+        this.uiController.addWeightReading(reading);
+        if (this.weightData.length === 1) {
+            this.uiController.updateExportButtonStates(true);
+        }
     }
 
     rate_grams_per_second(currentWeight, currentTime) {
