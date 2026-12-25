@@ -1729,9 +1729,9 @@ bool pureScale(bool menuSample = false) {
   const bool b_newDataReady = scale.update();
   if (b_newDataReady) {
     t_lastScaleData = millis();
-  } else if (scale.getSignalTimeoutFlag() &&
-             millis() - t_lastScaleData > 1500 &&
-             millis() - t_lastScaleRecovery > 5000) {
+  } else if (millis() - t_lastScaleData > 1500 &&
+             millis() - t_lastScaleRecovery > 5000 &&
+             scale.getSignalTimeoutFlag()) {
     Serial.println("Scale ADC timeout. Power cycling ADC.");
 #if HDS_ENABLE_GRINDER
     if (grinderSettings.enabled && grinderRuntime.state != GRINDER_STATE_ERROR &&
