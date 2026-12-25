@@ -224,7 +224,7 @@ function showGuide(f, recipe, step, weight, flow, closing) {
   }
   if (f.status && !waiting && !closing && $('livePace').dataset.step === String(f.step)) return;
   $('livePace').dataset.step = f.step;
-  const rate = closing || waiting ? 0 : pourRate(f,step,weight);
+  const rate = closing || waiting ? 0 : pourRate(f,recipe);
   const status = reached ? 'Reached' : step.cue === 'Steep closed' ? 'Steeping' :
     closing || waiting ? 'Waiting' : !step.seconds ? 'By weight' : 'Pour';
   const liveFlow = f.sample_ms != null ? flow : null;

@@ -147,7 +147,7 @@ async function test(data) {
         };
         const status = {status:true,flow:0,sample_ms:null,interval:500};
         const values = [read({...status,now:latest.timestamp+20}),read({...status,now:latest.timestamp+600}),
-          read({status:false,flow:6,sample_ms:latest.timestamp})];
+          read({status:false,flow:6,sample_ms:latest.timestamp,remaining:current.recipe.steps[0].seconds*1000})];
         renderFrame(frame);
         return values;
       }),['5.0','0.0','6.0']);

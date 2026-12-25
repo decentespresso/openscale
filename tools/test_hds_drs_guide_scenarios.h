@@ -114,16 +114,26 @@ void testPourLiftBeforeWater(bool guided, bool manualTare) {
   sample(clockMs + 100, INFINITY);
   for (float weight : {1.2f, 1.6f, 2.0f, 2.5f}) {
     sample(clockMs + 100, weight);
-    assert(!stopWatch.isRunning());
+    assert(!stopWatch.isRunning() && f_flow_rate == 0.0f && !drsShotTiming.sampleValid);
   }
   sample(clockMs + 100, 3.0f);
   assert(snapshot().timerRunning && drsBrewCapture.hasDrink);
   drsSendFrame(clockMs, connId);
   memcpy(&frame, payload, sizeof(frame));
   assert(frame.id && (frame.flags & 4) && frame.weight == 300);
+  assert(frame.flow == 450);
   drsApiBle = false;
   sendWebsocketWeightAll(3.0f, clockMs);
   assert(websocket.frame.find("\"trun\":1") != std::string::npos);
+  assert(websocket.frame.find("\"flow\":4.50") != std::string::npos);
+  sample(clockMs + 103, 2.3f);
+  assert(f_flow_rate == 0.0f && drsBrewCapture.lastWeight == 3.0f);
+  sample(clockMs + 97, 3.8f);
+  assert(f_flow_rate > 4.0f && f_flow_rate < 5.0f);
+  for (int i = 0; i < 8; ++i) sample(clockMs + 100, 3.8f);
+  assert(f_flow_rate == 0.0f);
+  for (float weight : {4.0f, 4.9f, 5.0f, 5.0f, 6.4f, 7.2f, 7.4f}) sample(clockMs + 100, weight);
+  assert(f_flow_rate > 5.0f && f_flow_rate < 6.0f);
   hdsDrsExitExtraction();
   drsGuideActiveRecipe = nullptr;
 }
@@ -176,9 +186,9 @@ void testRecipeStart() {
   sample(200000, 1.8f);
   assert(stopWatch.isRunning() && drsShotTiming.originMs == 200000 && drsShotTiming.timerStartMs == 0);
   assert(drsShotTiming.sampleValid && drsBrewCapture.hasDrink && drsBrewCapture.lastWeight == 1.8f);
-  assert(drsFlowWindow.count == 1 && f_flow_rate == 0.0f && !hdsDrsSetMode(1, false));
+  assert(drsFlowWindow.count == 3 && fabsf(f_flow_rate - 1.5f) < 0.01f && !hdsDrsSetMode(1, false));
   sample(200250, 3.05f);
-  assert(fabsf(f_flow_rate - 5.0f) < 0.01f);
+  assert(fabsf(f_flow_rate - 2.82f) < 0.01f);
   sample(200350, 60.0f, true);
   assert(drsGuideRun.step == 0 && !drsGuideRun.reached && !drsShotTiming.sampleValid);
 
@@ -343,25 +353,6 @@ void testKasuyaFirstPour() {
   assert(stopWatch.isRunning() && drsBrewMode == 0 && guide.step == 2 && guide.targetDg == 1200 && guide.remainingMs == 45000);
   hdsDrsExitExtraction();
   drsGuideActiveRecipe = nullptr;
-}
-
-void testFlowTiming() {
-  for (const int hz : {10, 80}) {
-    hdsDrsResetFlow();
-    for (int i = 0; i <= 3 * hz; ++i) {
-      const unsigned long ms = i * 1000 / hz;
-      drsExtractionWeight = ms < 1000 ? ms * 0.006f : ms < 2000 ? 6.0f : 6.0f + (ms - 2000) * 0.004f;
-      hdsDrsUpdateFlow(ms);
-      if (ms < 200) assert(f_flow_rate == 0.0f);
-      if (ms >= 200 && ms <= 1000) assert(fabsf(f_flow_rate - 6.0f) < 0.01f);
-      if (ms >= 1700 && ms <= 2000) assert(f_flow_rate < 0.01f);
-      if (ms >= 2700) assert(fabsf(f_flow_rate - 4.0f) < 0.01f);
-    }
-    hdsDrsUpdateFlow(3400);
-    assert(drsFlowWindow.count == 1 && f_flow_rate == 0.0f);
-  }
-  drsExtractionWeight = 0.0f;
-  hdsDrsResetFlow();
 }
 
 void testGuidePaceJson() {
