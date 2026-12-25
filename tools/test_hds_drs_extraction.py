@@ -16,7 +16,7 @@ FUNCTIONS = (
     "PrepareBrew", "StartClock", "ArmRecipe",
     "PrepareManualTare", "ApplyEspressoPrimeTare", "EnterExtraction", "ExitExtraction",
     "FailRecipeStart", "RequestStart", "RequestBrewStart", "RequestRecipeStart", "TimerStart", "CheckRecipeStart", "ServiceRecipeStart",
-    "SetMode", "OnTareComplete", "UpdateFlow", "RecordBrewSample", "BrewWeightSettled", "UpdatePour", "TrackEspressoFlow",
+    "SetMode", "OnTareComplete", "UpdateFlow", "RecordBrewSample", "BrewWeightSettled", "ConfirmPour", "UpdatePour", "TrackEspressoFlow",
     "UpdateEspresso", "CheckEspressoRearm", "Sample",
 )
 
@@ -269,21 +269,29 @@ void testBrewStart(int mode) {
   const auto taredAt = clockMs;
   hdsDrsOnTareComplete(false);
   assert(tareRequests == requests + 3 && snapshot().start == waiting && !hdsDrsSetMode(!mode, false));
+  sample(taredAt + 25, -5.0f);
+  sample(taredAt + 75, -100.0f);
+  assert(snapshot().start == waiting && !stopWatch.isRunning());
   sample(taredAt + 100, minimum, true);
   sample(taredAt + 200, minimum);
   sample(taredAt + 200, minimum);
   assert(snapshot().start == waiting && !stopWatch.isRunning());
   sample(taredAt + 300, minimum);
+  if (!mode) {
+    assert(!stopWatch.isRunning());
+    sample(taredAt + 450, minimum);
+    sample(taredAt + 600, minimum);
+  }
   assert(snapshot().start == DrsBrewStartPhase::Idle && stopWatch.isRunning() && !stopWatch.elapsed());
   assert(!hdsDrsSetMode(!mode, false) && drsBrewCapture.hasDrink && drsBrewCapture.dose == dose);
   if (mode) {
     assert(snapshot().firstDropMs == 300 && snapshot().shotTiming.timerStartMs == 300);
     assert(drsEspressoRearm.cupWeight == 60.0f);
   }
-  sample(taredAt + 550, 10.0f);
+  sample(clockMs + 250, 10.0f);
   const float peak = drsBrewCapture.peakFlow;
   assert(peak > 0.0f);
-  sample(taredAt + 650, 40.0f, true);
+  sample(clockMs + 100, 40.0f, true);
   const auto held = snapshot();
   assert(!held.shotTiming.sampleValid && held.flow == 0.0f && held.weight == 10.0f);
   sendWebsocketWeightAll(40.0f, clockMs);
@@ -359,8 +367,8 @@ int main() {
   hdsDrsEnterExtraction();
   assert(b_extraction && f_weight_dose == 18.0f);
   hdsDrsOnTareComplete(false);
-  assert(!sample(3200, 2.0f) && stopWatch.isRunning());
-  sample(4300, 2.0f);
+  confirmTestPour(3200);
+  sample(4700, 2.0f);
   sample(5000, 100.0f);
   sample(6100, 100.0f);
   drsUi.confirming = true;
@@ -608,8 +616,7 @@ int main() {
   scaleTimerLegacy();
   hdsDrsServiceRecipeStart();
   assert(!stopWatch.isRunning() && drsRecipeStart == DrsRecipeStart::AwaitingWater);
-  sample(clockMs + 100, 1.0f);
-  sample(clockMs + 100, 2.0f);
+  confirmTestPour(clockMs + 100);
   assert(stopWatch.isRunning() && drsGuideRun.phase == DrsGuidePhase::Pour && f_weight_dose == 15.0f);
   sample(clockMs + 100, 50.1f);
   sample(clockMs + 100, 50.2f);
@@ -619,7 +626,7 @@ int main() {
   drsGuideActiveRecipe = nullptr;
   hdsDrsOnTareComplete(false);
   clockMs += 4000;
-  sample(clockMs, 2.0f);
+  confirmTestPour(clockMs);
   assert(stopWatch.isRunning() && drsGuideRun.phase == DrsGuidePhase::Idle);
   testRecipeStart();
   testKasuyaFirstPour();
@@ -717,6 +724,9 @@ int main() {
   assert(snapshot().shotPhase == DrsShotPhase::Idle && !drsBrewResult.valid);
   testDrsSubscription();
   testBleDiagnostics();
+  testPourLiftBeforeWater(false, false);
+  testPourLiftBeforeWater(true, false);
+  testPourLiftBeforeWater(false, true);
 }
 """
 

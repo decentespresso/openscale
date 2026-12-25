@@ -14,6 +14,7 @@ inline bool hdsDrsIsActive() {
 }
 
 constexpr float HDS_DRS_POUR_START_MIN_G = 1.0f;
+constexpr unsigned long HDS_DRS_POUR_CONFIRM_MS = 400;
 constexpr unsigned long HDS_DRS_POUR_START_DELAY_MS = 3000;
 constexpr float HDS_DRS_POUR_STABLE_G = 0.2f;
 constexpr unsigned long HDS_DRS_POUR_STABLE_MS = 1000;
@@ -305,6 +306,7 @@ inline DrsStatusSnapshot hdsDrsReadSnapshot() {
 }
 
 inline void hdsDrsResetFlow() {
+  drsPourStart = {};
   f_flow_rate = 0.0f;
   drsFlowWindow.count = 0;
   drsShotTiming.sampleValid = drsShotTiming.fallingSample = false;
@@ -605,16 +607,34 @@ inline bool hdsDrsBrewWeightSettled(float fall, unsigned long now) {
   return true;
 }
 
+inline bool hdsDrsConfirmPour(unsigned long now, bool armed) {
+  const float weight = drsExtractionWeight;
+  if (armed ? weight < HDS_DRS_POUR_START_MIN_G : weight <= HDS_DRS_POUR_START_MIN_G) {
+    drsPourStart = {};
+    return false;
+  }
+  if (drsPourStart.peak == 0.0f || now - drsPourStart.last > HDS_DRS_FLOW_GAP_MS) {
+    drsPourStart = {now, now, weight};
+    return false;
+  }
+  if (drsPourStart.peak - weight > HDS_DRS_POUR_STABLE_G) {
+    drsPourStart = {};
+    return false;
+  }
+  drsPourStart.last = now;
+  drsPourStart.peak = fmaxf(drsPourStart.peak, weight);
+  return now - drsPourStart.since >= HDS_DRS_POUR_CONFIRM_MS;
+}
+
 inline void hdsDrsUpdatePour(unsigned long now) {
   const bool guided = hdsDrsSelectedRecipe();
   if (!stopWatch.isRunning()) {
-    if (!guided && b_ready_to_brew && drsExtractionWeight > HDS_DRS_POUR_START_MIN_G &&
-               now - t_ready_to_brew >= HDS_DRS_POUR_START_DELAY_MS) {
-      hdsDrsTimerStart();
-      drsBrewCapture.startWeight = 0.0f;
-    } else {
-      return;
-    }
+    const bool armed = drsRecipeStart == DrsRecipeStart::AwaitingWater;
+    if (!armed && (guided || !b_ready_to_brew || hdsDrsRecipeStartPending() ||
+                   now - t_ready_to_brew < HDS_DRS_POUR_START_DELAY_MS)) return;
+    if (!hdsDrsConfirmPour(now, armed)) return;
+    hdsDrsStartClock(now);
+    if (!armed) drsBrewCapture.startWeight = 0.0f;
   }
   const bool lifted = drsPourStable && drsPourStableWeight - drsExtractionWeight >= HDS_DRS_POUR_CUP_REMOVED_G;
   if (guided ? drsGuideConfirmSignal(drsRecipeLift, now, lifted, HDS_DRS_FLOW_GAP_MS) : lifted) {
@@ -711,9 +731,8 @@ inline bool hdsDrsSample(float driftCorrectedWeight, bool brewButtonActive) {
     hdsDrsCheckEspressoRearm(now);
     return false;
   }
-  if (drsRecipeStart == DrsRecipeStart::AwaitingWater) {
-    const float minimum = drsBrewMode ? HDS_DRS_MIN_BREW_GAIN_G : HDS_DRS_POUR_START_MIN_G;
-    if (!drsGuideConfirmSignal(drsRecipeWater, now, drsExtractionWeight >= minimum,
+  if (drsBrewMode && drsRecipeStart == DrsRecipeStart::AwaitingWater) {
+    if (!drsGuideConfirmSignal(drsRecipeWater, now, drsExtractionWeight >= HDS_DRS_MIN_BREW_GAIN_G,
                                HDS_DRS_FLOW_GAP_MS)) return false;
     hdsDrsStartClock(now);
   }

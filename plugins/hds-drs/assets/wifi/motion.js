@@ -249,6 +249,7 @@ function showPaceBar(rate, flow, status, goal='No pouring') {
 
 function advanceGauge(f, target, done, step) {
   const stage = $('instrument');
+  stage.style.setProperty('--cadence', (done ? 0 : f.interval ?? 100) + 'ms');
   const phase = done ? 'result' : f.phase === 2 ? 'running' : 'preparing';
   const pouring = !done && connected && f.trun && f.flow > 0.15;
   stage.classList.toggle('pouring', Boolean(pouring));

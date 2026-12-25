@@ -402,8 +402,8 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 .glass { display:block; stroke:currentColor; stroke-width:3.2px; width:100%; height:auto; overflow:visible }
 .glass .hardware { color:var(--muted) }
 .glass .base { stroke-width:4px }
-.liquid { transform:translateY(var(--fill,120px)); transition:transform .12s linear }
-.stream { stroke:#e7a753; stroke-dasharray:8 7; opacity:0; stroke-width:var(--stream,2px); transition:opacity .2s,stroke-width .15s }
+.liquid { transform:translateY(var(--fill,120px)); transition:transform var(--cadence) linear }
+.stream { stroke:#e7a753; stroke-dasharray:8 7; opacity:0; stroke-width:var(--stream,2px); transition:opacity .2s,stroke-width var(--cadence) linear }
 .pouring .stream { opacity:1; animation:drip .45s linear infinite }
 .pouring .wave { animation:wave 1.25s linear infinite }
 #instrument { animation:zoom .45s cubic-bezier(.23,.82,.22,1) }
@@ -466,7 +466,7 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 #countdown:empty { display:none }
 #progress { display:flex; gap:5px; height:6px; margin-top:9px }
 #progress i { flex:1; background:color-mix(in srgb,var(--green) 18%,transparent); overflow:hidden; border-radius:4px }
-#progress i::after { content:""; display:block; background:var(--green); height:100%; transform-origin:left; transform:scaleX(var(--portion,0)); transition:transform .12s linear }
+#progress i::after { content:""; display:block; background:var(--green); height:100%; transform-origin:left; transform:scaleX(var(--portion,0)); transition:transform var(--cadence) linear }
 #sequence li { transition:color .35s,background .35s }
 #sequence li span:first-child { width:26px; height:26px; display:grid; place-items:center; background:var(--surface); border-radius:50%; font-size:13px }
 #sequence li.active span:first-child { background:var(--accent); color:#102820; animation:arrive .36s ease-out }
@@ -663,7 +663,7 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 #paceTrack { flex:1; position:relative; height:8px; border-radius:4px;
   background:linear-gradient(to right,var(--line) 36%,var(--green) 36% 64%,var(--line) 64%) }
 #paceTrack i { position:absolute; width:17px; height:17px; border-radius:50%; background:var(--signal); border:2px solid var(--bg);
-  top:50%; left:var(--pos); transform:translate(-50%,-50%); outline:1px solid var(--signal) }
+  top:50%; left:var(--pos); transition:left var(--cadence) linear; transform:translate(-50%,-50%); outline:1px solid var(--signal) }
 @media(min-width:941px) {
   .guided .instrumentGrid { grid-template-columns:minmax(0,1fr) 30% }
   .guided #sequence { grid-area:2/2/6; width:100%; contain:size; border-left:1px solid var(--line); padding-left:16px }

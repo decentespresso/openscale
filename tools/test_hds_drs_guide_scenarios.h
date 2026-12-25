@@ -64,6 +64,70 @@ void testEspressoProfile() {
   drsEspressoTargetEnabled = previousTarget;
 }
 
+void confirmTestPour(unsigned long at) {
+  sample(at, 1.2f);
+  sample(at + 200, 1.6f);
+  assert(!stopWatch.isRunning());
+  assert(!sample(at + 400, 2.0f) && stopWatch.isRunning());
+}
+
+void testPourLiftBeforeWater(bool guided, bool manualTare) {
+  hdsDrsExitExtraction();
+  drsApiBle = false;
+  assert(hdsDrsSetMode(0, false));
+  const DrsGuideRecipe recipe{"V60", 150, 1, DrsGuideTiming::Time, {{500, 10, 10, ""}}};
+  drsGuideActiveRecipe = guided ? &recipe : nullptr;
+  f_displayedValue = 100.0f;
+  tareAccepted = true;
+  if (manualTare) hdsDrsEnterExtraction();
+  else {
+    hdsDrsRequestBrewStart();
+    hdsDrsServiceRecipeStart();
+  }
+  hdsDrsOnTareComplete(false);
+  clockMs += 4000;
+  for (float weight : {0.0f, 1.2f, 4.1f, 3.4f, 2.8f, 1.8f, -70.0f, -100.0f, -100.0f}) {
+    sample(clockMs + 100, weight);
+    const auto state = snapshot();
+    assert(!state.timerRunning && !state.shotTiming.id && !state.result.valid);
+    if (guided) assert(state.guide.phase == DrsGuideDisplayPhase::AwaitingWater);
+  }
+  sendWebsocketWeightAll(-100.0f, clockMs);
+  assert(websocket.frame.find("\"weight\":-100.00") != std::string::npos);
+  assert(websocket.frame.find("\"trun\":0") != std::string::npos);
+  drsApiBle = true;
+  linkMtu = guided ? 73 : 23;
+  drsSession.fragmentsOnly = false;
+  drsSubscriber = connId;
+  drsActiveSubscription = drsSubscription;
+  drsSession.generation = bleFff4ConnectionGeneration;
+  const int before = sent;
+  drsSendFrame(clockMs, connId);
+  DrsFrame frame{};
+  memcpy(&frame, payload, sizeof(frame));
+  assert(sent - before == (guided ? 1 : 4) && frame.weight == -10000 && !frame.id && !(frame.flags & 4));
+  assert(frame.timerStart == UINT32_MAX && frame.sample == UINT32_MAX);
+  sample(clockMs + 100, 0.0f);
+  sample(clockMs + 100, 1.3f);
+  sample(clockMs + 500, 1.4f);
+  sample(clockMs + 100, 2.0f);
+  sample(clockMs + 100, INFINITY);
+  for (float weight : {1.2f, 1.6f, 2.0f, 2.5f}) {
+    sample(clockMs + 100, weight);
+    assert(!stopWatch.isRunning());
+  }
+  sample(clockMs + 100, 3.0f);
+  assert(snapshot().timerRunning && drsBrewCapture.hasDrink);
+  drsSendFrame(clockMs, connId);
+  memcpy(&frame, payload, sizeof(frame));
+  assert(frame.id && (frame.flags & 4) && frame.weight == 300);
+  drsApiBle = false;
+  sendWebsocketWeightAll(3.0f, clockMs);
+  assert(websocket.frame.find("\"trun\":1") != std::string::npos);
+  hdsDrsExitExtraction();
+  drsGuideActiveRecipe = nullptr;
+}
+
 void testRecipeStart() {
   hdsDrsExitExtraction();
   const DrsGuideRecipe recipe{"V60 \"test\\\"", 150, 3, DrsGuideTiming::Time,
@@ -107,7 +171,8 @@ void testRecipeStart() {
   sample(196710, 4.0f, true);
   sample(196810, 1.2f);
   assert(!stopWatch.isRunning());
-  sample(199900, 1.2f);
+  sample(199600, 1.2f);
+  sample(199800, 1.4f);
   sample(200000, 1.8f);
   assert(stopWatch.isRunning() && drsShotTiming.originMs == 200000 && drsShotTiming.timerStartMs == 0);
   assert(drsShotTiming.sampleValid && drsBrewCapture.hasDrink && drsBrewCapture.lastWeight == 1.8f);
@@ -264,7 +329,8 @@ void testKasuyaFirstPour() {
   sample(armedAt + 8000, 0.0f);
   assert(!stopWatch.isRunning() && snapshot().guide.phase == DrsGuideDisplayPhase::AwaitingWater);
   sample(armedAt + 8100, 1.0f);
-  const auto start = armedAt + 8200;
+  sample(armedAt + 8300, 1.5f);
+  const auto start = armedAt + 8500;
   sample(start, 2.0f);
   assert(stopWatch.isRunning() && drsShotTiming.originMs == start);
   sample(start + 10000, 50.0f);
