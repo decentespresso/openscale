@@ -103,8 +103,10 @@ bool buttonChecksSuppressedUntilRelease() {
   if (!b_buttonChordSuppressUntilRelease) {
     return false;
   }
+  if (usbWakeChordPending && handleMenuChord()) return true;
   if (!anyScaleButtonPressed()) {
     resetReleasedScaleButtons();
+    usbWakeChordPending = false;
     b_buttonChordSuppressUntilRelease = false;
   }
   return true;
@@ -1037,17 +1039,26 @@ void buttonSquare_LongPressed() {
 }
 
 bool handleMenuChord() {
-  const bool bothPressed = digitalRead(BUTTON_CIRCLE) == LOW && digitalRead(BUTTON_SQUARE) == LOW;
+  constexpr unsigned long maxStandbyButtonGapMs = 1000;
+  const bool fromStandby = chargingUiActive() || usbWakeChordPending;
+  const bool circlePressed = digitalRead(BUTTON_CIRCLE) == LOW;
+  const bool squarePressed = digitalRead(BUTTON_SQUARE) == LOW;
+  const bool bothPressed = circlePressed && squarePressed;
+  if (fromStandby && !bothPressed) {
+    const bool held = circlePressed || squarePressed;
+    if (held && !usbWakeChordPending) usbWakePressedAt = millis();
+    usbWakeChordPending = held;
+  }
 #if HDS_ENABLE_GRINDER
-  const bool grinderMenuRequested = grinderSettings.enabled && GPIO_power_on_with != BATTERY_CHARGING;
+  const bool grinderMenuRequested = grinderSettings.enabled && !fromStandby;
   const unsigned long holdMs = GRINDER_MENU_CHORD_HOLD_MS;
 #else
   const bool grinderMenuRequested = false;
   const unsigned long holdMs = 500;
 #endif
 #if HDS_ENABLE_HDS_DRS
-  if (hdsDrsIsActive() && (!b_menu || currentMenu == drsMenu)) {
-    if (b_calibration || b_softSleep || b_u8g2Sleep || chargingUiActive() ||
+  if (hdsDrsIsActive() && !fromStandby && (!b_menu || currentMenu == drsMenu)) {
+    if (b_calibration || b_softSleep || b_u8g2Sleep ||
         (!b_menu && bleHasLiveClient() && !b_btnFuncWhileConnected && !drsBleButtons())) {
       menuChordPressedAt = 0;
       return false;
@@ -1075,6 +1086,7 @@ bool handleMenuChord() {
   }
   const unsigned long now = millis();
   if (menuChordPressedAt == 0) {
+    if (usbWakeChordPending && now - usbWakePressedAt > maxStandbyButtonGapMs) return false;
     menuChordPressedAt = now;
     return true;
   }
@@ -1082,6 +1094,7 @@ bool handleMenuChord() {
     return true;
   }
   wakeFromChargingUi(BUTTON_SQUARE);
+  usbWakeChordPending = false;
   b_menu = true;
   invalidateMenuFrame();
   b_buttonChordSuppressUntilRelease = true;

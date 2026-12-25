@@ -72,8 +72,10 @@ before grinding can re-arm. If USB arrives during battery shutdown and cancels
 sleep, normal weighing resumes without leaving grinder progression paused.
 Hold either button to return to weighing, or tap with Quick Boot enabled. Wake
 presses are consumed rather than interpreted as tare or timer actions. Holding
-both buttons for 500 ms opens the menu on USB without unplugging or rebooting;
-the existing grinder shortcut still opens its own menu when active.
+both buttons for 500 ms from USB standby opens Main, even if one button wakes
+the scale before the other is pressed. The second button must join within
+one second of the first press, not of wake. Grinder and SofronioDRS shortcuts
+apply to weighing, not standby.
 Consumed releases reset and prime AceButton's click state before normal input
 resumes. Ignored short presses and BLE disconnects leave a blank charging screen
 off. BLE disconnect display restoration is queued and checked on the main loop.

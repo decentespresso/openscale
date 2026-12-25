@@ -80,8 +80,13 @@ information, capacity settings, and the limits of this protection.
 USB power keeps the scale awake even when Battery Protect pauses charging.
 Manual Off enters USB charging standby; its display follows the Charging OLED
 setting. Hold either button to return to weighing, or tap with Quick Boot
-enabled; the wake gesture does not also tare or start the timer. Holding both
-buttons opens setup even when the standby display is blank.
+enabled; the wake gesture does not also tare or start the timer.
+
+To open HDS setup, wait for **Off** to disappear and release both buttons.
+Hold either button and press the other within one second. Keep both down
+for half a second. This works even if the first button wakes the scale,
+the standby display is blank or SofronioDRS is active.
+
 Light Sleep builds also handle expired clicks before returning to idle sleep.
 
 ## App Text
