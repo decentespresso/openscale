@@ -227,28 +227,30 @@ function showGuide(f, recipe, step, weight, flow, closing) {
   const rate = closing || waiting ? 0 : pourRate(f,step,weight);
   const status = reached ? 'Reached' : step.cue === 'Steep closed' ? 'Steeping' :
     closing || waiting ? 'Waiting' : !step.seconds ? 'By weight' : 'Pour';
-  showPaceBar(rate,flow,status,waiting || closing ? 'No pouring' : pace && step.seconds ? 'Awaiting flow' : 'No pace target');
+  const liveFlow = f.sample_ms != null && f.flow > .15 ? flow : null;
+  showPaceBar(rate,liveFlow,status,waiting || closing ? 'No pouring' : pace && step.seconds ? 'Awaiting flow' : 'No pace target');
 }
 
 function showPaceBar(rate, flow, status, goal='No pouring') {
-  const state = brewAids.pace(rate,flow);
+  const state = brewAids.pace(flow == null ? 0 : rate,flow);
   const bar = $('livePace');
+  $('paceTrack').hidden = !rate;
+  $('paceTrack').firstElementChild.hidden = flow == null;
   if (bar.dataset.pace !== state) {
     bar.dataset.pace = state;
-    $('paceTrack').hidden = !rate;
-    if (rate) {
+    if (state !== 'hold') {
       $('paceStatus').innerHTML = state === 'slow' ? icon('chevrons-up') + 'Too slow' :
         state === 'fast' ? icon('chevrons-down') + 'Too fast' : icon('circle-check') + 'On pace';
     }
   }
-  if (rate) {
+  if (state === 'hold') {
+    const label = rate ? 'No flow' : status;
+    if ($('paceStatus').textContent !== label) $('paceStatus').textContent = label;
+  } else {
     const position = 50 + (flow-rate)/(rate*brewAids.tolerance)*14;
     $('paceTrack').style.setProperty('--pos',Math.min(98,Math.max(2,position)) + '%');
-    $('paceGoal').textContent = 'Target ' + rate.toFixed(1) + ' g/s';
-  } else {
-    if ($('paceStatus').textContent !== status) $('paceStatus').textContent = status;
-    $('paceGoal').textContent = goal;
   }
+  $('paceGoal').textContent = rate ? 'Target ' + rate.toFixed(1) + ' g/s' : goal;
 }
 
 function advanceGauge(f, target, done, step) {
