@@ -148,10 +148,15 @@ async function checkPace(page) {
     };
     const uneven = [[800,4],[1200,8],[1700,8.2],[2070,12.2],[2550,11.9],[3000,17]]
       .map(([timestamp,weight_g])=>({timestamp,timer_elapsed_ms:timestamp,weight_g,segment:0}));
+    const bumps = [100,200,500].flatMap(interval=>[0,interval,2000].map(age=>{
+      const points = pulses(interval).map(p=>({...p,weight_g:p.timestamp*.006}));
+      points.at(-1-age/interval).weight_g += 10;
+      return measure(points,7000)[0].toFixed(1);
+    }));
     return [measure(pulses(100),7000),measure(pulses(500),7000),measure(pulses(500),9500),
-      measure(pulses(100,true),7000),measure(uneven,7000)];
+      measure(pulses(100,true),7000),measure(uneven,7000)[0].toFixed(1),bumps];
   });
-  assert.deepEqual(rates,[[6,6],[6,6],[0,6],[0,6],[5.5,6]]);
+  assert.deepEqual(rates,[[6,6],[6,6],[0,6],[0,6],'4.8',Array(9).fill('6.0')]);
 }
 
 async function checkGuidePreview(page) {

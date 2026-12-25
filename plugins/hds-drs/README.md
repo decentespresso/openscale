@@ -81,12 +81,12 @@ recipe's planned rate. It shares the tolerance set in
 zero flow counts as too slow. A missing sample is not a zero: the bar
 keeps its target but the marker and sound pause until readings resume.
 
-For timed pours, **Flow** shows the net weight gained per second over
-the last two seconds of this pour. The average uses sample times,
-not the dashboard refresh rate. It does not cross a step, a valve hold
-or a break in the recording. Until half a second of samples is available,
-the dashboard uses the scale's shorter flow estimate. The chart still
-uses the selected smoothing, and the original readings are saved unchanged.
+For timed pours, **Flow** estimates the weight trend over the last two
+seconds. It takes the median of rates between readings at least half a
+second apart, so a single bump has less influence. Until then it uses
+the scale's shorter estimate. The number and pace cues use the selected
+smoothing, with a faster return to zero. A new step, valve hold or gap
+resets the estimate. The original readings are saved unchanged.
 
 Scale controls stay visible but disabled until the dashboard receives
 the connected scale's settings. BLE also supports the espresso ratio and
@@ -148,7 +148,9 @@ staged, not the individual scripts. For local checks with
 Node, ws, Chrome and Playwright, run `node plugins/hds-drs/test_wifi.cjs <custom-data>`
 against the staged, compressed main filesystem, not the source directory.
 `preview_wifi.cjs <custom-data>` runs a loopback mock scale on port 8307
-at the firmware default of one weight reading every 500 ms.
+at the firmware default of one weight reading every 500 ms. The dashboard
+requests 100 ms (10 Hz) when it connects. The rate is shared by WiFi
+clients and returns to the firmware default when the last one disconnects.
 
 ## External dashboard (main and v3.2.0)
 

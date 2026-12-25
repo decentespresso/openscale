@@ -70,3 +70,27 @@ for (const [folder, interval] of [['assets/wifi',500], ['assets/wifi',200], ['as
   assert.equal(view.at(interval * 3),8 * interval);
 }
 console.log('DRS graph cadence, status refresh, early arrival, gaps, final and reduced motion passed');
+
+for (const folder of ['assets/wifi','external']) {
+  const read = path => readFileSync(join(__dirname,path),'utf8');
+  const rate = runInNewContext([
+    read('assets/recording.js'), read('assets/ghost.js'), read(folder+'/instrument.js'),
+    `current = {};
+     shot = drsCapture({id:1},false);
+     (ms,weight,flow,step=1,segment=0)=>{
+       const f = {step,now:ms,sample_ms:ms,remaining:10000-(step===1?ms:ms-7100),flow};
+       shot.samples.push({timestamp:ms,timer_elapsed_ms:ms,weight_g:weight,segment});
+       return smoothPour(f,{seconds:10},shot.samples);
+     }`
+  ].join('\n'),{valveTime:()=>0});
+  for (let ms=0;ms<=7000;ms+=100) {
+    const pouring = ms < 4000 && ms%1000 < 500;
+    const weight = ms < 4000 ? Math.floor(ms/1000)*6 + Math.min(6,(ms%1000)*.012) : 24;
+    const shown = rate(ms,weight+(ms===3000?10:0),pouring?12:0);
+    if (ms>=2000 && ms<4000) assert(Math.abs(shown-6)<.5,ms+': '+shown);
+    if (ms>=6500) assert(shown<.05);
+  }
+  assert.equal(rate(7100,25,5,2,0),5);
+  assert.equal(rate(7200,26,2,2,1),2);
+}
+console.log('Guided flow smooths uneven pours and isolated bumps, then settles to zero');
