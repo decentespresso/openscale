@@ -70,12 +70,11 @@ def pullRequestPlan(paths, catalog=None):
         core and not stock and not energy and not any(row["firmware_ref"] == "main" for row in matrix)
     ):
         custom.add("minimal")
-    if changedWebapps(paths, catalog):
-        custom.add("webapps")
     return {
         "stock": stock, "energy": energy, "layouts": layouts,
         "native": native or core or stock or energy or grinder or layouts,
         "custom": sorted(custom), "matrix": matrix,
+        "webapps": bool(changedWebapps(paths, catalog)),
         "drs": "hds-drs" in plugins.changedPluginIds(paths),
     }
 
@@ -83,7 +82,7 @@ def pullRequestPlan(paths, catalog=None):
 def releasePlan():
     return {
         "stock": True, "energy": True, "native": True, "layouts": True, "drs": True,
-        "custom": ["minimal", "grinder"],
+        "custom": ["minimal", "grinder"], "webapps": True,
         "matrix": plugins.releasePluginMatrix(customBuild.loadPluginCatalog()),
     }
 
@@ -104,7 +103,7 @@ def workflowPlan():
     if event == "push":
         return {
             "stock": True, "energy": False, "native": True, "layouts": False,
-            "custom": [], "matrix": [], "drs": False,
+            "custom": [], "matrix": [], "webapps": False, "drs": False,
         }
     raise ValueError("missing release candidate or unexpected CI event")
 

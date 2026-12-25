@@ -1,3 +1,4 @@
+import gzip
 import json
 import os
 from pathlib import Path
@@ -58,6 +59,8 @@ def testPullRequests():
         plan = ci.pullRequestPlan([path, "docs/custom-build/catalog.json"], catalog)
         targets = [name for name in ("stock", "energy") if plan[name]]
         targets.extend(plan["custom"])
+        if plan["webapps"]:
+            targets.append("webapps")
         targets.extend(f"{row['plugin']}:{row['firmware_ref']}" for row in plan["matrix"])
         assert sorted(targets) == sorted(expected), (path, plan)
     mixed = ci.pullRequestPlan([
@@ -66,7 +69,7 @@ def testPullRequests():
     ], catalog)
     assert mixed["stock"] and mixed["energy"] and mixed["layouts"] and mixed["native"]
     assert mixed["matrix"] == [{"plugin": "pressensor", "firmware_ref": "main"}]
-    assert mixed["custom"] == ["webapps"] and mixed["drs"]
+    assert not mixed["custom"] and mixed["webapps"] and mixed["drs"]
     for path in ("src/wifi_setup.cpp", "include/energy_menu.h", "include/grinder_runtime.h",
                  "plugins/pressensor/patches/main.patch"):
         assert "minimal" not in ci.pullRequestPlan([path, "src/hds.ino"], catalog)["custom"]
@@ -82,7 +85,7 @@ def testPullRequests():
 
 def testRelease():
     plan = ci.releasePlan()
-    assert all(plan[key] for key in ("native", "stock", "energy", "layouts", "drs"))
+    assert all(plan[key] for key in ("native", "stock", "energy", "layouts", "drs", "webapps"))
     assert plan["custom"] == ["minimal", "grinder"]
     assert plan["matrix"] == [
         {"plugin": pluginId, "firmware_ref": ref}
@@ -95,6 +98,13 @@ def testRelease():
 def testWebapps():
     realRun = subprocess.run
     built = []
+
+    def checkImage(data):
+        assert (data / "index.html").is_file()
+        compressed = list(data.rglob("*.gz"))
+        assert compressed
+        for path in compressed:
+            assert gzip.decompress(path.read_bytes()) == path.with_suffix("").read_bytes()
 
     def run(command, **kwargs):
         if command[0] != "pio":
@@ -123,6 +133,11 @@ def testWebapps():
         built.clear()
         webapps.verify(["gzip_web_assets.py"])
         assert built == allSelections
+        built.clear()
+        with patch.object(webapps, "checkHostImage", side_effect=checkImage) as checked:
+            webapps.verify(["plugins/hds-drs/assets/index.html"], host=True)
+            assert checked.call_count == 1 and not built
+    assert webapps.filesystemBlocks() * webapps.BLOCK_SIZE == 0x180000
 
 
 def testWorkflowInputs():

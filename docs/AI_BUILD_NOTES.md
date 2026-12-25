@@ -50,6 +50,15 @@ a stock firmware build. Pushes to `main` retain the normal stock snapshot.
 Only release preflight requests the full compatibility matrix.
 Check the selection rules with `python tools/test_ci_build_plan.py`.
 
+Webapp PRs stage and gzip the selected files using the production hooks, then
+pack, remount and read them back with `littlefs-python` on the host. This
+avoids setting up the ESP32 SDK for dashboard assets. The partition size comes
+from the configured CSV. When changing the platform pin, check the image
+settings against pioarduino's `build_fs_image`. To test every selection locally
+use `python tools/verify_changed_webapps.py --host --all` with the library
+version pinned in `nightly.yml`. Release preflight runs `--all` without
+`--host` to build the actual images with PlatformIO.
+
 ## PlatformIO Details
 
 - `platformio.ini` uses `.pio.nosync` as the workspace directory.

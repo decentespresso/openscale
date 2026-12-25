@@ -67,6 +67,11 @@ def main():
         assert "python tools/test_" not in checks
         assert "node --test" not in checks
     assert "if: steps.plan.outputs.drs == 'true'\n        run: node plugins/hds-drs/test_web.cjs" in pythonContracts
+    assert "if: github.event_name == 'pull_request' && steps.plan.outputs.webapps == 'true'" in pythonContracts
+    assert "HEAD_SHA: ${{ github.sha }}" in pythonContracts
+    assert "littlefs-python==" in pythonContracts
+    assert "python tools/verify_changed_webapps.py --host" in pythonContracts
+    assert "tools/verify_changed_webapps.py" not in customWorkflow
     for job, target in (("build", "stock"), ("energy-build", "energy"), ("native-tests", "native")):
         assert f"{target}: ${{{{ steps.plan.outputs.{target} }}}}" in pythonContracts
         assert f"  {job}:\n    needs: ai-documentation\n    if: needs.ai-documentation.outputs.{target} == 'true'" in firmwareWorkflow
@@ -238,11 +243,6 @@ def main():
     assert "if: inputs.commit != '' || (github.event_name == 'pull_request' && needs.detect_plugins.outputs.custom != '[]')" in compileCustom
     assert "target: ${{ fromJSON(needs.detect_plugins.outputs.custom) }}" in compileCustom
     assert "TARGET: ${{ matrix.target }}" in compileCustom
-    assert "if: matrix.target == 'webapps'" in compileCustom
-    assert "BASE_SHA: ${{ github.event.pull_request.base.sha }}" in compileCustom
-    assert "HEAD_SHA: ${{ github.sha }}" in compileCustom
-    assert "python tools/verify_changed_webapps.py" in compileCustom
-    assert compileCustom.count("if: matrix.target != 'webapps'") == 3
     candidateScript = compileCustom.split("python - <<'PY'\n", 1)[1].split("\n          PY", 1)[0]
     for target, plugins in (("minimal", []), ("grinder", ["grind-by-weight"])):
         with tempfile.TemporaryDirectory(prefix="hds-candidate-configs-") as directory:

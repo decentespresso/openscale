@@ -68,6 +68,14 @@ jobs:
       - name: Test SofronioDRS dashboard
         if: steps.plan.outputs.drs == 'true'
         run: node plugins/hds-drs/test_web.cjs
+      - name: Pack and read back changed LittleFS images
+        if: github.event_name == 'pull_request' && steps.plan.outputs.webapps == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          python -m pip install --only-binary=:all: littlefs-python==0.17.1
+          python tools/verify_changed_webapps.py --host
       - run: |
           set -euo pipefail
           for test in tools/test_*.py; do
