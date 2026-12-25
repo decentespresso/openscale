@@ -93,10 +93,12 @@ async function checkPace(page) {
   assert.deepEqual(await page.evaluate(()=>{
     const frame = {phase:2,guide:4,trun:1,sample_ms:2000,target:50,remaining:43000,flow:3};
     const step = {seconds:45,pace_s:10,target_dg:500};
-    const rate = (changes,plan=step)=>pourRate({...frame,...changes},plan,10);
+    const rate = (changes,plan=step)=>pourRate({...frame,step:1,...changes},{steps:[plan]});
     return [rate({}),rate({remaining:35000}),rate({reached:true}),rate({guide:5}),rate({mode:1}),
-      rate({flow:0}),rate({sample_ms:null}),rate({target:150}),rate({},{...step,pace_s:0})];
-  }),[5,0,0,0,0,5,5,0,0]);
+      rate({flow:0}),rate({sample_ms:null}),rate({target:150}),rate({},{...step,pace_s:0}),
+      rate({remaining:35001,weight:12}),pourRate({...frame,step:3,target:110,remaining:100},
+        {steps:[step,{seconds:20,target_dg:0},{seconds:15,target_dg:1100}]})];
+  }),[5,0,0,0,0,5,5,0,0,5,4]);
   const views = await page.evaluate(()=>{
     const recipe = defaults.find(r=>r.name==='Hoffmann 1-Cup');
     const now = performance.now;
@@ -116,7 +118,7 @@ async function checkPace(page) {
       const dip = read(2.3,0);
       const paused = [read(2.3,0),read(2.2,-.1),read(2.2,0)];
       const missing = read(2.2,0,false);
-      const resumed = read(4.5,7);
+      const resumed = read(4.5,5);
       const reached = read(50,0);
       return {first,dip,paused,missing,resumed,reached,tones:paceLog.slice(baseline).map(p=>p.notes)};
     } finally {
@@ -125,12 +127,31 @@ async function checkPace(page) {
     }
   });
   assert.deepEqual(views.first,[true,true,'On pace','Target 5.0 g/s']);
-  assert.deepEqual(views.dip,[true,true,'Too slow','Target 5.3 g/s']);
+  assert.deepEqual(views.dip,[true,true,'Too slow','Target 5.0 g/s']);
   for (const view of views.paused) assert.deepEqual(view.slice(0,3),[true,true,'Too slow']);
   assert.deepEqual(views.missing.slice(0,3),[true,false,'No data']);
-  assert.deepEqual(views.resumed,[true,true,'On pace','Target 7.0 g/s']);
+  assert.deepEqual(views.resumed,[true,true,'On pace','Target 5.0 g/s']);
   assert.equal(views.reached[0],false);
   assert.deepEqual(views.tones,[[50,79]]);
+  const rates = await page.evaluate(()=>{
+    const step = {seconds:10,target_dg:600};
+    const measure = (points,remaining)=>{
+      const f = {guide:4,phase:2,trun:1,now:3000,sample_ms:3000,target:60,remaining,flow:0};
+      return [guidedFlow(f,step,points),pourRate({...f,step:1,weight:points.at(-1).weight_g},{steps:[step]})];
+    };
+    const pulses = (interval,gap=false)=>{
+      return Array.from({length:3000/interval+1},(_,i)=>{
+        const t = i*interval;
+        const mass = Math.floor(t/1000)*6 + Math.min(6,(t%1000)*.012);
+        return {timestamp:t,timer_elapsed_ms:t,weight_g:mass,segment:gap && t===3000 ? 1 : 0};
+      });
+    };
+    const uneven = [[800,4],[1200,8],[1700,8.2],[2070,12.2],[2550,11.9],[3000,17]]
+      .map(([timestamp,weight_g])=>({timestamp,timer_elapsed_ms:timestamp,weight_g,segment:0}));
+    return [measure(pulses(100),7000),measure(pulses(500),7000),measure(pulses(500),9500),
+      measure(pulses(100,true),7000),measure(uneven,7000)];
+  });
+  assert.deepEqual(rates,[[6,6],[6,6],[0,6],[0,6],[5.5,6]]);
 }
 
 async function checkGuidePreview(page) {

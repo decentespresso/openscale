@@ -1082,7 +1082,7 @@ index 590311fd020b863b1fa2a35e5707173fae0d0697..72a8ec40ea7eaa3f635d38e1f0132bf4
        currentMenu = displayMenu;
        currentMenuSize = getMenuSize(displayMenu);
 diff --git a/include/parameter.h b/include/parameter.h
-index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..2818ef1158f97c241b9c52c4f3d08f6ec5487706 100644
+index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..5cc220ffab58cd1020bc98dcb83bfb2fca0d5268 100644
 --- a/include/parameter.h
 +++ b/include/parameter.h
 @@ -184,6 +184,110 @@ inline bool websocketHasClients() {
@@ -1139,7 +1139,7 @@ index 5a13a7d91d6e6fd15973fd3e67b894c5b1690ac8..2818ef1158f97c241b9c52c4f3d08f6e
 +    unsigned long at;
 +    float weight;
 +  };
-+  static constexpr unsigned int capacity = 64;
++  static constexpr unsigned int capacity = 12;
 +  Sample samples[capacity];
 +  unsigned int next;
 +  unsigned int count;

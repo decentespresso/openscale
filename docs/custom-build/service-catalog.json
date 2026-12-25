@@ -439,10 +439,10 @@
       },
       "patches": {
         "v3.1.17": {
-          "sha256": "19c2de660df5576a6ed4d255bb7de51f992808b5699095fe6e3c2ae4cd6c07c2"
+          "sha256": "794ce66381a76d0dc34026ba6230c4ad0b8b5ee772b601e238896f36c4d4a473"
         },
         "v3.1.18": {
-          "sha256": "dd729a8c95fb12500d45b8e4aad53a9e8621589d333f158f642dfb05f9333072"
+          "sha256": "d2cb2a7e55120fc468c23a3d94539d38cc5944c11c3a4b27649db11220a1ba24"
         }
       },
       "assets": [
@@ -576,7 +576,7 @@
         },
         {
           "target": "apps/hds-drs/wifi/instrument.js",
-          "sha256": "680b9dc5f18dfdbe7e4eeda92a372ee505b6fe69edca437072d2dd87e72e6613"
+          "sha256": "8d8f812cc4b640691e6bcfffd8ca49534c595ba6da8e060fdd9a4ea6b160a3c8"
         },
         {
           "target": "apps/hds-drs/wifi/library.js",
@@ -588,7 +588,7 @@
         },
         {
           "target": "apps/hds-drs/wifi/motion.js",
-          "sha256": "181960aa313d4c2d627e054b0e7ad247bc92b9de482606509101a160cca26d20"
+          "sha256": "3814c15a500fd0f07ba9dd2838429e22d3ecb54da123f409b2a2d1d8558811e3"
         },
         {
           "target": "apps/hds-drs/wifi/profiles.js",
