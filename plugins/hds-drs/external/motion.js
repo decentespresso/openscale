@@ -198,7 +198,7 @@ function showGuide(f, recipe, step, weight, flow, closing) {
   const pace = drsRecipeStepPace(step);
   const rest = pace ? step.seconds - pace : 0;
   const remaining = f.remaining / 1000;
-  const reached = step.target_dg && (f.reached || f.over || weight >= step.target_dg / 10);
+  const reached = f.phase === 2 && step.target_dg && (f.reached || f.over || weight >= step.target_dg / 10);
   const waiting = !step.target_dg || reached || (rest > 0 && remaining <= rest);
   const pauseNext = !waiting && !closing && rest > 0;
   const valve = valveTime(step);
@@ -218,6 +218,10 @@ function showGuide(f, recipe, step, weight, flow, closing) {
   $('nextTime').textContent = duration ? clock(duration) : '';
   $('deltaLabel').textContent = weight > goal ? 'Over · g' : 'To target · g';
   $('delta').textContent = Math.abs(goal - weight).toFixed(1);
+  if (f.phase === 0) {
+    showPaceBar(0,flow,f.start === 1 ? 'Taring' : 'Ready','Awaiting flow');
+    return;
+  }
   if (f.status && !waiting && !closing && $('livePace').dataset.step === String(f.step)) return;
   $('livePace').dataset.step = f.step;
   const rate = closing || waiting ? 0 : pourRate(f,step,weight);
