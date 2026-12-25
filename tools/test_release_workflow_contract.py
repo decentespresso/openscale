@@ -7,6 +7,7 @@ import tempfile
 import configparser
 import re
 import textwrap
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -92,6 +93,69 @@ def testReleaseProgramPreservation(workflow):
             assert (build / name).read_bytes() == data, name
 
 
+def testReleasePreflights(workflow, ota, releaseBuild):
+    assert_contains(releaseBuild, 'needs: [resolve, preflight, custom-preflight, macos-preflight]')
+    assert_not_contains(releaseBuild, '    if:')
+    for job, name in (('preflight', 'nightly'), ('custom-preflight', 'custom-build'),
+                      ('macos-preflight', 'ota-contracts')):
+        call = workflow.split(f'\n  {job}:\n', 1)[1].split('\n\n', 1)[0]
+        assert_contains(call, 'needs: resolve')
+        assert_contains(call, f'uses: ./.github/workflows/{name}.yml')
+        assert_contains(call, 'commit: ${{ inputs.expected_commit }}')
+        assert_not_contains(call, 'secrets:')
+
+    assert_contains(ota, '  workflow_dispatch:')
+    assert_contains(ota, '  workflow_call:\n    inputs:\n      commit:\n        type: string\n        required: true')
+    assert_not_contains(ota, "python tools/test_generate_release_manifest.py")
+    headers = ota.split('\n  public-key-header-platforms:\n', 1)[1]
+    matrix = ("${{ fromJSON(github.event_name == 'pull_request' "
+              """&& '["ubuntu-latest", "windows-latest"]' || '["macos-latest"]') }}""")
+    assert_contains(' '.join(headers.split()), matrix)
+    assert_contains(headers, 'runs-on: ${{ matrix.os }}')
+    assert_contains(headers, 'ref: ${{ inputs.commit || github.sha }}')
+    assert_not_contains(headers, '    if:')
+    assert_not_contains(headers, 'continue-on-error:')
+    for script in ('tools/test_ota_public_key_header.py', 'tools/test_custom_ota_public_key_header.py',
+                   'ota_public_key_header.py'):
+        assert_contains(headers, f'python {script}')
+
+
+def testFirmwareGate(nightly):
+    assert_contains(nightly, 'needs: [ai-documentation, native-tests, build, energy-build]')
+    assert_contains(nightly, 'if: always()')
+    assert_contains(nightly, 'EVENT: ${{ github.event_name }}')
+    gate = nightly.split('\n  release-ready:\n', 1)[1].split("python - <<'PY'\n", 1)[1]
+    gate = compile(textwrap.dedent(gate.rsplit('\n          PY', 1)[0]), "nightly.yml:release-ready", "exec")
+
+    def accepts(event, results):
+        with patch.object(os, "environ", {"RESULTS": json.dumps(results), "EVENT": event}):
+            try:
+                exec(gate, {})
+            except SystemExit as error:
+                return error.code in (None, 0)
+        return True
+
+    targets = {"native-tests": "native", "build": "stock", "energy-build": "energy"}
+    for event, selected in (
+        ("workflow_dispatch", set(targets)),
+        ("push", {"native-tests", "build"}),
+        ("pull_request", {"native-tests"}),
+        ("pull_request", {"native-tests", "build"}),
+        ("pull_request", {"native-tests", "energy-build"}),
+        ("pull_request", set(targets)),
+        ("pull_request", set()),
+    ):
+        results = {job: {"result": "success" if job in selected else "skipped"} for job in targets}
+        results["ai-documentation"] = {
+            "result": "success",
+            "outputs": {key: str(job in selected and event == "pull_request").lower() for job, key in targets.items()},
+        }
+        for job in results:
+            for result in ("success", "failure", "cancelled", "skipped"):
+                changed = {**results, job: {**results[job], "result": result}}
+                assert accepts(event, changed) == (changed == results), (event, changed)
+
+
 def main():
     config = CONFIG.read_text(encoding="utf-8")
     text = WORKFLOW.read_text(encoding="utf-8")
@@ -155,12 +219,9 @@ def main():
     assert_before(text, "verifyManifestSignature release-files/manifest.json", "gh release create")
     assert_before(text, "release-files/manifest.sig", "release-files/manifest.json")
     publish = (ROOT / ".github/workflows/publish-release.yml").read_text(encoding="utf-8")
-    assert_contains(text, 'needs: [resolve, preflight, custom-preflight]')
     releaseBuild = text.split('\n  build-and-release:\n', 1)[1].split('\n    steps:\n', 1)[0]
+    testReleasePreflights(text, ota, releaseBuild)
     assert_contains(releaseBuild, 'UV_CONSTRAINT: ${{ github.workspace }}/constraints-pioarduino.txt')
-    assert_contains(text, 'uses: ./.github/workflows/nightly.yml')
-    assert_contains(text, 'uses: ./.github/workflows/custom-build.yml')
-    assert text.count('commit: ${{ inputs.expected_commit }}') >= 2
     assert_contains(text, 'test "$TAG_COMMIT" = "$EXPECTED_COMMIT"')
     assert_contains(text, 'if [ "$PREVIOUS_TAG" != "$EXPECTED_PREVIOUS_TAG" ]')
     for workflow in (text, publish):
@@ -174,18 +235,9 @@ def main():
     assert_contains(nightly, 'workflow_call:')
     assert nightly.count('ref: ${{ inputs.commit || github.sha }}') == 4
     testPreflightArtifactSha(nightly)
-    assert_contains(nightly, 'needs: [ai-documentation, native-tests, build, energy-build]')
-    assert_contains(nightly, 'if: always()')
+    testFirmwareGate(nightly)
+    assert_contains(nightly, 'for test in tools/test_*.py; do')
     assert_contains(nightly, 'node --test cloudflare/custom-build-worker/test/*.test.mjs')
-    gate = nightly.split('\n  release-ready:\n', 1)[1].split("python - <<'PY'\n", 1)[1]
-    gate = textwrap.dedent(gate.rsplit('\n          PY', 1)[0])
-    jobs = ('ai-documentation', 'native-tests', 'build', 'energy-build')
-    for changedJob in jobs:
-        for result in ('success', 'failure', 'cancelled', 'skipped'):
-            results = {job: {'result': result if job == changedJob else 'success'} for job in jobs}
-            checked = subprocess.run([sys.executable, '-c', gate], capture_output=True, text=True,
-                                     env={**os.environ, 'RESULTS': json.dumps(results)})
-            assert (checked.returncode == 0) == (result == 'success'), (changedJob, result, checked.stderr)
     assert_not_contains(text, "git rev-parse ${{ github.event.inputs.tag }}")
     assert_not_contains(text, "gh release create ${{ github.event.inputs.tag }}")
     assert_not_contains(text, '--tag "${{ github.event.inputs.tag }}"')
