@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en" data-dark="true">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#161816">
+  <meta name="description" content="Pour-over and espresso recipes, live weight and flow, and brew history for the HDS scale.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <title>SofronioDRS · Brew</title>
+  <link rel="stylesheet" href="brew.css">
+  <link rel="stylesheet" href="motion.css">
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <strong class="brand"><svg aria-hidden="true" viewBox="0 0 40 42"><path d="M6 9h28L24 27h-8ZM12 10l6 16m10-16-6 16M5 32h30M12 37h16M20 2v3"/></svg>Sofronio<span>DRS</span></strong>
+      <div class="tools">
+        <button id="theme" title="Toggle theme" aria-label="Toggle theme"></button>
+        <button id="settings" title="Settings" aria-label="Settings"><svg><use href="icons.svg#settings-2"/></svg></button>
+        <button id="connect" class="primary" aria-label="Connect" title="Connect"><svg><use href="icons.svg#bluetooth"/></svg><span>Connect</span></button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <nav id="modes" aria-label="Workspace"></nav>
+    <section id="recovery" hidden aria-label="Unsaved brew">
+      <div role="alert"><strong>Brew not saved</strong><span id="unsavedBrew"></span></div>
+      <div class="tools">
+        <button id="retrySave"><svg aria-hidden="true"><use href="icons.svg#rotate-ccw"/></svg>Retry</button>
+        <button id="rescueExport"><svg aria-hidden="true"><use href="icons.svg#download"/></svg>Export JSON</button>
+        <button id="discardBrew" aria-label="Discard unsaved brew" title="Discard unsaved brew"><svg aria-hidden="true"><use href="icons.svg#trash-2"/></svg></button>
+      </div>
+    </section>
+    <section id="workspace"></section>
+    <section id="instrument" hidden>
+      <div class="spread">
+        <div><small id="liveState" role="status"></small><h1 id="runTitle"></h1></div>
+        <div class="tools liveTools">
+          <button id="signal"></button>
+          <button id="liveCues" aria-label="Brew cues" title="Brew cues"><svg aria-hidden="true"><use href="icons.svg#bell"/></svg></button>
+        </div>
+      </div>
+      <div class="instrumentGrid">
+        <div class="meters">
+          <div class="readings">
+            <div><small>Weight · g</small><strong id="weight"></strong></div>
+            <div><small>Timer</small><strong id="timer"></strong></div>
+            <div><small>Flow · g/s</small><strong id="flow"></strong></div>
+            <div><small id="deltaLabel">To target · g</small><strong id="delta"></strong></div>
+          </div>
+          <div id="guidance">
+            <div id="vessel"></div>
+            <div class="stage">
+              <small id="stepLabel"></small>
+              <div class="spread"><b id="cue" role="status"></b><b id="countdown"></b></div>
+              <div class="spread"><span id="detail"></span>
+                <span id="upcoming"><small>Up next</small><svg aria-hidden="true"><use href="icons.svg#arrow-right"/></svg>
+                  <span id="next"></span><span id="nextTime"></span></span>
+              </div>
+              <div id="progress" aria-hidden="true"></div>
+            </div>
+          </div>
+          <div id="livePace" hidden>
+            <strong id="paceStatus" role="status"></strong>
+            <div id="paceTrack" aria-hidden="true"><i></i></div>
+            <span id="paceGoal"></span>
+          </div>
+          <div class="chart"><canvas id="graph" aria-label="Recorded weight and flow against device time"></canvas></div>
+          <div class="legend"><span>Weight</span><span>Flow</span><span id="reference">Reference</span></div>
+        </div>
+        <aside id="sequence"></aside>
+      </div>
+      <div class="spread" id="foot">
+        <div id="comparison"></div>
+        <button id="stop" class="danger"><svg><use href="icons.svg#square"/></svg>Stop recording</button>
+        <button id="done" class="primary" hidden>Done<svg><use href="icons.svg#check"/></svg></button>
+      </div>
+    </section>
+  </main>
+  <dialog id="dialog" aria-labelledby="modalTitle">
+    <div class="spread"><h2 id="modalTitle"></h2><button id="close" title="Close" aria-label="Close"><svg><use href="icons.svg#x"/></svg></button></div>
+    <section id="modal"></section>
+    <p role="alert" id="error"></p>
+  </dialog>
+  <dialog id="deleteDialog" aria-labelledby="deleteTitle" aria-describedby="deleteMessage">
+    <h2 id="deleteTitle"></h2>
+    <p id="deleteMessage"></p>
+    <form method="dialog" class="tools">
+      <button value="cancel" autofocus>Cancel</button>
+      <button id="acceptDelete" value="delete" class="danger"><svg aria-hidden="true"><use href="icons.svg#trash-2"/></svg><span></span></button>
+    </form>
+  </dialog>
+  <div id="notice" role="status"></div>
+  <script defer src="shared/recording.js"></script>
+  <script defer src="shared/history.js"></script>
+  <script defer src="shared/trace-file.js"></script>
+  <script defer src="shared/recipes.js"></script>
+  <script defer src="shared/ghost.js"></script>
+  <script defer src="shared/drs-targets.js"></script>
+  <script defer src="shared/flow-practice.js"></script>
+  <script defer src="bluetooth.js"></script>
+  <script defer src="simulator.js"></script>
+  <script defer src="profiles.js"></script>
+  <script defer src="motion.js"></script>
+  <script defer src="collection.js"></script>
+  <script defer src="pour-overs.js"></script>
+  <script defer src="library.js"></script>
+  <script defer src="scaling.js"></script>
+  <script defer src="discovery.js"></script>
+  <script defer src="espresso.js"></script>
+  <script defer src="instrument.js"></script>
+  <script defer src="brew.js"></script>
+</body>
+</html>
