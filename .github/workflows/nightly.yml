@@ -12,12 +12,21 @@ on:
       - main
   pull_request:
 
+concurrency:
+  group: firmware-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   ai-documentation:
     name: Python contracts
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      stock: ${{ steps.plan.outputs.stock }}
+      native: ${{ steps.plan.outputs.native }}
+      energy: ${{ steps.plan.outputs.energy }}
+      layouts: ${{ steps.plan.outputs.layouts }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -25,6 +34,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Create prospective release tag
+        if: inputs.commit == ''
         run: |
           if ! git show-ref --verify --quiet refs/tags/v3.1.14; then
             git tag v3.1.14 "${{ github.sha }}"
@@ -46,9 +56,38 @@ jobs:
           python-version: "3.11"
       - name: Install catalog dependencies
         run: python -m pip install --requirement requirements-custom-build.txt
+      - name: Select firmware checks
+        id: plan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RELEASE_COMMIT: ${{ inputs.commit }}
+        run: python tools/ci_build_plan.py
       - uses: actions/setup-node@v6
         with:
           node-version: "22"
+      - name: Test SofronioDRS dashboard
+        if: steps.plan.outputs.drs == 'true'
+        run: node plugins/hds-drs/test_web.cjs
+      - name: Test DRS workflows and history
+        if: steps.plan.outputs.drs == 'true'
+        run: |
+          node plugins/hds-drs/test_dashboard_boot.cjs
+          node plugins/hds-drs/test_recipes.cjs
+          node plugins/hds-drs/test_recipe_plan.cjs
+          node plugins/hds-drs/test_ghost.cjs
+          node plugins/hds-drs/test_flow_practice.cjs
+          node plugins/hds-drs/test_practice_lifecycle.cjs
+          node plugins/hds-drs/test_weight_targets.cjs
+          node plugins/hds-drs/test_recorder_reconnect.cjs
+          node plugins/hds-drs/test_history_capture.cjs
+      - name: Pack and read back changed LittleFS images
+        if: github.event_name == 'pull_request' && steps.plan.outputs.webapps == 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          python -m pip install --only-binary=:all: littlefs-python==0.17.1
+          python tools/verify_changed_webapps.py --host
       - run: |
           set -euo pipefail
           for test in tools/test_*.py; do
@@ -57,6 +96,8 @@ jobs:
           node --test cloudflare/custom-build-worker/test/*.test.mjs
 
   native-tests:
+    needs: ai-documentation
+    if: needs.ai-documentation.outputs.native == 'true'
     name: Native unit tests
     runs-on: ubuntu-latest
     permissions:
@@ -73,10 +114,28 @@ jobs:
         run: python -m pip install --requirement requirements-platformio.txt
       - name: Run host-side tests
         run: pio test -e native
+      - name: Check About and App Text layouts
+        if: needs.ai-documentation.outputs.layouts == 'true'
+        run: |
+          python - <<'PY'
+          import configparser
+          import subprocess
+          config = configparser.ConfigParser(interpolation=None)
+          config.read("platformio.ini")
+          libraries = config["env:esp32s3"]["lib_deps"].splitlines()
+          u8g2, = (lib for lib in libraries if lib.startswith("olikraus/U8g2 @ "))
+          subprocess.run(["pio", "pkg", "install", "-e", "native", "--no-save", "--library", u8g2], check=True)
+          PY
+          python tools/check_about_layout.py .pio.nosync/libdeps/native/U8g2/src/clib
+          python tools/check_app_text_layout.py .pio.nosync/libdeps/native/U8g2/src/clib
 
   build:
-    name: firmware (esp32s3, esp32s3-no-grinder)
+    needs: ai-documentation
+    if: needs.ai-documentation.outputs.stock == 'true'
+    name: firmware (esp32s3)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     env:
       UV_CONSTRAINT: ${{ github.workspace }}/constraints-pioarduino.txt
 
@@ -112,7 +171,14 @@ jobs:
           pio run -e esp32s3
           mkdir -p .pio.nosync/artifacts/esp32s3
           cp .pio.nosync/build/esp32s3/{firmware.bin,bootloader.bin,partitions.bin} .pio.nosync/artifacts/esp32s3/
-          pio run -e esp32s3-no-grinder
+
+      - name: Build without grinder
+        if: inputs.commit != ''
+        run: pio run -e esp32s3-no-grinder
+
+      - name: Build stock filesystem and record dependencies
+        run: |
+          set -euo pipefail
           pio run -e esp32s3 -t buildfs
           cp .pio.nosync/build/esp32s3/littlefs.bin .pio.nosync/artifacts/esp32s3/
           pio --version > .pio.nosync/build/esp32s3/dependencies.txt
@@ -161,9 +227,25 @@ jobs:
           name: HDS-dependencies-esp32s3-${{ steps.slugify.outputs.sha }}
           path: .pio.nosync/build/esp32s3/dependencies.txt
 
+      - name: Install release fixture dependencies
+        if: inputs.commit != ''
+        run: python -m pip install --requirement requirements-custom-build.txt
+
+      - name: Build multi-webapp filesystem fixture
+        if: inputs.commit != ''
+        run: python tools/test_webapp_contract.py --buildfs
+
+      - name: Build all webapp filesystems
+        if: inputs.commit != ''
+        run: python tools/verify_changed_webapps.py --all
+
   energy-build:
+    needs: ai-documentation
+    if: needs.ai-documentation.outputs.energy == 'true'
     name: firmware (esp32s3-energy-menu)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     env:
       UV_CONSTRAINT: ${{ github.workspace }}/constraints-pioarduino.txt
 
@@ -204,10 +286,21 @@ jobs:
     steps:
       - env:
           RESULTS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
         run: |
           python - <<'PY'
           import json
           import os
           results = json.loads(os.environ["RESULTS"])
-          assert all(job["result"] == "success" for job in results.values()), results
+          event = os.environ["EVENT"]
+          expected = dict.fromkeys(("ai-documentation", "native-tests", "build", "energy-build"), "success")
+          if event == "pull_request":
+              plan = results["ai-documentation"]["outputs"]
+              for job, target in (("native-tests", "native"), ("build", "stock"), ("energy-build", "energy")):
+                  expected[job] = {"true": "success", "false": "skipped"}[plan[target]]
+          elif event == "push":
+              expected["energy-build"] = "skipped"
+          actual = {name: job["result"] for name, job in results.items()}
+          if actual != expected:
+              raise SystemExit(f"Expected {expected}, got {actual}")
           PY
