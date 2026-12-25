@@ -55,6 +55,8 @@ bool b_showChargingUI=false, b_is_charging=true, b_ble_enabled=true, b_chargingO
 bool b_softSleep=false, b_u8g2Sleep=true, b_shutdownFailBle=false;
 bool b_screenFlipped=false;
 bool b_websocketLowPowerEnabled=false, b_buttonChordSuppressUntilRelease=false;
+bool usbWakeChordPending=false;
+unsigned long usbWakePressedAt=0;
 bool b_menuCirclePressPending=false, b_menuSquarePressPending=false;
 bool b_menuCircleLongHandled=false, b_menuSquareLongHandled=false;
 bool b_debug=false, b_about=false, b_adc_recovery_active=false;
@@ -190,6 +192,7 @@ void testWakeClicks(bool display, int quickBoot, int pin) {
   clockMs=65500;
   tap(pin, quickBoot ? 1000 : 60);
   assert(GPIO_power_on_with==pin && !b_powerOff && sampledPresses==0);
+  assert(!usbWakeChordPending && !b_buttonChordSuppressUntilRelease);
   assert(!u8g2.powerSave && !b_u8g2Sleep);
   assert(buttonCircle.getLastButtonState()==HIGH && buttonSquare.getLastButtonState()==HIGH);
   assert(config1.getDebounceDelay()==20);
@@ -227,19 +230,47 @@ void testUsbCommands(bool display, int quickBoot) {
   usbSet();
   assert(remoteTares==1 && timerToggles==1);
 }
-void testMenuChord(bool display, int quickBoot) {
+void testMenuChord(bool display, int quickBoot, int firstPin, unsigned long leadMs) {
   boot(display, quickBoot);
+  pins[firstPin]=LOW;
+  poll(leadMs);
+  assert(!b_menu && !b_powerOff);
+  if (leadMs>=1000 || (leadMs>=60 && quickBoot==0)) assert(!chargingUiActive());
   pins[BUTTON_CIRCLE]=pins[BUTTON_SQUARE]=LOW;
-  poll(510);
+  poll(500);
+  assert(!b_menu);
+  if (leadMs>1000) {
+    poll(600);
+    pins.fill(HIGH);
+    poll(50);
+    assert(!b_menu && !b_powerOff && !usbWakeChordPending && !menuChordPressedAt);
+    assert(!menuMoves && !menuSelects && !sampledPresses);
+    return;
+  }
+  poll(1);
   assert(b_menu && !chargingUiActive() && !u8g2.powerSave && !b_powerOff);
   assert(currentMenu==mainMenu && currentSelection==mainMenu[0]);
+  pins[firstPin]=HIGH;
+  poll(60);
   pins.fill(HIGH);
   poll(50);
+  assert(!usbWakeChordPending && !b_buttonChordSuppressUntilRelease);
   assert(menuMoves==0 && menuSelects==0 && sampledPresses==0);
   tap(BUTTON_CIRCLE);
   assert(menuMoves==1 && menuSelects==0 && !b_powerOff);
   tap(BUTTON_SQUARE);
   assert(menuMoves==1 && menuSelects==1 && !b_powerOff);
+}
+void testInterruptedChord(bool display, int quickBoot) {
+  boot(display, quickBoot);
+  pins[BUTTON_CIRCLE]=LOW;
+  poll(300);
+  tap(BUTTON_SQUARE,450);
+  tap(BUTTON_SQUARE,100);
+  pins[BUTTON_CIRCLE]=HIGH;
+  poll(50);
+  assert(!b_menu && !b_powerOff && !usbWakeChordPending && !menuChordPressedAt);
+  assert(!sampledPresses && !menuMoves && !menuSelects);
 }
 void showPrompt() {
   const uint8_t message[]={1,'A','d','d',' ','G','i','n'};
@@ -273,7 +304,10 @@ int main() {
     for (int quickBoot : {0,500}) {
       for (int pin : {BUTTON_CIRCLE,BUTTON_SQUARE}) testWakeClicks(display,quickBoot,pin);
       testUsbCommands(display,quickBoot);
-      testMenuChord(display,quickBoot);
+      testInterruptedChord(display,quickBoot);
+      for (int firstPin : {BUTTON_CIRCLE,BUTTON_SQUARE}) {
+        for (auto leadMs : {0,60,250,600,950,999,1000,1001,2000}) testMenuChord(display,quickBoot,firstPin,leadMs);
+      }
       testAppTextWake(display,quickBoot);
     }
   }

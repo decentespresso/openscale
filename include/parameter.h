@@ -515,6 +515,8 @@ int GPIO_power_on_with = -1;
 unsigned long t_power_on_button = 0;  // Variable to store the timestamp when the button is pressed
 bool b_button_pressed = false;        // Boolean flag to indicate whether the button is currently pressed
 bool b_buttonChordSuppressUntilRelease = false;
+bool usbWakeChordPending = false;
+unsigned long usbWakePressedAt = 0;
 unsigned long menuChordPressedAt = 0;
 #if HDS_ENABLE_HDS_DRS
 bool drsMenuDirectEntry = false;

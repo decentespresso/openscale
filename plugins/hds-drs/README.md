@@ -278,8 +278,12 @@ show **Confirm Stop**. Confirm the grinder has stopped before retrying.
 
 ### Standalone brewing on `main` and `v3.2.0`
 
-Hold both buttons for half a second to open the quick menu on battery or
-USB. Tap Circle to move forward or hold it to go back one item. Tap
+While weighing on battery or USB, hold both buttons for half a second to
+open the quick menu. In USB standby after **Off**, the same gesture opens
+**HDS Setup** instead. Hold either button, press the other within one
+second and keep both down for half a second. You don't need to disable DRS.
+
+Tap Circle to move forward or hold it to go back one item. Tap
 Square to choose. Hold Square or both buttons to go back one level.
 The bright strips at the edges of the OLED show which buttons are down.
 

@@ -44,6 +44,7 @@ unsigned long now = 0, releaseAt = 0;
 int pins[] = {HIGH, HIGH, HIGH};
 int presses[3] = {}, releases[3] = {}, doubles[3] = {}, longs[3] = {};
 bool b_ota = false, b_buttonChordSuppressUntilRelease = false;
+bool usbWakeChordPending = false;
 constexpr unsigned long DEFAULT_SIGNAL_TIMEOUT_MS = 300;
 bool b_menu, b_calibration, b_softSleep, b_usbLinked, charging, remoteTare;
 bool b_bootTare, b_bootFreshTarePending, b_adc_recovery_active;
