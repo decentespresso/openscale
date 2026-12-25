@@ -823,7 +823,7 @@ void sendWebsocketWeightAll(float grams, unsigned long ms) {
                                drs.weight, drs.flow, drs.ratio, drs.dose,
                                drs.timer, drs.timerRunning, static_cast<unsigned long>(drs.shotTiming.id),
                                static_cast<int>(drs.shotPhase),
-                               websocketDrsMillis(sampleTime, drs.shotTiming.sampleValid, drs.shotTiming.sampleMs),
+                               websocketDrsMillis(sampleTime, drsHasTraceSample(drs.shotTiming), drs.shotTiming.sampleMs),
                                websocketDrsGuide(guide, drs.guide), websocketDrsStart(drs.start),
                                static_cast<unsigned long>(drs.guideRevision));
 #else

@@ -272,8 +272,12 @@ struct DrsShotTiming {
   bool fallingSample;
 };
 
+inline bool drsHasTraceSample(const DrsShotTiming &timing) {
+  return timing.sampleValid || timing.fallingSample;
+}
+
 inline uint32_t drsBleSampleMs(const DrsShotTiming &timing) {
-  return timing.sampleValid || timing.fallingSample ? timing.sampleMs : UINT32_MAX;
+  return drsHasTraceSample(timing) ? timing.sampleMs : UINT32_MAX;
 }
 
 struct DrsStatusSnapshot {

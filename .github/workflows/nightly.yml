@@ -68,6 +68,18 @@ jobs:
       - name: Test SofronioDRS dashboard
         if: steps.plan.outputs.drs == 'true'
         run: node plugins/hds-drs/test_web.cjs
+      - name: Test DRS workflows and history
+        if: steps.plan.outputs.drs == 'true'
+        run: |
+          node plugins/hds-drs/test_dashboard_boot.cjs
+          node plugins/hds-drs/test_recipes.cjs
+          node plugins/hds-drs/test_recipe_plan.cjs
+          node plugins/hds-drs/test_ghost.cjs
+          node plugins/hds-drs/test_flow_practice.cjs
+          node plugins/hds-drs/test_practice_lifecycle.cjs
+          node plugins/hds-drs/test_weight_targets.cjs
+          node plugins/hds-drs/test_recorder_reconnect.cjs
+          node plugins/hds-drs/test_history_capture.cjs
       - name: Pack and read back changed LittleFS images
         if: github.event_name == 'pull_request' && steps.plan.outputs.webapps == 'true'
         env:
