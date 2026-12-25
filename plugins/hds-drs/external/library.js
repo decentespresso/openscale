@@ -1,0 +1,410 @@
+const historyDb = makeDrsHistory();
+const presets = drsRecipePresets.map(validateDrsRecipe);
+const photos = ['hoffmann.webp', 'kasuya.webp', 'howell.webp'];
+const collection = new Map(brewCollection.pour_over.map(entry =>
+  [readDrsRecipeFile(JSON.stringify(entry.document)), entry]));
+const leverProfiles = brewCollection.espresso;
+const isEspresso = r => leverProfiles.includes(r);
+const pourRecipes = [...presets, ...collection.keys()];
+const defaults = [...pourRecipes, ...leverProfiles];
+const recipeKey = r => defaults.includes(r) ? r : 'saved:' + r.name;
+
+function sources(entry) {
+  const link = (url, label) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`;
+  const guides = entry.sources || [entry.source];
+  const guideLinks = guides.map((url,i) => link(url, 'Guide ' + (i + 1))).join(' · ');
+  if (onScale) return `<details class="sources"><summary>Brewing guides</summary>
+    <p>${esc(entry.adaptation)}</p>${guideLinks}</details>`;
+  const { photo } = entry;
+  const credit = photo.source
+    ? link(photo.source, 'Photo: ' + photo.credit) + ' · ' + link(photo.license_url, photo.license)
+    : esc(photo.credit);
+  return `<details class="sources"><summary>Guide &amp; image credits</summary>
+    <p>${esc(entry.adaptation)}</p>
+    ${guideLinks} ·
+    ${credit}</details>`;
+}
+
+async function photo(name, blob) {
+  const db = await new Promise((resolve, reject) => {
+    const req = indexedDB.open('sofronio-photos', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('photos');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('photos', blob === undefined ? 'readonly' : 'readwrite');
+    const store = tx.objectStore('photos');
+    const request = blob ? store.put(blob, name) : blob === null ? store.delete(name) : store.get(name);
+    tx.oncomplete = () => resolve(request.result);
+    tx.onabort = () => reject(tx.error);
+    db.close();
+  });
+}
+
+async function shrink(file) {
+  if (!/^image\/(jpeg|png|webp|heic|heif|avif)$/.test(file.type) || file.size > 20000000) {
+    throw new Error('Choose a photo under 20 MB.');
+  }
+  const image = await createImageBitmap(file);
+  const canvas = document.createElement('canvas');
+  const factor = Math.min(1, 1200 / Math.max(image.width, image.height));
+  canvas.width = Math.max(1, image.width * factor);
+  canvas.height = Math.max(1, image.height * factor);
+  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+  image.close();
+  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) :
+    reject(new Error('Photo could not be resized.')), 'image/jpeg', 0.84));
+}
+
+function showPhoto(art, recipe) {
+  const plot = art.querySelector('.plot');
+  const axis = plot.querySelector('.axis');
+  art.classList.add('hasPhoto');
+  plot.remove();
+  if (art.classList.contains('detail')) {
+    const trace = plot.querySelector('.trace');
+    if (isEspresso(recipe)) axis.lastElementChild.remove();
+    else axis.remove();
+    if (trace.childElementCount) {
+      trace.classList.add(coverFor(recipe).color);
+      art.parentElement.querySelector('.facts').append(trace);
+    }
+    return;
+  }
+  if (isEspresso(recipe) && !recipe.pace_s) axis.firstElementChild.remove();
+  for (const label of axis.children) label.prepend(' \u00b7 ');
+  art.closest('.recipe').querySelector('.caption small').append(axis);
+}
+
+function bindPhotos(recipes) {
+  workspace.querySelectorAll('[data-photo]').forEach(image => bindPhoto(image, recipes));
+}
+
+async function bindPhoto(image, recipes) {
+  if (image.dataset.requested) return;
+  image.dataset.requested = 'true';
+  const recipe = recipes[+image.dataset.photo];
+  const entry = isEspresso(recipe) ? recipe : collection.get(recipe);
+  const asset = entry?.photo?.file || photos[presets.indexOf(recipe)];
+  const file = defaults.includes(recipe) ? null : await photo(recipe.name).catch(() => null);
+  if (!image.isConnected || (!asset && !file)) return;
+  const url = asset || URL.createObjectURL(file);
+  image.onload = image.onerror = event => {
+    if (file) URL.revokeObjectURL(url);
+    if (event.type === 'load' && image.isConnected) showPhoto(image.closest('.art'), recipe);
+  };
+  image.src = url;
+}
+
+function download(name, text) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([text], { type: name.endsWith('.csv') ? 'text/csv' : 'application/json' }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+}
+
+function importFile(accept, limit, consume) {
+  const file = document.createElement('input');
+  file.type = 'file';
+  file.accept = accept;
+  file.onchange = safe(async () => {
+    if (!file.files.length) return;
+    if (file.files[0].size > limit) throw new Error('File too large.');
+    await consume(await file.files[0].text());
+  });
+  file.click();
+}
+
+const water = r => Math.max(...r.steps.map(s => s.target_dg)) / 10;
+function pours(r) {
+  const count = r.steps.filter(s => s.target_dg).length;
+  return count + (count === 1 ? ' pour' : ' pours');
+}
+const duration = r => r.steps.reduce((sum, s) => sum + s.seconds, 0);
+const recipeTime = r => r.timing === 'time' ? clock(duration(r)) : 'By weight';
+const facts = r => `<div class="facts"><span>${icon('coffee')}${r.dose_dg / 10} g</span>
+  <span>${icon('droplet')}${water(r)} g</span><span>${icon('timer')}${recipeTime(r)}</span></div>`;
+
+function recipePlan(r) {
+  return drsBuildRecipePlan({ ...r, steps: r.steps.map(s => ({ ...s, pace_s: drsRecipeStepPace(s) })) });
+}
+
+function stepsList(r) {
+  return r.steps.map((s, i) => `<li><span>${i + 1}</span><b>${esc(s.cue || (s.target_dg ? 'Pour' : 'Wait'))}</b>
+    <span>${s.target_dg ? s.target_dg / 10 + ' g' : ''}</span><span>${s.seconds ? clock(s.seconds) : 'Auto'}</span></li>`).join('');
+}
+
+let recipeFilters = {};
+const recipeDose = r => isEspresso(r) ? r.settings.espresso : r.dose_dg / 10;
+
+function brewerName(r) {
+  const brewer = r.prep?.brewer || 'Unspecified';
+  if (isEspresso(r)) return brewer.split(',')[0];
+  return ['Hario V60','Hario Switch','Chemex','Kalita Wave','Origami','Orea V3','Orea V4','Pour-over dripper']
+    .find(name => brewer.startsWith(name)) || brewer;
+}
+
+function recipeCaption(r) {
+  if (isEspresso(r)) return 'Manual espresso · 1:' + r.settings.ratio;
+  return (defaults.includes(r) ? '' : 'Mine · ') + pours(r) + ' · 1:' + (water(r) / recipeDose(r)).toFixed(1);
+}
+
+function recipeGroup(recipes, name, matches) {
+  const options = recipes.map((r,i) => matches(r) ?
+    `<option value="${i}">${esc(r.name)}${defaults.includes(r) ? '' : ' · Mine'}</option>` : '').join('');
+  return options ? `<optgroup label="${esc(name)}">${options}</optgroup>` : '';
+}
+
+async function bindPourPicker() {
+  const picker = $('pourRecipe');
+  const manual = workspace.querySelector('.setup');
+  const recipes = [...pourRecipes];
+  for (const brewer of new Set(recipes.map(brewerName))) {
+    picker.insertAdjacentHTML('beforeend', recipeGroup(recipes, brewer, r => brewerName(r) === brewer));
+  }
+  function showPour() {
+    workspace.querySelector('.setup, .preparation').remove();
+    if (mode === 'Practice') return showSetup();
+    if (picker.value !== '') return showPreparation(recipes[picker.value]);
+    workspace.append(manual);
+    updateSetup();
+  }
+  picker.onchange = showPour;
+  click('practice', () => {
+    if (busy) return;
+    const active = mode !== 'Practice';
+    mode = active ? 'Practice' : 'Pour-over';
+    $('practice').setAttribute('aria-pressed', active);
+    picker.disabled = active;
+    showPour();
+  });
+  const saved = await drsBrowserRecipes.read();
+  if (!picker.isConnected || !saved.length) return;
+  recipes.push(...saved);
+  picker.insertAdjacentHTML('beforeend', recipeGroup(recipes, 'My recipes', r => !defaults.includes(r)));
+}
+
+function showRecipes(recipes) {
+  $('filter').setAttribute('aria-pressed', Object.values(recipeFilters).some(Boolean));
+  const group = (name, matches) => recipeGroup(recipes, name, matches);
+  $('shelf').innerHTML = `<div class="deck" role="region" aria-roledescription="carousel" aria-label="Recipes">
+      <div id="covers">${recipes.map((r, i) =>
+        `<button class="recipe" data-i="${i}">
+          ${recipeArt(r, false, i)}
+          <span class="caption"><small>${recipeCaption(r)}</small>
+          <strong>${esc(r.name)}</strong></span></button>`).join('')}</div>
+      <div class="paging">${action('prev','arrow-left','Previous recipe')}
+        <select id="picker" aria-label="Choose recipe">
+          ${group('Scale presets',r => presets.includes(r))}${group('Web recipes',r => collection.has(r))}
+          ${group('Manual espresso',isEspresso)}${group('My recipes',r => !defaults.includes(r))}
+        </select>
+        <span id="position" aria-live="polite"></span>${action('nextRecipe','arrow-right','Next recipe')}</div>
+    </div><div class="selection"><div id="plan"></div><div id="totals"></div>
+      ${action('prepare','arrow-right','Prepare',true)}</div>`;
+  bindCovers(recipes);
+  $('prev').disabled = $('nextRecipe').disabled = recipes.length === 1;
+}
+
+const recipeAmount = r => isEspresso(r) ? r.target_g : water(r);
+
+function matchingRecipes(recipes, {method, brewer, dose, amount}) {
+  const within = (value, range) => !range || (value >= range[0] && value <= range[1]);
+  return recipes.filter(r =>
+    (!method || method === (isEspresso(r) ? 'espresso' : 'pour')) &&
+    (!brewer || brewer === brewerName(r)) &&
+    within(recipeDose(r), dose) && within(recipeAmount(r), amount));
+}
+
+function weightRange(id, label, values, previous, preview) {
+  const weights = [...new Set(values)].sort((a,b) => a-b);
+  const last = weights.length - 1;
+  const field = $(id);
+  field.innerHTML = `<div class="spread"><span id="${id}Label">${label}</span><b></b></div>
+    <div class="rangeTrack">
+      <input type="range" min="0" max="${last}" aria-label="Minimum ${label.toLowerCase()}">
+      <input type="range" min="0" max="${last}" aria-label="Maximum ${label.toLowerCase()}">
+    </div>`;
+  const [low, high] = field.querySelectorAll('input');
+  const matches = weights.filter(g => previous && g >= previous[0] && g <= previous[1]);
+  low.value = matches.length ? weights.indexOf(matches[0]) : 0;
+  high.value = matches.length ? weights.indexOf(matches.at(-1)) : last;
+  low.disabled = high.disabled = !last;
+  function update() {
+    const min = low.valueAsNumber, max = high.valueAsNumber;
+    field.style.setProperty('--low',last ? min / last : 0);
+    field.style.setProperty('--high',last ? max / last : 1);
+    low.setAttribute('aria-valuetext',weights[min] + ' g');
+    high.setAttribute('aria-valuetext',weights[max] + ' g');
+    field.querySelector('b').textContent = (min === max ? weights[min] : weights[min] + ' \u2013 ' + weights[max]) + ' g';
+  }
+  field.oninput = event => {
+    if (low.valueAsNumber > high.valueAsNumber) event.target.value = event.target === low ? high.value : low.value;
+    update();
+    preview();
+  };
+  update();
+  return () => low.valueAsNumber === 0 && high.valueAsNumber === last ? null : [weights[low.value],weights[high.value]];
+}
+
+function filterRecipes(recipes) {
+  modal('Filter recipes', `<div id="filters" class="stack">
+    <div id="methods" role="group" aria-label="Brew method">
+      <label><input type="radio" name="method" value="">All</label>
+      <label><input type="radio" name="method" value="pour">Pour-over</label>
+      <label><input type="radio" name="method" value="espresso">Espresso</label>
+    </div>
+    <label>Brewer<select id="byBrewer"></select></label>
+    <div id="byDose" class="weightRange" role="group" aria-labelledby="byDoseLabel"></div>
+    <div id="byWater" class="weightRange" role="group" aria-labelledby="byWaterLabel"></div>
+    <div class="spread">${action('resetFilters','rotate-ccw','Clear filters')}
+      <button class="primary" id="applyFilters" aria-live="polite"></button></div></div>`);
+  const methods = $('methods').querySelectorAll('input');
+  for (const input of methods) input.checked = input.value === (recipeFilters.method || '');
+  const method = () => $('methods').querySelector(':checked').value;
+  const brewer = $('byBrewer');
+  let dose, amount;
+  const selection = () => ({method:method(), brewer:brewer.value, dose:dose(), amount:amount()});
+  function refresh(previous) {
+    const candidates = matchingRecipes(recipes, {method:method()});
+    const brewers = [...new Set(candidates.map(brewerName))].sort();
+    brewer.innerHTML = '<option value="">All brewers</option>' +
+      brewers.map(name => '<option>' + esc(name) + '</option>').join('');
+    brewer.value = brewers.includes(previous.brewer) ? previous.brewer : '';
+    const available = matchingRecipes(candidates, {brewer:brewer.value});
+    const shots = available.filter(isEspresso).length;
+    const label = !shots ? 'Hot water' : shots === available.length ? 'Espresso yield' : 'Hot water or yield';
+    dose = weightRange('byDose', 'Coffee dose', available.map(recipeDose), previous.dose, preview);
+    amount = weightRange('byWater', label, available.map(recipeAmount), previous.amount, preview);
+    preview();
+  }
+  function preview() {
+    const count = matchingRecipes(recipes, selection()).length;
+    $('applyFilters').disabled = !count;
+    $('applyFilters').textContent = count ? 'Show ' + count + (count === 1 ? ' recipe' : ' recipes') : 'No matches';
+  }
+  function apply(filters) {
+    recipeFilters = filters;
+    $('dialog').close();
+    showRecipes(matchingRecipes(recipes, filters));
+  }
+  $('methods').onchange = brewer.onchange = () => refresh(selection());
+  click('applyFilters', () => apply(selection()));
+  click('resetFilters', () => apply({}));
+  refresh(recipeFilters);
+}
+
+async function library() {
+  const recipes = [...defaults, ...await drsBrowserRecipes.read()];
+  if (mode !== 'Recipes' || live) return;
+  workspace.innerHTML = titleBar('Recipes', action('filter','funnel','Filter recipes') +
+    action('load', 'upload', 'Import recipe') +
+    `<button id="new" class="primary" aria-label="New recipe" title="New recipe">${icon('plus')}<span>New recipe</span></button>`) +
+    `<div id="shelf"></div>
+    <div class="weigh"><span>${icon('scale')}Scale</span><strong id="scaleNow"></strong>${action('quickTare','rotate-ccw','Tare')}</div>`;
+  click('filter', () => filterRecipes(recipes));
+  const matches = matchingRecipes(recipes, recipeFilters);
+  if (!matches.length) recipeFilters = {};
+  showRecipes(matches.length ? matches : recipes);
+  updateSetup();
+  click('quickTare', () => connected ? transport.send(5) : connections());
+  click('load', () => importFile('.json', drsRecipeFileLimit, text => editor(readDrsRecipeFile(text))));
+  click('new', () => editor({ name: '', dose_dg: 160, steps: [{ target_dg: 2400, seconds: 90 }] }));
+}
+
+function prepare(r) {
+  selectedKey = recipeKey(r);
+  if (isEspresso(r)) return navigate('Espresso', {profile:r});
+  const preset = defaults.includes(r);
+  workspace.innerHTML = titleBar(esc(r.name), action('back', 'arrow-left', 'Recipes') +
+    action('edit', preset ? 'copy' : 'pencil', preset ? 'Edit a copy' : 'Edit recipe') +
+    action('export', 'download', 'Export recipe') + (preset ? '' : action('remove', 'trash-2', 'Delete recipe')));
+  showPreparation(r);
+  click('back', library);
+  click('edit', () => editor(preset ? { ...r, name: '', cover:coverFor(r) } : r, preset ? null : r));
+  click('export', () => download(r.name + '.json', encodeDrsRecipeFile(r)));
+  if (!preset) click('remove', async () => {
+    if (!await askDelete('Delete recipe?', r.name + ' will be permanently removed from this browser.', 'Delete recipe')) return;
+    await drsBrowserRecipes.update(items => items.filter(item => item.name !== r.name));
+    await photo(r.name, null);
+    await library();
+  });
+}
+
+function showPreparation(r) {
+  const entry = collection.get(r);
+  workspace.insertAdjacentHTML('beforeend',
+    `<div class="preparation"><div>${recipeArt(r, true)}${facts(r)}
+      <p>${esc(Object.values(r.prep || {}).join(' / '))}${r.prep?.temperature_c ? ' °C' : ''}</p>
+      <p>${esc(r.notes || '')}</p>${entry ? sources(entry) : ''}</div><div>
+      ${entry?.ice_g ? `<strong class="ice">${entry.ice_g} g ice before tare · ${water(r)} g hot water</strong>` : ''}
+      ${presets.includes(r) ? '' : '<div class="customNotice">Load or Start replaces the scale’s only Custom recipe.</div>'}
+      ${startButtons(true)}<ol>${stepsList(r)}</ol></div></div>`);
+  if (!onScale) bindPhotos([r]);
+  bindStart(r);
+}
+
+function editor(r, original) {
+  workspace.innerHTML = titleBar(original ? 'Edit recipe' : 'New recipe', action('back', 'arrow-left', 'Cancel')) +
+    `<form id="editForm"><div class="fields">
+    <label>Name<input id="name" required maxlength="16" value="${esc(r.name)}"></label>
+    ${number('dose', 'Coffee (g)', r.dose_dg / 10, 0.1, 300)}
+    <label>Brewer<input id="brewer" maxlength="80" value="${esc(r.prep?.brewer || '')}"></label>
+    <label>Grind<input id="grind" maxlength="80" value="${esc(r.prep?.grind || '')}"></label>
+    <label>Water (°C)<input id="temp" type="number" step=".1" min=".1" max="100" value="${r.prep?.temperature_c ?? ''}"></label></div>
+    ${coverPicker(r)}
+    <label>Notes<textarea id="notes" maxlength="1000">${esc(r.notes || '')}</textarea></label>
+    <h2>Steps</h2><div id="rows"></div><div class="spread">${action('add','plus','Add step',true)}
+    <button class="primary">Save recipe</button></div></form>`;
+  function add(s = { target_dg: 0, seconds: 10 }) {
+    if ($('rows').children.length >= 16) throw new Error('Maximum 16 steps.');
+    const row = document.createElement('div');
+    row.className = 'stepRow';
+    row.innerHTML = `<label>Action<select><option>Pour</option><option>Wait</option></select></label>
+      ${number('', 'Total (g)', s.target_dg / 10, 0, 1500)}
+      ${number('', 'Time (s)', s.seconds, 0, 600, 1)}
+      ${number('', 'Pace (s)', drsRecipeStepPace(s), 0, 600, 1)}
+      <label>Cue<input maxlength="48" value="${esc(s.cue || '')}"></label>
+      <button type="button" aria-label="Remove step" title="Remove step">${icon('trash-2')}</button>`;
+    const select = row.querySelector('select');
+    const [target, , pace] = row.querySelectorAll('input');
+    select.onchange = () => {
+      target.disabled = pace.disabled = !!select.selectedIndex;
+      target.min = select.selectedIndex ? 0 : 0.1;
+      if (select.selectedIndex) target.value = pace.value = 0;
+    };
+    select.selectedIndex = s.target_dg ? 0 : 1;
+    select.onchange();
+    row.querySelector('button').onclick = () => row.remove();
+    $('rows').append(row);
+  }
+  const cover = bindCoverPicker(r);
+  r.steps.forEach(add);
+  click('back', library);
+  click('add', () => add());
+  $('editForm').onsubmit = safe(async event => {
+    event.preventDefault();
+    const steps = [...$('rows').children].map(row => {
+      const [target, duration, pace, cue] = row.querySelectorAll('input');
+      return { target_dg: Math.round(+target.value * 10), seconds: +duration.value, pace_s: +pace.value, cue: cue.value };
+    });
+    const recipe = validateDrsRecipe({ name: $('name').value, dose_dg: Math.round(+$('dose').value * 10),
+      cover:cover(), notes: $('notes').value, prep: { brewer: $('brewer').value, grind: $('grind').value,
+        temperature_c: $('temp').value ? +$('temp').value : undefined }, timing: drsRecipeTiming(steps), steps });
+    const file = $('photo')?.files[0];
+    const renamed = original && original.name !== recipe.name;
+    const blob = file ? await shrink(file) : renamed && await photo(original.name);
+    await drsBrowserRecipes.update(items => {
+      const list = items.filter(item => item.name !== original?.name);
+      if (list.some(item => item.name === recipe.name)) throw new Error('Choose a different name.');
+      if (original && list.length < items.length) return items.map(item => item.name === original.name ? recipe : item);
+      if (list.length >= drsRecipeLibraryLimit) throw new Error('Library full.');
+      return [...list, recipe];
+    });
+    if (blob) await photo(recipe.name, blob);
+    if (renamed) await photo(original.name, null);
+    recipeFilters = {};
+    prepare(recipe);
+  });
+}

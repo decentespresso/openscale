@@ -421,6 +421,24 @@ def main():
             assert {"energy-menu", "grinder", "littlefs", "webserver", "websocket"}.issubset(combined["features"])
             assert {pluginId for pluginId, _ in combined["patches"]} == {"pressensor", "hds-drs"}
             assert customBuild.platformioEnvironment(combined) == "esp32s3-energy-menu-custom"
+            dashboard = {target.name: source for source, target in combined["assets"]
+                         if target.parts[:2] == ("apps", "hds-drs")}
+            assert {"index.html", "history.js", "recording.js", "recipes.js"} <= dashboard.keys()
+            assert not {"bluetooth.js", "simulator.js"} & dashboard.keys()
+            assert not any(name.endswith((".webp", ".woff2")) for name in dashboard)
+            assert (dashboard["index.html"].parent.name == "wifi") == (ref == "main")
+            assert ("wifi.js" in dashboard) == (ref == "main")
+            assert ("app.js" in dashboard) == (ref != "main")
+            stage = root / "stage" / ref
+            customBuild.stageAssets(combined, stage)
+            scripts = {path.name for path in (stage / "apps" / "hds-drs").glob("*.js")}
+            if ref == "main":
+                assert scripts == {"dashboard.js"}
+                bundle = (stage / "apps" / "hds-drs" / "dashboard.js").read_text(encoding="utf-8")
+                assert bundle.index("function wifiTransport") < bundle.index("transport = wifiTransport(")
+            else:
+                assert "app.js" in scripts and "dashboard.js" not in scripts
+            assert not any(target.parts[:3] == ("apps", "hds-drs", "wifi") for _, target in combined["assets"])
         for ref in ("v3.1.15", "v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4"):
             assertRejected(lambda ref=ref: customBuild.resolveConfiguration(
                 writeConfig(root, [], ["grind-by-weight", "pressensor"], ref)

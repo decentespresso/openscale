@@ -1,17 +1,16 @@
-const drsTraceFileLimit = 1024 * 1024;
+const drsTraceFileLimit = 2 * 1024 * 1024;
 const drsTraceIdPattern = /^(?:[0-9a-f]{32}|legacy-[0-9a-f]{16})$/;
 const drsCsvFields = ['id', 'mode', 'dose_g', 'timer_start_ms', 'first_drop_ms', 'precision', 'partial'];
 const drsCsvResultFields = ['weight_g', 'timer_seconds', 'ratio', 'average_flow_g_s', 'peak_flow_g_s'];
 const drsCsvSampleFields = ['timer_elapsed_ms', 'weight_g', 'flow_g_s', 'segment'];
 const drsCsvHeader = [...drsCsvFields, ...drsCsvResultFields.map(key => `final_${key}`), ...drsCsvSampleFields].join(',');
 
-function makeDrsTraceId() {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)),
-    byte => byte.toString(16).padStart(2, '0')).join('');
+function drsTraceHex(word) {
+  return (word >>> 0).toString(16).padStart(8, '0');
 }
 
-function legacyDrsTraceId(shot) {
-  const contents = JSON.stringify(drsExportData(shot));
+function drsTraceHash(data) {
+  const contents = JSON.stringify(data);
   let high = 0x811c9dc5;
   let low = 0x9e3779b9;
   for (let i = 0; i < contents.length; i++) {
@@ -19,8 +18,12 @@ function legacyDrsTraceId(shot) {
     high = Math.imul(high ^ code, 0x01000193);
     low = Math.imul(low + code, 0x5bd1e995);
   }
-  const hex = word => (word >>> 0).toString(16).padStart(8, '0');
-  return `legacy-${hex(high)}${hex(low)}`;
+  return drsTraceHex(high) + drsTraceHex(low);
+}
+
+function makeDrsTraceId(shot) {
+  const hash = drsTraceHash({ ...drsExportData(shot), target_g: shot.target_g, target_min_g: shot.target_min_g });
+  return drsTraceHex(shot.id) + drsTraceHex(shot.origin_ms) + hash;
 }
 
 function drsTraceNumber(value) {
@@ -106,7 +109,7 @@ function readDrsTraceFile(text) {
     precision: data.precision, partial: data.partial, result, samples,
     target_g: target === null ? null : target?.grams, target_min_g: target?.min_g,
   };
-  return { shot, traceId: data.trace_id ?? legacyDrsTraceId(shot), name: data.name?.trim() ?? '' };
+  return { shot, traceId: data.trace_id ?? `legacy-${drsTraceHash(drsExportData(shot))}`, name: data.name?.trim() ?? '' };
 }
 
 function drsTraceJson(shot, metadata) {

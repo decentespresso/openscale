@@ -1,0 +1,402 @@
+let recorder = makeDrsRecorder(), previousKey, finishedKey, interruptedKey, current, practice, shot, drawId, plottedId;
+
+function missingTail(f, lastMs, interval = 100) {
+  const start = (f.origin_ms + f.timer_start_ms) >>> 0;
+  const earliestStop = f.seconds * 1000 - start % 1000;
+  return earliestStop - lastMs > 3 * interval;
+}
+
+function recipeResult(delta) {
+  if (Math.abs(delta) <= 2) return 'On target';
+  return delta > 0 ? 'Above target' : 'Below target';
+}
+
+function receive(f) {
+  const identity = f.boot;
+  const changedDevice = lastDevice !== identity;
+  if (changedDevice) {
+    recorder = makeDrsRecorder();
+    previousKey = finishedKey = null;
+    lastDevice = identity;
+  }
+  frame = f;
+  if (!live) updateSetup();
+  const key = identity + ':' + f.id;
+  const running = f.phase === 1 || f.phase === 2 || (f.start > 0 && f.start < 4);
+  if (running && f.sample_ms != null) interruptedKey = null;
+  const target = f.mode && f.target ? f.target : null;
+  const meta = { ...f, target_g: target, target_min_g: target ? Math.max(0, target - 2) : null };
+  if (onScale) {
+    if (!f.status && recorder.weight({ ...f, shot_id: f.id }, f.now)) transport.requestStatus();
+    if (f.metadata) recorder.status(f.metadata, f.interval, f.now, f.start === 4);
+    if (f.phase === 3 && (!f.result || recorder.visible()?.id !== f.id || !recorder.visible()?.result)) return;
+  } else {
+    const changed = recorder.weight({ ...f, shot_id: f.id }, f.now);
+    if (changed || (f.id && recorder.visible()?.first_drop_ms !== f.first_drop_ms) || f.phase === 3 && key !== finishedKey)
+      recorder.status(meta, 100, f.now, f.start === 4);
+  }
+  if (running && (!live || changedDevice || !$('done').hidden || (f.id && previousKey && previousKey !== key))) {
+    const recipe = onScale ? wifiRecipe(f) : presets[f.choice - 1];
+    current = selected || { mode: f.mode ? 'Espresso' : recipe ? 'Recipes' : 'Pour-over', recipe: f.mode ? null : recipe };
+    current.plan = current.recipe ? recipePlan(current.recipe) : null;
+    selected = null;
+    practice = current.mode === 'Practice' ? makeDrsFlowPractice(targets.flow) : null;
+    $('runTitle').textContent = current.recipe?.name || current.mode;
+    $('sequence').innerHTML = current.recipe ? '<ol>' + stepsList(current.recipe) + '</ol>' : '';
+    mountGauge(f);
+    $('deleteDialog').close('cancel');
+    $('dialog').close();
+    showInstrument(true);
+  }
+  if (f.id) previousKey = key;
+  else previousKey = null;
+  if (f.start === 4 && !live && selected) {
+    selected = null;
+    notify('Tare failed. Check the scale.');
+  }
+  if (!live || (!$('done').hidden && !running)) return;
+  shot = recorder.visible();
+  plottedId = f.id;
+  if (f.phase === 3) {
+    finishedKey = key;
+    if (shot?.result && shot.samples.length) {
+      if (key === interruptedKey || missingTail(f, shot.samples.at(-1).timer_elapsed_ms, f.interval)) shot = { ...shot, partial: true };
+      if (current.recipe) shot = { ...shot, recipe: current.recipe };
+      const name = (simulation ? 'Sim · ' : '') + $('runTitle').textContent;
+      if (!onScale || !practice) historyDb.save(shot, makeDrsTraceId(shot), name).catch(error => notify(error.message));
+    }
+  } else if (!running) {
+    leave();
+    if (f.start === 4) notify('Tare failed. Check the scale.');
+    return;
+  }
+  renderFrame(f);
+}
+
+function showInstrument(show) {
+  live = show;
+  $('notice').textContent = '';
+  document.body.classList.toggle('focused', show);
+  $('instrument').hidden = !show;
+  $('stop').hidden = !show;
+  $('done').hidden = show;
+  window.scrollTo(0, 0);
+}
+function leave() {
+  showInstrument(false);
+  selected = null;
+  if ($('pourRecipe')) return updateSetup();
+  if (current?.recipe && mode === 'Recipes') prepare(current.recipe);
+  else navigate(mode);
+}
+
+function renderFrame(f) {
+  const done = f.phase === 3;
+  const recipe = current.recipe;
+  const samples = f.id && shot?.id === f.id ? shot.samples : [];
+  const time = done ? f.seconds : (drsTimerElapsed(f.now, f) ?? 0) / 1000;
+  const elapsed = samples.at(-1)?.timer_elapsed_ms;
+  const ghost = current.reference?.shot;
+  const comparison = ghost && (done ? ghost.result.weight_g : drsReferenceWeight(displaySeries(ghost.samples), elapsed));
+  const free = drsWeightTarget(targets.pour, f.dose_g || f.pour);
+  const target = ghost ? comparison : done && recipe ? water(recipe) : f.mode || recipe || f.guide ? current.browserTarget || f.target || null :
+    waterTarget ?? free?.target_g;
+  const tip = !done && f.sample_ms != null && samples.at(-1)?.timestamp === f.sample_ms ?
+    displaySeries(samples).at(-1) : null;
+  const weight = tip?.weight_g ?? f.weight;
+  const flow = done ? f.result.average_flow_g_s : tip?.flow_g_s ?? f.flow;
+  const difference = practice ? flow - targets.flow.target : target == null ? null : weight - target;
+  const score = practice?.update(samples);
+  const sign = n => (n > 0 ? '+' : '') + n.toFixed(1);
+  const state = done ? 'Result' : ['', 'Taring', 'Waiting for water', 'Waiting for first drop'][f.start] ||
+    (f.phase === 1 ? 'Waiting for first drop' : 'Recording');
+  $('liveState').textContent = state + (shot?.limited && f.id ? ' · Trace full' : shot?.partial && f.id ? ' · Data gap' : '');
+  $('weight').textContent = weight.toFixed(1);
+  $('timer').textContent = clock(time) + (done ? '' : '.' + Math.floor(time * 10) % 10);
+  $('flow').textContent = flow.toFixed(1);
+  $('flow').previousElementSibling.textContent = done ? 'Avg flow · g/s' : 'Flow · g/s';
+  $('delta').textContent = difference == null ? '–' : sign(difference);
+  $('deltaLabel').textContent = practice ? 'Delta · g/s' : ghost ? 'vs Ghost · g' : 'Delta · g';
+  $('delta').classList.toggle('inRange', difference != null && Math.abs(difference) <=
+    (practice ? targets.flow.tolerance : recipe || f.mode ? 2 : targets.pour.below));
+  const step = recipe?.steps[f.step - 1];
+  const cue = f.cue || step?.cue || (f.guide === 5 ? 'Wait' : 'Pour');
+  $('cue').textContent = done ? (recipe ? recipeResult(difference) : 'Brew complete') : f.guide === 6 ? 'Drawdown' :
+    f.step ? f.step + '/' + (recipe?.steps.length || f.count) + ' · ' + cue :
+    practice ? 'Hold ' + targets.flow.target + ' g/s' : f.first_drop_ms != null ?
+      'First drop · ' + (f.first_drop_ms / 1000).toFixed(1) + ' s' : state;
+  const showRatio = f.dose_g && (!f.mode || f.first_drop_ms != null || done);
+  $('countdown').textContent = !done && f.guide && f.remaining ? clock(Math.ceil(f.remaining / 1000)) :
+    showRatio ? '1:' + (weight / f.dose_g).toFixed(2) : '';
+  const next = f.guide && (f.next || recipe?.steps.slice(f.step).find(s => s.target_dg)?.target_dg / 10);
+  $('next').textContent = done ? 'Peak ' + f.result.peak_flow_g_s.toFixed(1) + ' g/s' :
+    next ? 'Next ' + next + ' g' : f.over ? 'Over target' : f.reached ? 'Reached' : '';
+  $('detail').textContent = practice ? '±' + targets.flow.tolerance + ' g/s' : target == null ?
+    'Dose ' + (f.dose_g || 0) + ' g' : (ghost ? 'Ghost ' : 'Target ') + target.toFixed(1) + ' g';
+  $('comparison').textContent = done && f.missed && f.guide ? 'Below target at a pour deadline' :
+    score ? Math.round(score.inBand) + '% in range · σ ' + score.deviation.toFixed(2) + ' g/s' :
+    f.guide === 4 && f.pace >= 0 ? 'Pace ' + sign(weight - f.pace) + ' g' :
+    done && f.mode && f.first_drop_ms != null ? 'First drop ' + (f.first_drop_ms / 1000).toFixed(1) + ' s' :
+    current.mode === 'Pour-over' && target ? 'Tolerance ±' + targets.pour.below + ' g' :
+    f.dose_g ? 'Dose ' + f.dose_g + ' g' : '';
+  advanceGauge(done ? f : { ...f, weight, flow }, target, done, step);
+  $('stop').hidden = done;
+  $('done').hidden = !done;
+  const targetG = ghost || practice || f.guide ? null : target;
+  const plan = recipe ? current.plan : f.mode ? espressoPace(f, targetG, current.paceSeconds) : null;
+  current.graph = { recipe, plan, targetG };
+  $('reference').hidden = !ghost && !plan;
+  $('reference').classList.toggle('both', !!(ghost || plan?.flow.length));
+  $('reference').textContent = ghost ? 'Ghost' : recipe ? 'Plan' : 'Est. pace ' + current.paceSeconds + ' s';
+  updateGraph(samples, done);
+}
+
+function espressoPace(f, targetG, seconds) {
+  if (!targetG || !seconds) return null;
+  const start = f.first_drop_ms == null || f.timer_start_ms == null ? 0 : Math.max(0, f.first_drop_ms - f.timer_start_ms);
+  const durationMs = start + seconds * 1000;
+  return { durationMs, weight: [[start, 0], [durationMs, targetG]], flow: [] };
+}
+
+const smoothingKey = 'sofronio.flow-smoothing-ms';
+const smoothingLevels = new Map([[0,'Off'], [200,'Light'], [400,'Normal'], [800,'Strong']]);
+let smoothingMs = 400;
+let displayCache = new WeakMap();
+let liveDisplay;
+
+function setSmoothing(value) {
+  if (!smoothingLevels.has(value)) return;
+  smoothingMs = value;
+  displayCache = new WeakMap();
+  liveDisplay = null;
+}
+
+try {
+  const saved = localStorage.getItem(smoothingKey);
+  if (saved) setSmoothing(Number(saved));
+} catch {}
+
+function displaySeries(samples) {
+  if (displayCache.has(samples)) return displayCache.get(samples);
+  const streaming = live && samples === shot?.samples;
+  const reuse = streaming && liveDisplay && samples.length > liveDisplay.series.length &&
+    samples[liveDisplay.series.length - 1] === liveDisplay.tip;
+  const series = reuse ? liveDisplay.series : [];
+  let dip = reuse ? liveDisplay.dip : -1;
+  for (let index = series.length; index < samples.length; ++index) {
+    const sample = samples[index];
+    const previous = series.at(-1);
+    const dt = sample.timer_elapsed_ms - previous?.timer_elapsed_ms;
+    const continuous = previous && drsSamplesContinuous(previous, sample) && (onScale || dt <= 300);
+    const flow = continuous && smoothingMs ?
+      sample.flow_g_s + (previous.flow_g_s - sample.flow_g_s) * Math.exp(-dt / smoothingMs) : sample.flow_g_s;
+    let weight = sample.weight_g;
+    const dropCg = Math.round(previous?.weight_g * 100) - Math.round(weight * 100);
+    if (!continuous) dip = -1;
+    else if (dip >= 0 && (sample.timer_elapsed_ms - samples[dip].timer_elapsed_ms >= 3000 || dropCg > 30)) {
+      for (let i = dip; i < series.length; i++) series[i].weight_g = samples[i].weight_g;
+      dip = -1;
+    } else if (dropCg > 0 && dropCg <= 30) {
+      if (dip < 0) dip = series.length;
+      weight = previous.weight_g;
+    } else {
+      dip = -1;
+    }
+    series.push({ timer_elapsed_ms: sample.timer_elapsed_ms, segment: sample.segment, weight_g: weight, flow_g_s: flow });
+  }
+  if (streaming && samples.length) {
+    if (reuse) displayCache.delete(liveDisplay.samples);
+    liveDisplay = { samples, series, dip, tip: samples.at(-1) };
+  }
+  displayCache.set(samples, series);
+  return series;
+}
+
+let lastTip;
+function updateGraph(samples, done) {
+  const tip = samples.at(-1);
+  if (!done && tip && lastTip === tip) return;
+  lastTip = tip;
+  cancelAnimationFrame(drawId);
+  const start = performance.now();
+  const animate = !done && tip && tip.segment === samples.at(-2)?.segment &&
+    !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const draw = now => {
+    const fraction = animate ? Math.min(1, Math.max(0, now - start) / 100) : 1;
+    drawGraph(fraction);
+    if (live && fraction < 1) drawId = requestAnimationFrame(draw);
+  };
+  drawId = requestAnimationFrame(draw);
+}
+
+function drawGraph(fraction = 1) {
+  if (!live) return;
+  plot($('graph'), shot?.id === plottedId ? shot.samples : [], current.reference?.shot.samples, current.graph, fraction);
+}
+
+function graphRange(series, ghost, { recipe, plan, targetG }, fraction = 1) {
+  let duration = Math.max(30000, plan?.durationMs || 0);
+  const goal = recipe ? water(recipe) : targetG;
+  const base = goal ? goal * (recipe && plan ? 1.08 : 1.25) : 40;
+  let min = 0, max = base;
+  let peak = recipe ? 12 : 4;
+  for (const point of plan?.flow || []) if (point) peak = Math.max(peak, point[1] * 1.2);
+  function bounds() {
+    const step = (goal ? base : max) > 100 ? 20 : 4;
+    const initial = Math.ceil(base / step) * step;
+    const growth = goal && !(recipe && plan) ? Math.ceil(goal / 4 / step) * step : step;
+    const high = initial + Math.ceil((max - initial) / growth) * growth;
+    return { duration, low: Math.floor(min / step) * step, high,
+      rate: Math.ceil(peak / 4) * 4 };
+  }
+  function include(p) {
+    min = Math.min(min, p.weight_g);
+    max = Math.max(max, p.weight_g);
+    peak = Math.max(peak, p.flow_g_s);
+    duration = Math.max(duration, p.timer_elapsed_ms);
+  }
+  ghost.forEach(include);
+  for (let i = 0; i < series.length - 1; i++) include(series[i]);
+  const before = bounds();
+  if (!series.length) return before;
+  include(series.at(-1));
+  const after = bounds();
+  if (fraction < 1) {
+    for (const key of Object.keys(after)) after[key] = before[key] + (after[key] - before[key]) * fraction;
+  }
+  return after;
+}
+
+function movingTip(points, fraction) {
+  const a = points.at(-2), b = points.at(-1);
+  if (fraction >= 1 || !a || a.segment !== b.segment) return b;
+  const at = key => a[key] + (b[key] - a[key]) * fraction;
+  return { segment: b.segment, timer_elapsed_ms: at('timer_elapsed_ms'),
+    weight_g: at('weight_g'), flow_g_s: at('flow_g_s') };
+}
+
+function plot(canvas, samples, ghost, graph, fraction = 1) {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const ratio = window.devicePixelRatio || 1;
+  if (canvas.width !== Math.round(w * ratio)) canvas.width = Math.round(w * ratio);
+  if (canvas.height !== Math.round(h * ratio)) canvas.height = Math.round(h * ratio);
+  const ctx = canvas.getContext('2d');
+  ctx.save();
+  ctx.scale(ratio, ratio);
+  ctx.clearRect(0, 0, w, h);
+  const style = getComputedStyle(canvas);
+  const color = key => style.getPropertyValue('--' + key).trim();
+  const { recipe, plan } = graph;
+  const series = displaySeries(samples);
+  const tip = movingTip(series, fraction);
+  const reference = ghost ? displaySeries(ghost) : [];
+  const { duration, low, high, rate } = graphRange(series, reference, graph, fraction);
+  const left = 35, right = w - 30, bottom = h - 24;
+  const x = t => left + (right - left) * t / duration;
+  const y = v => bottom - (bottom - 14) * v;
+  const weightY = v => y((v - low) / (high - low));
+  const flowY = v => y(v / rate);
+  ctx.font = '11px Archivo, sans-serif';
+  for (let i = 0; i <= 4; i++) {
+    ctx.fillStyle = color('line');
+    ctx.fillRect(left, y(i / 4), right - left, 1);
+    ctx.fillStyle = color('green');
+    ctx.textAlign = 'right';
+    ctx.fillText(String(Math.round(low + i * (high - low) / 4)), left - 7, y(i / 4) + 4);
+    ctx.fillStyle = color('blue');
+    ctx.textAlign = 'left';
+    ctx.fillText(String(Math.round(i * rate / 4)), right + 7, y(i / 4) + 4);
+  }
+  const tick = [5,10,15,20,30,45,60,90,120,180,300,600].find(s => x(s * 1000) - left >= Math.max(43, (right - left) / 7));
+  ctx.textAlign = 'center';
+  ctx.fillStyle = color('muted');
+  for (let seconds = 0; seconds * 1000 <= duration; seconds += tick || 3600) {
+    ctx.fillText(clock(seconds), x(seconds * 1000), h - 4);
+  }
+  if (recipe?.timing === 'time') {
+    let ms = 0;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3,5]);
+    ctx.strokeStyle = color('line');
+    for (const step of recipe.steps) {
+      ms += step.seconds * 1000;
+      if (ms > duration) break;
+      ctx.beginPath();
+      ctx.moveTo(x(ms), y(1));
+      ctx.lineTo(x(ms), bottom);
+      ctx.stroke();
+    }
+  }
+
+  const fill = ctx.createLinearGradient(0, y(1), 0, bottom);
+  fill.addColorStop(0, color('green') + '45');
+  fill.addColorStop(1, color('green') + '04');
+  ctx.fillStyle = fill;
+  series.forEach((point, i) => {
+    if (i === series.length - 1) point = tip;
+    const at = x(point.timer_elapsed_ms);
+    if (!i || point.segment !== series[i-1].segment) {
+      ctx.beginPath();
+      ctx.moveTo(at, weightY(0));
+    }
+    ctx.lineTo(at, weightY(point.weight_g));
+    if (point.segment !== series[i+1]?.segment) {
+      ctx.lineTo(at, weightY(0));
+      ctx.fill();
+    }
+  });
+
+  function stroke(ink, dashed) {
+    ctx.strokeStyle = color(ink);
+    ctx.lineWidth = dashed ? 1.9 : 2.8;
+    ctx.setLineDash(dashed ? [6, 5] : []);
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  }
+  function guide(points, toY, ink) {
+    ctx.beginPath();
+    points.forEach((point, i) => {
+      if (point) ctx[points[i-1] ? 'lineTo' : 'moveTo'](x(point[0]), toY(point[1]));
+    });
+    stroke(ink, true);
+  }
+  function line(data, field, toY, ink, dashed) {
+    ctx.beginPath();
+    data.forEach((point, index) => {
+      if (!dashed && index === data.length - 1) point = tip;
+      const move = !index || point.segment !== data[index - 1].segment;
+      ctx[move ? 'moveTo' : 'lineTo'](x(point.timer_elapsed_ms), toY(point[field]));
+    });
+    stroke(ink, dashed);
+  }
+  if (plan) {
+    guide(plan.weight, weightY, 'green');
+    if (plan.flow.length) guide(plan.flow, flowY, 'blue');
+  }
+  if (ghost) {
+    line(reference, 'weight_g', weightY, 'green', true);
+    line(reference, 'flow_g_s', flowY, 'blue', true);
+  }
+  line(series, 'weight_g', weightY, 'green', false);
+  line(series, 'flow_g_s', flowY, 'blue', false);
+
+  if (tip) {
+    const at = x(tip.timer_elapsed_ms);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = color('muted') + '88';
+    ctx.beginPath();
+    ctx.moveTo(at, y(1));
+    ctx.lineTo(at, bottom);
+    ctx.stroke();
+    for (const [cy, ink] of [[weightY(tip.weight_g), 'green'], [flowY(tip.flow_g_s), 'blue']]) {
+      ctx.fillStyle = color(ink);
+      ctx.strokeStyle = color('bg');
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(at, cy, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
