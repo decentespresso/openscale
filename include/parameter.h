@@ -324,6 +324,11 @@ struct DrsFlowWindow {
   unsigned int next;
   unsigned int count;
 };
+struct {
+  unsigned long since;
+  unsigned long last;
+  float peak;
+} drsPourStart{};
 struct DrsBrewCapture {
   DrsWire::EspressoProfile profile;
   float startWeight;
