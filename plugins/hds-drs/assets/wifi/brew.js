@@ -1,6 +1,7 @@
 const onScale = document.documentElement.hasAttribute('data-wifi');
 const $ = id => document.getElementById(id);
 const workspace = $('workspace');
+const brewAids = makeBrewAids();
 const icon = name => `<svg aria-hidden="true"><use href="icons.svg#${name}"/></svg>`;
 const esc = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const action = (id, symbol, label, show = false) => `<button type="button" id="${id}" title="${label}" aria-label="${label}"
@@ -12,7 +13,11 @@ const clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStar
 let transport, connected = false, deviceName = '', connection = 0, lastDevice, simulation = false, busy = false;
 let mode = 'Recipes', live = false, frame, selected, reference, targets = drsDefaultTargets, noticeTimer;
 let waterTarget = null;
-try { targets = drsSavedTargets(JSON.parse(localStorage.getItem(drsTargetsKey))); } catch {}
+try {
+  const saved = JSON.parse(localStorage.getItem(drsTargetsKey));
+  targets = drsSavedTargets(saved);
+  if (drsRecipeInteger(saved.water_dg, 1, drsMaxTargetDg)) waterTarget = saved.water_dg / 10;
+} catch {}
 
 function notify(message) {
   if ($('dialog').open) {
@@ -55,10 +60,13 @@ function linkState(name, online) {
   connected = online;
   deviceName = name;
   if (!online) {
+    brewAids.run(false);
+    frame = null;
     $('instrument').classList.remove('pouring');
     selected = null;
     if (live && $('done').hidden) {
       interruptedKey = previousKey;
+      $('instrument').classList.add('stale');
       $('liveState').textContent = 'Disconnected';
     }
   }
@@ -67,8 +75,8 @@ function linkState(name, online) {
   $('connect').title = online ? name : 'Connect';
   $('connect').querySelector('span').textContent = online ? simulation ? 'Simulator' : 'Connected' : 'Connect';
   $('signal').textContent = name || 'Reconnect';
-  $('stop').disabled = !online;
-  if ($('lever')) updateSetup();
+  $('stop').disabled = !online || $('stop').hasAttribute('aria-busy');
+  if (!live) updateSetup();
   if (online) {
     $('notice').textContent = '';
     if ($('saved') && $('dialog').open) $('dialog').close();
@@ -99,7 +107,52 @@ function setTheme(dark) {
 click('theme', () => setTheme(document.documentElement.dataset.dark !== 'true'));
 try { setTheme(localStorage.getItem('drs-dark') !== 'false'); } catch { setTheme(true); }
 
+function syncScaleSettings(initial = false) {
+  const fields = $('scaleSettings');
+  if (!fields) return;
+  const ready = connected && !!(frame?.pour && frame.espresso);
+  if (!initial && fields.disabled === !ready) return;
+  fields.disabled = !ready;
+  $('connectScale').hidden = ready;
+  for (const input of fields.querySelectorAll('input[type=number]')) input.value = ready ? frame[input.id] : '';
+  if (!onScale) {
+    $('enabled').indeterminate = !ready;
+    $('enabled').checked = ready && frame.enabled;
+  }
+}
+
+function settings() {
+  const options = [...smoothingLevels].map(([ms,name]) =>
+    `<option value="${ms}" ${ms === smoothingMs ? 'selected' : ''}>${name} · ${ms ? ms+' ms' : 'Scale value'}</option>`).join('');
+  const dose = (key,name) => `<form id="${key}Form">${number(key,name+' dose (g)','',1,100,0.5)}<button>Save</button></form>`;
+  modal('Settings', `<div class="stack">${action('cueSettings','bell','Sound &amp; brew cues',true)}
+    <label>Dashboard flow smoothing<select id="smoothing">${options}</select></label>
+    <small>Scale · ${onScale ? 'WiFi' : 'BLE'}</small>
+    ${action('connectScale',onScale ? 'rotate-ccw' : 'bluetooth',onScale ? 'Scale connection' : 'Connect scale',true)}
+    <fieldset id="scaleSettings" class="stack" disabled aria-label="Scale settings">
+      ${dose('pour','Pour-over')}${dose('espresso','Espresso')}${onScale ? '' : espressoTargetForm()}</fieldset></div>`);
+  syncScaleSettings(true);
+  click('connectScale',connections);
+  click('cueSettings', brewAids.open);
+  $('smoothing').onchange = safe(event => {
+    setSmoothing(Number(event.target.value));
+    localStorage.setItem(smoothingKey,String(smoothingMs));
+  });
+  $('scaleSettings').onsubmit = safe(async event => {
+    event.preventDefault();
+    if (busy || !connected || event.currentTarget.disabled) return;
+    const input = event.target.querySelector('input');
+    const button = event.target.querySelector('button');
+    busy = button.disabled = true;
+    try {
+      await saveScaleSetting(input.id,input.valueAsNumber);
+      if (button.isConnected) $('error').textContent = simulation ? 'Saved on simulator.' : 'Saved on scale.';
+    } finally { busy = button.disabled = false; }
+  });
+}
+
 click('settings', settings);
+click('liveCues', brewAids.open);
 
 function startButtons(loadable = false) {
   const load = loadable ? action('send','upload','Load on scale') : '';
@@ -113,6 +166,7 @@ function bindStart(recipe) {
     if (busy) return;
     if ($('targets') && !$('targets').reportValidity()) return;
     if ($('paceSeconds') && !$('paceSeconds').reportValidity()) return;
+    if (start) brewAids.unlock();
     const token = connection;
     const picker = $('pourRecipe');
     const oled = $('oled');
@@ -123,6 +177,7 @@ function bindStart(recipe) {
       mode === 'Ghost' && oled?.checked ? drsGhostPacket(reference.shot, reference.entry.name) : { version: 2, mode: 'free' };
     if (!config) throw new Error('OLED Ghost needs a complete pour-over trace.');
     busy = button.disabled = true;
+    if (mode === 'Espresso') updateEspresso();
     if (picker) picker.disabled = true;
     if (oled) oled.disabled = true;
     if (start) button.textContent = 'Preparing…';
@@ -131,14 +186,16 @@ function bindStart(recipe) {
       if (token !== connection || !button.isConnected || live) return;
       if (!start) return notify(simulation ? 'Loaded in simulator.' : 'Loaded on scale.');
       selected = { mode: recipe ? 'Recipes' : mode, recipe, reference: mode === 'Ghost' ? reference : null,
-        browserTarget: onScale && mode === 'Espresso' ? leverProfiles[$('lever').value]?.target_g : null,
+        profile: mode === 'Espresso' ? leverProfiles[$('lever').value] : null,
         paceSeconds: mode === 'Espresso' ? Number($('paceSeconds').value) : null };
-      await transport.send(3, [Number(espresso)]);
+      const settings = selected.profile?.settings;
+      await transport.send(3, settings ? [1, settings.espresso * 10, settings.ratio * 10] : [Number(espresso)]);
     } catch (error) {
       selected = null;
       throw error;
     } finally {
       busy = button.disabled = false;
+      if ($('lever')) updateEspresso();
       if (picker) picker.disabled = mode === 'Practice';
       if (oled) oled.disabled = false;
       button.innerHTML = before;
@@ -149,7 +206,6 @@ function bindStart(recipe) {
 }
 
 function setup(profile) {
-  waterTarget = null;
   if (mode === 'Espresso') return espressoSetup(profile);
   const ghost = mode === 'Ghost';
   workspace.innerHTML = titleBar(mode, ghost ? action('back','arrow-left','Back to history') :
@@ -169,7 +225,7 @@ function showSetup() {
     <small>Scale weight</small><h1 id="gross"></h1><h2 id="goal"></h2></div><div>
     ${free || practice ? `<form id="targets" class="fields">${practice ?
       number('goalValue','Flow (g/s)',t.target,2,20,1) + number('margin','Tolerance (g/s)',t.tolerance,1,10,1) :
-      number('goalValue','Water ratio',t.ratio,0.1,50) + number('water','Water (g)',1,0.1,1500) +
+      number('goalValue','Water ratio',t.ratio,0.1,50) + number('water','Water (g)',waterTarget ?? 1,0.1,1500) +
       number('margin','Tolerance (g)',t.below,0,100)}</form>` :
       `<h2>${esc(reference.entry.name || 'Reference')}</h2><p>${summary(reference.entry)}</p>
       ${oledAvailable ? '<label class="spread">OLED Ghost<input type="checkbox" id="oled" checked></label>' : ''}`}
@@ -177,19 +233,22 @@ function showSetup() {
   if ($('targets')) {
     $('targets').onsubmit = e => e.preventDefault();
     $('targets').oninput = safe(event => {
+      let exact = waterTarget;
       if (free && event?.target === $('water')) {
-        waterTarget = +$('water').value;
-        if (frame) $('goalValue').value = (waterTarget / frame.pour).toFixed(1);
+        exact = +$('water').value;
+        if (frame?.pour) $('goalValue').value = (exact / frame.pour).toFixed(1);
       } else if (free && event?.target === $('goalValue')) {
-        waterTarget = null;
-        if (frame) $('water').value = (frame.pour * +$('goalValue').value).toFixed(1);
+        exact = null;
+        if (frame?.pour) $('water').value = (frame.pour * +$('goalValue').value).toFixed(1);
       }
       if (!$('targets').checkValidity()) return;
       const goal = +$('goalValue').value, margin = +$('margin').value;
       targets = drsCheckedTargets({ ...targets, ...(practice ? { flow: { enabled: true, target: goal, tolerance: margin } } :
         { pour: { enabled: true, ratio: goal, below: margin, above: margin } }) });
-      localStorage.setItem(drsTargetsKey, JSON.stringify(targets));
+      waterTarget = exact;
       updateSetup();
+      if (event) localStorage.setItem(drsTargetsKey, JSON.stringify({ ...targets,
+        water_dg: exact === null ? undefined : Math.round(exact * 10) }));
     });
     $('targets').oninput();
   }
@@ -199,6 +258,7 @@ function showSetup() {
 }
 
 function updateSetup() {
+  if ($('dialog').open) syncScaleSettings();
   const mass = connected && frame ? frame.weight.toFixed(1) + ' g' : '– g';
   if ($('scaleNow')) $('scaleNow').textContent = mass;
   if (!$('gross')) return;
@@ -209,6 +269,8 @@ function updateSetup() {
   if ($('water')) {
     $('water').disabled = !dose;
     if (dose && waterTarget === null && document.activeElement !== $('water')) $('water').value = (dose * targets.pour.ratio).toFixed(1);
+    if (dose && waterTarget !== null && document.activeElement !== $('goalValue') && document.activeElement !== $('water'))
+      $('goalValue').value = (waterTarget / dose).toFixed(1);
   }
   $('goal').textContent = mode === 'Practice' ? targets.flow.target + ' g/s' :
     !dose ? '' : dose + ' g coffee' + (goal && mode !== 'Ghost' ? ' / ' + goal.toFixed(1) + ' g target' : '');
@@ -217,6 +279,57 @@ function updateSetup() {
 const summary = e => `${e.mode ? 'Espresso' : 'Pour-over'} · ${e.weight.toFixed(1)} g · ${clock(e.duration)}${e.partial ? ' · Data gap' : ''}`;
 const brewName = e => e.name || new Date(e.savedAt).toLocaleString('en-GB');
 const formats = '<button id="csv">CSV</button><button id="json">JSON</button>';
+
+const unsavedBrews = new Map();
+function guardUnsaved(event) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
+function showRecovery() {
+  const bar = $('recovery');
+  const item = unsavedBrews.values().next().value;
+  bar.hidden = !item || (live && $('done').hidden);
+  if (live && !$('done').hidden) requestAnimationFrame(() => drawGraph());
+  if (!item) window.removeEventListener('beforeunload', guardUnsaved);
+  if (bar.hidden) return;
+  const { name, traceId, shot } = item;
+  if (live) $('foot').prepend(bar);
+  else workspace.before(bar);
+  $('unsavedBrew').textContent = name + ' · ' + shot.result.weight_g.toFixed(1) + ' g · In this tab only';
+  $('retrySave').disabled = !!item.saving;
+  $('discardBrew').hidden = live;
+  $('discardBrew').disabled = !!item.saving;
+  click('retrySave', () => saveBrew(item));
+  click('rescueExport', () => download('brew.json', JSON.stringify(drsTraceJson(shot, item))));
+  click('discardBrew', async () => {
+    if (!await askDelete('Discard unsaved brew?', name + ' will be lost. This cannot be undone.', 'Discard')) return;
+    unsavedBrews.delete(traceId);
+    showRecovery();
+  });
+}
+
+async function saveBrew(item) {
+  const { shot, traceId, name } = item;
+  const retry = unsavedBrews.has(traceId);
+  item.saving = true;
+  if (retry) showRecovery();
+  try {
+    await historyDb.save(shot, traceId, name, item.recipeId);
+  } catch {
+    item.saving = false;
+    unsavedBrews.set(traceId, item);
+    window.addEventListener('beforeunload', guardUnsaved);
+    showRecovery();
+    if (retry) notify('Still not saved. Export a copy before closing this tab.');
+    return;
+  }
+  if (unsavedBrews.delete(traceId)) {
+    showRecovery();
+    notify('Brew saved.');
+    if (!live && mode === 'History') await historyView();
+  }
+}
 
 function bindExport(shot, entry, closeAfter = false) {
   const json = drsTraceJson(shot, entry);

@@ -48,7 +48,7 @@ index 4d91a07852be092900b7335e0933457eda89c42e..73e20a83a6e647f9f769e31515d93f32
  #define NegativeTolerance 5   // negative tolerance range in grams
  #define OledTolerance 0.09
 diff --git a/include/finger_detection.h b/include/finger_detection.h
-index 71c135cafc3322075ee7cb90a05cbc0a9fb856b9..384d6bec7e1c5eb58b2407ad66f2b6ab04304e5d 100644
+index 71c135cafc3322075ee7cb90a05cbc0a9fb856b9..4414267eba1b49ffbac7a4dc84cd82a0602f21f4 100644
 --- a/include/finger_detection.h
 +++ b/include/finger_detection.h
 @@ -4,6 +4,9 @@
@@ -74,9 +74,18 @@ index 71c135cafc3322075ee7cb90a05cbc0a9fb856b9..384d6bec7e1c5eb58b2407ad66f2b6ab
  
    const int buttonNumber = button == BUTTON_CIRCLE ? 1 : 2;
    sendUsbButton(buttonNumber, 1);
-@@ -88,6 +95,9 @@ void runRecognizedButtonAction(int button) {
+@@ -87,7 +94,18 @@ void runRecognizedButtonAction(int button) {
+ #endif
    if (bleClientLive) sendBleButton(buttonNumber, 1);
  
++#if HDS_ENABLE_HDS_DRS
++  if (hdsDrsIsActive()) {
++    if (b_menu || b_calibration || b_ota || b_softSleep || chargingUiActive() || drsUi.confirming) return;
++    if (button == BUTTON_SQUARE) return drsSquareAction(false);
++    if (hdsDrsBrewStartBusy() || stopWatch.isRunning()) return;
++    if (b_extraction && drsBrewResult.valid) hdsDrsExitExtraction();
++  }
++#endif
    if (button == BUTTON_CIRCLE) {
 +#if HDS_ENABLE_HDS_DRS
 +    hdsDrsPrepareManualTare();
@@ -86,10 +95,10 @@ index 71c135cafc3322075ee7cb90a05cbc0a9fb856b9..384d6bec7e1c5eb58b2407ad66f2b6ab
      t_tareByButton = millis();
 diff --git a/include/hds_drs.h b/include/hds_drs.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..e1344e58b73cd4b05a3aac398941a17d4dec6be2
+index 0000000000000000000000000000000000000000..9c9f1e9dcf8956ef6867f510909966e218474775
 --- /dev/null
 +++ b/include/hds_drs.h
-@@ -0,0 +1,736 @@
+@@ -0,0 +1,775 @@
 +#ifndef HDS_DRS_H
 +#define HDS_DRS_H
 +
@@ -106,6 +115,7 @@ index 0000000000000000000000000000000000000000..e1344e58b73cd4b05a3aac398941a17d
 +}
 +
 +constexpr float HDS_DRS_POUR_START_MIN_G = 1.0f;
++constexpr unsigned long HDS_DRS_POUR_CONFIRM_MS = 400;
 +constexpr unsigned long HDS_DRS_POUR_START_DELAY_MS = 3000;
 +constexpr float HDS_DRS_POUR_STABLE_G = 0.2f;
 +constexpr unsigned long HDS_DRS_POUR_STABLE_MS = 1000;
@@ -397,12 +407,21 @@ index 0000000000000000000000000000000000000000..e1344e58b73cd4b05a3aac398941a17d
 +}
 +
 +inline void hdsDrsResetFlow() {
++  drsPourStart = {};
 +  f_flow_rate = 0.0f;
 +  drsFlowWindow.count = 0;
 +  drsShotTiming.sampleValid = drsShotTiming.fallingSample = false;
 +}
 +
++inline void hdsDrsClearProfile() {
++  if (!drsBrewCapture.profile.doseDg) return;
++  drsBrewCapture.profile = {};
++  drsUseDefaultDose = true;
++  if (!drsBrewResult.valid && drsBrewMode) f_weight_dose = hdsDrsDefaultDose();
++}
++
 +inline void hdsDrsStopTimer() {
++  hdsDrsClearProfile();
 +  stopWatch.stop();
 +  drsRecipeStart = hdsDrsRecipeStartPending() || drsRecipeStart == DrsRecipeStart::CancelledTare
 +    ? DrsRecipeStart::CancelledTare : DrsRecipeStart::Idle;
@@ -449,8 +468,13 @@ index 0000000000000000000000000000000000000000..e1344e58b73cd4b05a3aac398941a17d
 +  drsEspressoRearm.waiting = drsEspressoRearm.cupWeight > 0.0f;
 +}
 +
-+inline void hdsDrsPrepareBrew() {
++inline void hdsDrsPrepareBrew(DrsWire::EspressoProfile profile = {}) {
 +  hdsDrsTimerReset();
++  if (drsBrewMode && profile.valid()) {
++    drsBrewCapture.profile = profile;
++    drsUseDefaultDose = false;
++    f_weight_dose = profile.doseDg / 10.0f;
++  }
 +  if (++drsShotSequence == 0) ++drsShotSequence;
 +  drsShotTiming.id = drsShotSequence;
 +  drsShotTiming.originMs = t_scale_stable;
@@ -458,8 +482,10 @@ index 0000000000000000000000000000000000000000..e1344e58b73cd4b05a3aac398941a17d
 +  drsBrewCapture.lastWeight = drsExtractionWeight;
 +  drsBrewCapture.dose = f_weight_dose;
 +  drsBrewCapture.mode = drsBrewMode;
-+  drsBrewCapture.targetWeight =
-+    drsBrewMode && drsEspressoTargetEnabled ? f_weight_dose * drsEspressoTargetRatio / 10.0f : 0.0f;
++  const auto ratio = drsBrewCapture.profile.ratio;
++  if (drsBrewMode && (ratio || drsEspressoTargetEnabled)) {
++    drsBrewCapture.targetWeight = f_weight_dose * (ratio ? ratio : drsEspressoTargetRatio) / 10.0f;
++  }
 +}
 +
 +inline void hdsDrsStartClock(uint32_t now) {
@@ -488,7 +514,7 @@ index 0000000000000000000000000000000000000000..e1344e58b73cd4b05a3aac398941a17d
 +
 +inline void hdsDrsArmRecipe() {
 +  if (drsBrewMode) {
-+    hdsDrsPrepareBrew();
++    hdsDrsPrepareBrew(drsBrewCapture.profile);
 +    drsEspressoCupTaredAt = t_scale_stable;
 +  } else {
 +    hdsDrsTimerReset();
@@ -606,7 +632,7 @@ index 0000000000000000000000000000000000000000..e1344e58b73cd4b05a3aac398941a17d
 +  }
 +}
 +
-+inline void hdsDrsUpdateFlow(unsigned long now) {
++inline void hdsDrsUpdateFlow(unsigned long now, bool collectOnly = false) {
 +  constexpr auto capacity = DrsFlowWindow::capacity;
 +  auto &window = drsFlowWindow;
 +  if (window.count) {
@@ -623,7 +649,7 @@ index 0000000000000000000000000000000000000000..e1344e58b73cd4b05a3aac398941a17d
 +    --window.count;
 +  }
 +  const auto oldest = window.samples[(window.next + capacity - window.count) % capacity];
-+  if (now - oldest.at < HDS_DRS_FLOW_MIN_SPAN_MS) {
++  if (collectOnly || now - oldest.at < HDS_DRS_FLOW_MIN_SPAN_MS) {
 +    f_flow_rate = 0.0f;
 +    return;
 +  }
@@ -667,7 +693,8 @@ index 0000000000000000000000000000000000000000..e1344e58b73cd4b05a3aac398941a17d
 +    brew.falling = false;
 +    return true;
 +  }
-+  hdsDrsResetFlow();
++  if (drsBrewMode || drsExtractionWeight < 0.0f) hdsDrsResetFlow();
++  else f_flow_rate = 0.0f;
 +  if (drsExtractionWeight < 0.0f) return false;
 +  if (!brew.falling || fabsf(drsExtractionWeight - brew.fallingWeight) >
 +                       HDS_DRS_POUR_STABLE_G) {
@@ -682,20 +709,42 @@ index 0000000000000000000000000000000000000000..e1344e58b73cd4b05a3aac398941a17d
 +  return true;
 +}
 +
++inline bool hdsDrsConfirmPour(unsigned long now, bool armed) {
++  const float weight = drsExtractionWeight;
++  if (armed ? weight < HDS_DRS_POUR_START_MIN_G : weight <= HDS_DRS_POUR_START_MIN_G) {
++    hdsDrsResetFlow();
++    return false;
++  }
++  if (drsPourStart.peak == 0.0f || now - drsPourStart.last > HDS_DRS_FLOW_GAP_MS) {
++    hdsDrsResetFlow();
++    drsPourStart = {now, now, weight};
++  }
++  if (drsPourStart.peak - weight > HDS_DRS_POUR_STABLE_G) {
++    hdsDrsResetFlow();
++    return false;
++  }
++  drsPourStart.last = now;
++  drsPourStart.peak = fmaxf(drsPourStart.peak, weight);
++  if (now - drsPourStart.since >= HDS_DRS_POUR_CONFIRM_MS) return true;
++  hdsDrsUpdateFlow(now, true);
++  return false;
++}
++
 +inline void hdsDrsUpdatePour(unsigned long now) {
 +  const bool guided = hdsDrsSelectedRecipe();
 +  if (!stopWatch.isRunning()) {
-+    if (!guided && b_ready_to_brew && drsExtractionWeight > HDS_DRS_POUR_START_MIN_G &&
-+               now - t_ready_to_brew >= HDS_DRS_POUR_START_DELAY_MS) {
-+      hdsDrsTimerStart();
-+      drsBrewCapture.startWeight = 0.0f;
-+    } else {
-+      return;
-+    }
++    const bool armed = drsRecipeStart == DrsRecipeStart::AwaitingWater;
++    if (!armed && (guided || !b_ready_to_brew || hdsDrsRecipeStartPending() ||
++                   now - t_ready_to_brew < HDS_DRS_POUR_START_DELAY_MS)) return;
++    if (!hdsDrsConfirmPour(now, armed)) return;
++    const auto initialFlow = drsFlowWindow;
++    hdsDrsStartClock(now);
++    drsFlowWindow = initialFlow;
++    if (!armed) drsBrewCapture.startWeight = 0.0f;
 +  }
 +  const bool lifted = drsPourStable && drsPourStableWeight - drsExtractionWeight >= HDS_DRS_POUR_CUP_REMOVED_G;
 +  if (guided ? drsGuideConfirmSignal(drsRecipeLift, now, lifted, HDS_DRS_FLOW_GAP_MS) : lifted) {
-+    hdsDrsTimerStop();
++    if (!drsUi.confirming) hdsDrsTimerStop();
 +    return;
 +  }
 +  if (drsPourStableSince == 0 ||
@@ -716,7 +765,7 @@ index 0000000000000000000000000000000000000000..e1344e58b73cd4b05a3aac398941a17d
 +    t_extraction_last_drop = 0;
 +  } else if (t_extraction_last_drop == 0) {
 +    t_extraction_last_drop = now;
-+  } else if (now - t_extraction_last_drop >= HDS_DRS_ESPRESSO_SETTLED_MS &&
++  } else if (!drsUi.confirming && now - t_extraction_last_drop >= HDS_DRS_ESPRESSO_SETTLED_MS &&
 +             now - t_extraction_first_drop >= (unsigned long)i_extraction_minimium_timer * 1000UL) {
 +    hdsDrsTimerStop();
 +  }
@@ -788,9 +837,8 @@ index 0000000000000000000000000000000000000000..e1344e58b73cd4b05a3aac398941a17d
 +    hdsDrsCheckEspressoRearm(now);
 +    return false;
 +  }
-+  if (drsRecipeStart == DrsRecipeStart::AwaitingWater) {
-+    const float minimum = drsBrewMode ? HDS_DRS_MIN_BREW_GAIN_G : HDS_DRS_POUR_START_MIN_G;
-+    if (!drsGuideConfirmSignal(drsRecipeWater, now, drsExtractionWeight >= minimum,
++  if (drsBrewMode && drsRecipeStart == DrsRecipeStart::AwaitingWater) {
++    if (!drsGuideConfirmSignal(drsRecipeWater, now, drsExtractionWeight >= HDS_DRS_MIN_BREW_GAIN_G,
 +                               HDS_DRS_FLOW_GAP_MS)) return false;
 +    hdsDrsStartClock(now);
 +  }
@@ -800,7 +848,7 @@ index 0000000000000000000000000000000000000000..e1344e58b73cd4b05a3aac398941a17d
 +    const bool lifted = fall >= HDS_DRS_ESPRESSO_LIFT_FALL_G ||
 +      (fall > HDS_DRS_BREW_FALL_TOLERANCE_G && drsExtractionWeight <= HDS_DRS_ESPRESSO_LIFT_NEGATIVE_G);
 +    if (lifted || !hdsDrsBrewWeightSettled(fall, now)) {
-+      if (lifted && drsBrewMode) hdsDrsTimerStop();
++      if (lifted && drsBrewMode && !drsUi.confirming) hdsDrsTimerStop();
 +      else if (lifted) hdsDrsResetFlow();
 +      drsShotTiming.fallingSample = !drsBrewMode && stopWatch.isRunning();
 +      if (drsShotTiming.fallingSample) drsShotTiming.sampleMs = now;
@@ -828,10 +876,10 @@ index 0000000000000000000000000000000000000000..e1344e58b73cd4b05a3aac398941a17d
 +#endif
 diff --git a/include/hds_drs_ble.h b/include/hds_drs_ble.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..fa65542a5a02ac6df066edfe71ffdee2f8726d79
+index 0000000000000000000000000000000000000000..48a3a4452b71c41a278c3a2a0bd176121fbe227f
 --- /dev/null
 +++ b/include/hds_drs_ble.h
-@@ -0,0 +1,272 @@
+@@ -0,0 +1,273 @@
 +#pragma once
 +
 +#include "hds_drs_guide_http.h"
@@ -988,13 +1036,14 @@ index 0000000000000000000000000000000000000000..fa65542a5a02ac6df066edfe71ffdee2
 +    case Preset: {
 +      const auto choice = p[5];
 +      const uint32_t fingerprint = read16(p + 6) | (uint32_t(read16(p + 8)) << 16);
-+      if (!choice || choice > drsGuidePresetCount ||
-+          fingerprint != hdsDrsPresetFingerprint(drsGuidePresets[choice - 1])) return Invalid;
++      const auto index = drsGuidePresetIndex(choice);
++      if (index == drsGuidePresetCount ||
++          fingerprint != hdsDrsPresetFingerprint(drsGuidePresets[index])) return Invalid;
 +      return drsCommitGuide([choice]() { hdsDrsGuideChoose(choice); return true; });
 +    }
 +    case Start:
 +      drsDispatch(p[5] ? WSP_DRS_MODE_ESPRESSO : WSP_DRS_MODE_POUR);
-+      drsDispatch(WSP_DRS_BREW_START);
++      drsDispatch(WSP_DRS_BREW_START, startProfile(p, n));
 +      return hdsDrsBrewStartBusy() ? Ok : Busy;
 +    case Tare:
 +      drsDispatch(WSP_DRS_TARE);
@@ -1106,10 +1155,10 @@ index 0000000000000000000000000000000000000000..fa65542a5a02ac6df066edfe71ffdee2
 +}
 diff --git a/include/hds_drs_brew_start.h b/include/hds_drs_brew_start.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..d047ce1ed1eee4b349760986f7980b1fbc6bae57
+index 0000000000000000000000000000000000000000..2f0ee5f8869a0131cd1a2a0a6ad25cd2b3420aa6
 --- /dev/null
 +++ b/include/hds_drs_brew_start.h
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,86 @@
 +#ifndef HDS_DRS_BREW_START_H
 +#define HDS_DRS_BREW_START_H
 +
@@ -1119,6 +1168,7 @@ index 0000000000000000000000000000000000000000..d047ce1ed1eee4b349760986f7980b1f
 +#endif
 +
 +inline void hdsDrsFailRecipeStart() {
++  hdsDrsClearProfile();
 +  drsRecipeStart = DrsRecipeStart::Failed;
 +  b_ready_to_brew = false;
 +  hdsDrsRefreshSnapshots();
@@ -1127,7 +1177,8 @@ index 0000000000000000000000000000000000000000..d047ce1ed1eee4b349760986f7980b1f
 +#endif
 +}
 +
-+inline void hdsDrsRequestStart(bool legacyRecipe) {
++inline void hdsDrsRequestStart(bool legacyRecipe, DrsWire::EspressoProfile profile = {}) {
++  if ((profile.doseDg || profile.ratio) && (!drsBrewMode || !profile.valid())) return;
 +  if (!hdsDrsIsActive() || stopWatch.isRunning() || hdsDrsBrewStartBusy() || b_menu ||
 +      b_calibration || b_ota || b_softSleep || chargingUiActive()) return;
 +  if (!b_extraction) hdsDrsEnterExtraction(legacyRecipe);
@@ -1148,14 +1199,15 @@ index 0000000000000000000000000000000000000000..d047ce1ed1eee4b349760986f7980b1f
 +  } else if (legacyRecipe && hdsDrsRecipeTareReady() && !b_tareByButton && !b_weight_quick_zero) {
 +    hdsDrsArmRecipe();
 +  } else {
++    drsBrewCapture.profile = profile;
 +    drsRecipeStartAt = millis();
 +    drsRecipeStart = DrsRecipeStart::Requested;
 +  }
 +  hdsDrsRefreshSnapshots();
 +}
 +
-+inline void hdsDrsRequestBrewStart() {
-+  hdsDrsRequestStart(false);
++inline void hdsDrsRequestBrewStart(DrsWire::EspressoProfile profile = {}) {
++  hdsDrsRequestStart(false, profile);
 +}
 +
 +inline void hdsDrsRequestRecipeStart() {
@@ -1172,6 +1224,7 @@ index 0000000000000000000000000000000000000000..d047ce1ed1eee4b349760986f7980b1f
 +  if (!hdsDrsRecipeArming()) return;
 +  if (!hdsDrsIsActive() || !b_extraction || b_menu || b_calibration || b_ota ||
 +      b_softSleep || chargingUiActive()) {
++    hdsDrsClearProfile();
 +    drsRecipeStart = hdsDrsRecipeStartPending() ? DrsRecipeStart::CancelledTare : DrsRecipeStart::Idle;
 +  } else if (b_bootTare || b_adc_recovery_active ||
 +             (hdsDrsRecipeStartPending() && now - drsRecipeStartAt >= HDS_DRS_RECIPE_TARE_TIMEOUT_MS)) {
@@ -1192,17 +1245,83 @@ index 0000000000000000000000000000000000000000..d047ce1ed1eee4b349760986f7980b1f
 +}
 +
 +#endif
+diff --git a/include/hds_drs_controls.h b/include/hds_drs_controls.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..3131605c3593ac8189c7789e9053f5f1785496b7
+--- /dev/null
++++ b/include/hds_drs_controls.h
+@@ -0,0 +1,59 @@
++#pragma once
++
++#include <stdint.h>
++
++enum class DrsPanel : uint8_t { Quick, Recipes, Pour, Espresso, Settings, Profiles, Startup, Edit };
++enum class DrsField : uint8_t { PourDose, EspressoDose, PourRatio, EspressoRatio };
++
++struct DrsControls {
++  DrsPanel panel = DrsPanel::Quick;
++  DrsField field = DrsField::PourDose;
++  uint8_t row = 0;
++  uint8_t preview = 0;
++  uint8_t remembered = 0;
++  uint8_t startup = 0;
++  uint8_t pourRatio = 160;
++  uint64_t completed = 0;
++  uint32_t previousShot = 0;
++  int draft = 0;
++  bool largeStep = false;
++  bool shortcut = false;
++  bool confirming = false;
++  bool discard = false;
++  bool bootMenu = false;
++  bool untouched = false;
++  bool localPour = false;
++
++  void open(DrsPanel next, uint8_t selected = 0) {
++    panel = next;
++    row = selected;
++    shortcut = false;
++    untouched = false;
++  }
++
++  void edit(DrsField key, int value) {
++    open(DrsPanel::Edit, 1);
++    field = key;
++    draft = value;
++    largeStep = false;
++  }
++
++  int step() const {
++    return (field == DrsField::EspressoRatio ? 1 : 5) * (largeStep ? 10 : 1);
++  }
++
++  bool dose() const {
++    return field == DrsField::PourDose || field == DrsField::EspressoDose;
++  }
++
++  void adjust() {
++    if (row == 3) {
++      largeStep = !largeStep;
++      return;
++    }
++    const int lower = field == DrsField::PourRatio ? 100 : 10;
++    const int upper = dose() ? 1000 : field == DrsField::PourRatio ? 250 : 40;
++    const int next = draft + (row == 1 ? step() : -step());
++    draft = next < lower ? lower : next > upper ? upper : next;
++  }
++};
 diff --git a/include/hds_drs_guide.h b/include/hds_drs_guide.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..bf4a0d87105bc19fb9952abe96ec560391e68314
+index 0000000000000000000000000000000000000000..49ed68bd35f38b6bd616538f223788cb0f2bc0e0
 --- /dev/null
 +++ b/include/hds_drs_guide.h
-@@ -0,0 +1,238 @@
+@@ -0,0 +1,245 @@
 +#ifndef HDS_DRS_GUIDE_H
 +#define HDS_DRS_GUIDE_H
 +
 +#include <stddef.h>
 +#include <stdint.h>
++#include <string.h>
 +
 +constexpr uint8_t drsGuideNameSize = 17;
 +constexpr uint8_t drsGuideCueSize = 49;
@@ -1366,10 +1485,15 @@ index 0000000000000000000000000000000000000000..bf4a0d87105bc19fb9952abe96ec5603
 +  return 0;
 +}
 +
++inline uint16_t drsGuideValveDelay(const DrsGuideStep &pour) {
++  return pour.seconds && pour.paceSeconds > 2 && !strcmp(pour.cue, "Close, then pour") ? 2 : 0;
++}
++
 +inline uint16_t drsGuidePaceRateDg(const DrsGuideRecipe &recipe, uint8_t step) {
 +  const auto &pour = recipe.steps[step];
 +  const uint16_t previous = drsGuidePreviousTargetDg(recipe, step);
-+  return pour.paceSeconds ? (pour.targetDg - previous + pour.paceSeconds / 2) / pour.paceSeconds : 0;
++  const auto duration = pour.paceSeconds - drsGuideValveDelay(pour);
++  return duration ? (pour.targetDg - previous + duration / 2) / duration : 0;
 +}
 +
 +inline int16_t drsGuidePaceDg(const DrsGuideRecipe &recipe, const DrsGuideRun &run, uint32_t now) {
@@ -1377,8 +1501,9 @@ index 0000000000000000000000000000000000000000..bf4a0d87105bc19fb9952abe96ec5603
 +  const auto &pour = recipe.steps[run.step];
 +  if (!pour.paceSeconds) return -1;
 +  const auto previous = drsGuidePreviousTargetDg(recipe, run.step);
-+  const uint32_t duration = 1000UL * pour.paceSeconds;
-+  const uint32_t elapsed = now - run.stepAt;
++  const auto delaySeconds = drsGuideValveDelay(pour);
++  const uint32_t duration = 1000UL * (pour.paceSeconds - delaySeconds);
++  const uint32_t elapsed = now - run.stepAt - 1000UL * delaySeconds;
 +  if (elapsed >= 0x80000000UL) return previous;
 +  if (elapsed >= duration) return pour.targetDg;
 +  const uint32_t gain = pour.targetDg - previous;
@@ -1679,10 +1804,10 @@ index 0000000000000000000000000000000000000000..9bb4a9a4803a08085fd38b8810ec50e6
 +#endif
 diff --git a/include/hds_drs_guide_transfer.h b/include/hds_drs_guide_transfer.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..b056ecb07f16edbb79f1afa106afa75622c1fb45
+index 0000000000000000000000000000000000000000..8c55d8838b63325f917dda7ad9a806bfa68aa006
 --- /dev/null
 +++ b/include/hds_drs_guide_transfer.h
-@@ -0,0 +1,309 @@
+@@ -0,0 +1,319 @@
 +#ifndef HDS_DRS_GUIDE_TRANSFER_H
 +#define HDS_DRS_GUIDE_TRANSFER_H
 +
@@ -1707,6 +1832,15 @@ index 0000000000000000000000000000000000000000..b056ecb07f16edbb79f1afa106afa756
 +  {"Howell V60", 260, 11, DrsGuideTiming::Time,
 +   {{650, 15, 15, "Pour in circles"}, {0, 15, 0, ""}, {1300, 15, 15, ""}, {0, 15, 0, ""}, {1950, 15, 15, ""},
 +    {0, 15, 0, ""}, {2600, 15, 15, ""}, {0, 15, 0, ""}, {3250, 15, 15, ""}, {0, 15, 0, ""}, {3900, 15, 15, ""}}},
++  {"Kurasu Wave", 150, 5, DrsGuideTiming::Time,
++   {{300, 10, 10, "Wet evenly"}, {0, 25, 0, "Let bloom"}, {1500, 30, 30, "Slow circles"},
++    {0, 40, 0, "Let bed fall"}, {2500, 20, 20, "Final 100 g"}}},
++  {"Switch Hybrid", 200, 5, DrsGuideTiming::Time,
++   {{1600, 25, 25, "Open: pour half"}, {0, 20, 0, "Leave open"}, {3200, 25, 25, "Close, then pour"},
++    {0, 50, 0, "Steep closed"}, {0, 5, 0, "Open valve now"}}},
++  {"Chemex 3-Cup", 260, 7, DrsGuideTiming::Time,
++   {{1000, 15, 15, "Wet the whole bed"}, {0, 45, 0, ""}, {2000, 15, 15, "Circle out"}, {0, 45, 0, ""},
++    {3000, 15, 15, "Circle out"}, {0, 45, 0, ""}, {3900, 15, 15, "Finish at 390 g"}}},
 +};
 +
 +struct DrsGuideLegacyRecipe {
@@ -1724,7 +1858,8 @@ index 0000000000000000000000000000000000000000..b056ecb07f16edbb79f1afa106afa756
 +static_assert(sizeof(DrsGuideRecipe) == 918, "DRS recipe v2 storage layout changed");
 +
 +inline const DrsGuideRecipe *hdsDrsGuideRecipeForChoice(uint8_t choice) {
-+  if (choice >= 1 && choice <= drsGuidePresetCount) return &drsGuidePresets[choice - 1];
++  const auto index = drsGuidePresetIndex(choice);
++  if (index < drsGuidePresetCount) return &drsGuidePresets[index];
 +  if (choice == drsGuideCustomChoice && drsGuideCustomRecipe.count) return &drsGuideCustomRecipe;
 +  return nullptr;
 +}
@@ -1928,7 +2063,7 @@ index 0000000000000000000000000000000000000000..b056ecb07f16edbb79f1afa106afa756
 +    case DrsGuideMode::Recipe: {
 +      for (uint8_t i = 0; i < drsGuidePresetCount; ++i) {
 +        if (hdsDrsGuideRecipeMatches(payload.recipe, drsGuidePresets[i])) {
-+          hdsDrsGuideChoose(i + 1);
++          hdsDrsGuideChoose(drsGuidePresetChoices[i]);
 +          return true;
 +        }
 +      }
@@ -1994,18 +2129,26 @@ index 0000000000000000000000000000000000000000..b056ecb07f16edbb79f1afa106afa756
 +#endif
 diff --git a/include/hds_drs_guide_transfer_types.h b/include/hds_drs_guide_transfer_types.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..5accd836036fe586c79e59ef50a37fe81305dae1
+index 0000000000000000000000000000000000000000..d142cdbc96292cf122ec32d91eb573737eb34600
 --- /dev/null
 +++ b/include/hds_drs_guide_transfer_types.h
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,52 @@
 +#ifndef HDS_DRS_GUIDE_TRANSFER_TYPES_H
 +#define HDS_DRS_GUIDE_TRANSFER_TYPES_H
 +
 +#include "hds_drs_guide.h"
 +
-+constexpr uint8_t drsGuidePresetCount = 3;
-+constexpr uint8_t drsGuideCustomChoice = drsGuidePresetCount + 1;
-+constexpr uint8_t drsGuideGhostChoice = drsGuideCustomChoice + 1;
++constexpr uint8_t drsGuideCustomChoice = 4;
++constexpr uint8_t drsGuideGhostChoice = 5;
++constexpr uint8_t drsGuidePresetChoices[] = {1, 2, 3, 6, 7, 8};
++constexpr uint8_t drsGuidePresetCount = sizeof(drsGuidePresetChoices);
++
++inline uint8_t drsGuidePresetIndex(uint8_t choice) {
++  for (uint8_t i = 0; i < drsGuidePresetCount; ++i) {
++    if (drsGuidePresetChoices[i] == choice) return i;
++  }
++  return drsGuidePresetCount;
++}
 +
 +enum class DrsGuideMode : uint8_t { Free, Recipe, Ghost, Custom, DefaultDose };
 +enum class DrsGuideTransferPhase : uint8_t { Idle, Pending, Applied, Rejected };
@@ -2042,12 +2185,132 @@ index 0000000000000000000000000000000000000000..5accd836036fe586c79e59ef50a37fe8
 +};
 +
 +#endif
+diff --git a/include/hds_drs_menu_oled.h b/include/hds_drs_menu_oled.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..87246dd41d0b336fa90dbbd5bda50ccb84dc7020
+--- /dev/null
++++ b/include/hds_drs_menu_oled.h
+@@ -0,0 +1,114 @@
++#pragma once
++
++inline void drsRow(int index, const char *name, const char *value = "") {
++  const int height = drsUi.confirming || drsRows() < 5 ? 16 : 13;
++  const int y = index * height;
++  const int baseline = y + (height == 16 ? 11 : 10);
++  u8g2.setFont(u8g2_font_6x10_tr);
++  u8g2.drawStr(6, baseline, name);
++  if (*value) u8g2.drawStr(LCDWidth - 6 - u8g2.getStrWidth(value), baseline, value);
++  if (index == (drsUi.confirming ? int(drsUi.discard) : drsUi.row)) {
++    u8g2.setDrawColor(2);
++    u8g2.drawBox(0, y, LCDWidth, height - 1);
++    u8g2.setDrawColor(1);
++  }
++}
++
++inline void drsDrawConfirmation() {
++  drsRow(0, "Keep brewing");
++  drsRow(1, "Discard brew");
++  char text[20];
++  const unsigned long seconds = stopWatch.elapsed();
++  snprintf(text, sizeof(text), "%lug", (unsigned long)fmaxf(0, drsExtractionWeight));
++  u8g2.setFont(FONT_S);
++  u8g2.drawStr(6, 55, text);
++  snprintf(text, sizeof(text), "%lu:%02lu", seconds / 60, seconds % 60);
++  u8g2.drawStr(LCDWidth - 6 - u8g2.getStrWidth(text), 55, text);
++}
++
++inline void drsDrawPreview() {
++  constexpr const char *brewers[] = {"V60", "V60", "V60 02", "Wave155", "Switch", "Chemex", "Custom"};
++  constexpr const char *finish[] = {"3:00", "3:30", "3:30", "2:30-2:45", "2:45-3:15", "4:00", ""};
++  const auto *recipe = hdsDrsGuideRecipeForChoice(drsPreviewChoice());
++  if (!recipe) return;
++  const auto index = drsUi.preview;
++  char text[32];
++  u8g2.setFont(u8g2_font_6x10_tr);
++  snprintf(text, sizeof(text), "%u/%u %s", index + 1, drsPreviewCount(), brewers[index]);
++  u8g2.drawStr(3, 10, text);
++  u8g2.drawStr(LCDWidth - 3 - u8g2.getStrWidth("O+[] Back"), 10, "O+[] Back");
++  u8g2.setFont(FONT_S);
++  if (u8g2.getStrWidth(recipe->name) > LCDWidth - 6) u8g2.setFont(u8g2_font_6x10_tr);
++  u8g2.drawStr(AC(recipe->name), 28, recipe->name);
++  u8g2.setDrawColor(2);
++  u8g2.drawBox(0, 14, LCDWidth, 18);
++  u8g2.setDrawColor(1);
++  const auto water = drsGuidePreviousTargetDg(*recipe, recipe->count);
++  snprintf(text, sizeof(text), "%.*fg / %.*fg", recipe->doseDg % 10 != 0, recipe->doseDg / 10.0,
++           water % 10 != 0, water / 10.0);
++  u8g2.setFont(FONT_S);
++  if (u8g2.getStrWidth(text) > LCDWidth - 6) u8g2.setFont(u8g2_font_6x10_tr);
++  u8g2.drawStr(AC(text), 46, text);
++  uint8_t pours = 0;
++  for (uint8_t i = 0; i < recipe->count; ++i) if (recipe->steps[i].targetDg) ++pours;
++  snprintf(text, sizeof(text), "%u pour%s", pours, pours == 1 ? "" : "s");
++  u8g2.setFont(u8g2_font_6x10_tr);
++  u8g2.drawStr(4, 61, text);
++  u8g2.drawStr(LCDWidth - 4 - u8g2.getStrWidth(finish[index]), 61, finish[index]);
++}
++
++inline void drsDrawMenu() {
++  if (!hdsDrsIsActive()) {
++    drsRow(0, "Enable DRS");
++    drsRow(1, "Back");
++    return;
++  }
++  constexpr const char *startup[] = {"Last used", "Free pour", "Espresso", "Quick menu"};
++  const auto number = [](int row, const char *name, float value, const char *format) {
++    char text[16];
++    snprintf(text, sizeof(text), format, value);
++    drsRow(row, name, text);
++  };
++  switch (drsUi.panel) {
++    case DrsPanel::Quick:
++      drsRow(0, "Recipes");
++      drsRow(1, "Pour over");
++      drsRow(2, "Espresso");
++      drsRow(3, "Settings");
++      drsRow(4, drsMenuDirectEntry ? "Exit" : "Back");
++      return;
++    case DrsPanel::Recipes: return drsDrawPreview();
++    case DrsPanel::Pour:
++      drsRow(0, "Free brewing");
++      number(1, "Dose", drsPourDose, "%.1fg");
++      number(2, "Ratio", drsUi.pourRatio / 10.0f, "1:%.1f");
++      break;
++    case DrsPanel::Espresso:
++      drsRow(0, "Use espresso");
++      number(1, "Dose", drsEspressoDose, "%.1fg");
++      number(2, "Ratio", drsEspressoTargetRatio / 10.0f, "1:%.1f");
++      drsRow(3, "Target", drsEspressoTargetEnabled ? "On" : "Off");
++      break;
++    case DrsPanel::Settings:
++      drsRow(0, "API", drsApiBle ? "BLE" : "WiFi");
++      drsRow(1, "Startup", startup[drsUi.startup]);
++      drsRow(2, "DRS", "On");
++      break;
++    case DrsPanel::Profiles:
++      drsRow(0, "Ristretto", "1:1.5");
++      drsRow(1, "Espresso", "1:2");
++      drsRow(2, "Lungo", "1:3");
++      number(3, "Custom", drsEspressoTargetRatio / 10.0f, "1:%.1f");
++      break;
++    case DrsPanel::Startup:
++      for (int i = 0; i < 4; ++i) drsRow(i, startup[i], drsUi.startup == i ? "On" : "");
++      break;
++    case DrsPanel::Edit:
++      number(0, "Save", drsUi.draft / 10.0f, drsUi.dose() ? "%.1fg" : "1:%.1f");
++      number(1, "+", drsUi.step() / 10.0f, drsUi.dose() ? "%.1fg" : "%.1f");
++      number(2, "-", drsUi.step() / 10.0f, drsUi.dose() ? "%.1fg" : "%.1f");
++      drsRow(3, "Step", drsUi.largeStep ? "x10" : "x1");
++      break;
++  }
++  drsRow(drsRows() - 1, "Back");
++}
 diff --git a/include/hds_drs_recipe_oled.h b/include/hds_drs_recipe_oled.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..68041340b3f65b1b0f9a7244cceeb142bf7c6ed6
+index 0000000000000000000000000000000000000000..50fc6ed8607b2f74893b1bf72206f1b07e94511e
 --- /dev/null
 +++ b/include/hds_drs_recipe_oled.h
-@@ -0,0 +1,187 @@
+@@ -0,0 +1,215 @@
 +#ifndef HDS_DRS_RECIPE_OLED_H
 +#define HDS_DRS_RECIPE_OLED_H
 +
@@ -2066,6 +2329,7 @@ index 0000000000000000000000000000000000000000..68041340b3f65b1b0f9a7244cceeb142
 +  char compactDetail[20];
 +  char secondary[20];
 +  char step[8];
++  char footer[18];
 +  uint16_t progressDg;
 +  uint16_t progressGoalDg;
 +  bool active;
@@ -2088,6 +2352,23 @@ index 0000000000000000000000000000000000000000..68041340b3f65b1b0f9a7244cceeb142
 +  snprintf(timer, sizeof(timer), "%02lu:%02lu", elapsed / 60, elapsed % 60);
 +}
 +
++static inline void drsNextAction(DrsRecipeOledFrame &frame, const DrsGuideSnapshot &guide) {
++  const auto *recipe = hdsDrsSelectedRecipe();
++  if (!recipe || !guide.step) return;
++  auto &text = frame.footer;
++  if (guide.step >= recipe->count) {
++    snprintf(text, sizeof(text), "> Let drain");
++    return;
++  }
++  const auto &next = recipe->steps[guide.step];
++  const auto target = next.targetDg;
++  if (!strcmp(next.cue, "Close, then pour")) snprintf(text, sizeof(text), "> Close valve");
++  else if (!strcmp(next.cue, "Open valve now")) snprintf(text, sizeof(text), "> Open valve");
++  else if (target) snprintf(text, sizeof(text), "> Pour %.*fg", target % 10 != 0, target / 10.0);
++  else if (*next.cue && strlen(next.cue) <= 12) snprintf(text, sizeof(text), "> %.12s", next.cue);
++  else snprintf(text, sizeof(text), "> Wait %us", next.seconds);
++}
++
 +static inline DrsRecipeOledFrame makeDrsRecipeOledFrame(unsigned long now, const char *cue) {
 +  DrsRecipeOledFrame frame{};
 +  const auto guide = hdsDrsGuideStatus(now);
@@ -2108,6 +2389,7 @@ index 0000000000000000000000000000000000000000..68041340b3f65b1b0f9a7244cceeb142
 +    case DrsGuideDisplayPhase::Setup:
 +    case DrsGuideDisplayPhase::Ready:
 +      goal = guide.doseDg;
++      snprintf(frame.footer, sizeof(frame.footer), "%s", guide.name);
 +      showProgress = true;
 +      label = shownWeight > goal / 10.0f ? "CHECK DOSE" :
 +              shownWeight == goal / 10.0f ? "DOSE READY" : "ADD COFFEE";
@@ -2151,16 +2433,22 @@ index 0000000000000000000000000000000000000000..68041340b3f65b1b0f9a7244cceeb142
 +    case DrsGuideDisplayPhase::Drawdown:
 +      step = total;
 +      label = "LET DRAIN";
++      snprintf(frame.footer, sizeof(frame.footer), "[] Finish");
 +      break;
 +    case DrsGuideDisplayPhase::Finished:
 +      step = 0;
-+      label = "BREW COMPLETE";
++      label = drsStoppedEarly() ? "BREW STOPPED" : "BREW COMPLETE";
++      snprintf(frame.footer, sizeof(frame.footer), "O+[] Menu");
++      snprintf(frame.step, sizeof(frame.step), "%s", drsStoppedEarly() ? "[] Done" : "[] Dose");
 +      snprintf(frame.detail, sizeof(frame.detail), "Ratio 1:%.*f", i_decimal_precision, drsBrewResult.ratio);
 +      break;
 +    case DrsGuideDisplayPhase::None:
 +      break;
 +  }
 +
++  if (guide.phase == DrsGuideDisplayPhase::Pour || guide.phase == DrsGuideDisplayPhase::Wait) {
++    drsNextAction(frame, guide);
++  }
 +  if (label && label != frame.cue) snprintf(frame.cue, sizeof(frame.cue), "%s", label);
 +  char grams[12];
 +  formatFloatSafe(grams, sizeof(grams), shownWeight, i_decimal_precision);
@@ -2217,17 +2505,20 @@ index 0000000000000000000000000000000000000000..68041340b3f65b1b0f9a7244cceeb142
 +    const int trackWidth = drsOledContentWidth() - u8g2.getStrWidth("18/18") - 5;
 +    const int rounded = (uint32_t(frame.progressDg) * trackWidth + frame.progressGoalDg / 2) / frame.progressGoalDg;
 +    const int fill = rounded < trackWidth ? rounded : trackWidth - 1;
-+    u8g2.drawBox(left, 57, trackWidth, 1);
-+    if (fill) u8g2.drawBox(left, 55, fill, 5);
-+    u8g2.drawBox(left + trackWidth - 1, 55, 1, 5);
++    const int y = *frame.footer ? 49 : 57;
++    u8g2.drawBox(left, y, trackWidth, 1);
++    if (fill) u8g2.drawBox(left, y - 1, fill, 3);
++    u8g2.drawBox(left + trackWidth - 1, y - 1, 1, 3);
 +  }
-+  if (*frame.step) u8g2.drawStr(right - u8g2.getStrWidth(frame.step), 61, frame.step);
++  const int stepX = right - u8g2.getStrWidth(frame.step);
++  if (*frame.footer) u8g2.drawStr(left, 61, frame.footer);
++  if (*frame.step && left + u8g2.getStrWidth(frame.footer) + 2 <= stepX) u8g2.drawStr(stepX, 61, frame.step);
 +  drawTare();
 +}
 +
 +#if HDS_ENABLE_ENERGY_MENU
 +static inline uint32_t recipeOledSignature(uint32_t signature, const DrsRecipeOledFrame &frame) {
-+  for (const char *text : {frame.cue, frame.weight, frame.timer, frame.detail, frame.secondary, frame.step}) {
++  for (const char *text : {frame.cue, frame.weight, frame.timer, frame.detail, frame.secondary, frame.step, frame.footer}) {
 +    signature = mixEnergyDisplayText(signature, text);
 +  }
 +  return mixEnergyDisplaySignature(signature, (uint32_t(frame.progressGoalDg) << 16) | frame.progressDg);
@@ -2235,6 +2526,270 @@ index 0000000000000000000000000000000000000000..68041340b3f65b1b0f9a7244cceeb142
 +#endif
 +
 +#endif
+diff --git a/include/hds_drs_standalone.h b/include/hds_drs_standalone.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..e8b99a9ca9662035fd820167c700c1983d62d6b8
+--- /dev/null
++++ b/include/hds_drs_standalone.h
+@@ -0,0 +1,258 @@
++#pragma once
++
++inline bool drsStoreOption(const char *key, uint8_t value) {
++  Preferences store;
++  return store.begin(drsStorageNamespace, false) && store.putUChar(key, value) == sizeof(value);
++}
++
++inline uint64_t drsBrewIdentity(uint8_t choice) {
++  const auto *recipe = hdsDrsGuideRecipeForChoice(choice);
++  if (!recipe) return 0;
++  return (uint64_t(hdsDrsPresetFingerprint(*recipe)) << 8) | choice;
++}
++
++inline void drsLoadStartup() {
++  Preferences store;
++  if (store.begin(drsStorageNamespace, true)) {
++    const auto ratio = store.getUChar("pour_ratio", 160);
++    if (ratio >= 100 && ratio <= 250) drsUi.pourRatio = ratio;
++    const auto startup = store.getUChar("startup", 0);
++    if (startup <= 3) drsUi.startup = startup;
++    drsUi.completed = store.getULong64("completed", 0);
++  }
++  if (!hdsDrsIsActive()) return;
++  const uint64_t mode = drsUi.startup ? drsUi.startup : drsUi.completed;
++  const auto choice = uint8_t(mode);
++  const bool recipe = mode > 255 && drsBrewIdentity(choice) == mode;
++  drsBrewMode = mode == 2;
++  drsUi.bootMenu = mode != 1 && mode != 2 && !recipe;
++  if (recipe) {
++    hdsDrsGuideChoose(choice);
++    portENTER_CRITICAL(&drsGuideTransferMux);
++    hdsDrsGuidePublishBrew();
++    portEXIT_CRITICAL(&drsGuideTransferMux);
++  }
++}
++
++inline bool drsStoppedEarly() {
++  return hdsDrsSelectedRecipe() && drsGuideRun.phase != DrsGuidePhase::Done;
++}
++
++inline void drsRememberResult() {
++  if (!b_extraction || !drsBrewResult.valid || drsUi.previousShot == drsShotTiming.id) return;
++  drsUi.previousShot = drsShotTiming.id;
++  if (drsStoppedEarly()) return;
++  const uint64_t mode = drsBrewMode ? 2 : hdsDrsSelectedRecipe() ? drsBrewIdentity(drsGuideBrewChoice) : 1;
++  if (!mode || mode == drsUi.completed) return;
++  Preferences store;
++  if (store.begin(drsStorageNamespace, false) && store.putULong64("completed", mode) == sizeof(mode)) {
++    drsUi.completed = mode;
++  }
++}
++
++inline uint8_t drsPreviewCount() {
++  return drsGuidePresetCount + (drsGuideCustomRecipe.count ? 1 : 0);
++}
++
++inline uint8_t drsPreviewChoice() {
++  return drsUi.preview < drsGuidePresetCount ? drsGuidePresetChoices[drsUi.preview] : drsGuideCustomChoice;
++}
++
++inline void drsOpenRecipes(bool shortcut) {
++  drsUi.open(DrsPanel::Recipes);
++  const auto choice = drsGuideBrewChoice ? drsGuideBrewChoice : drsUi.remembered;
++  const auto index = drsGuidePresetIndex(choice);
++  const bool custom = choice == drsGuideCustomChoice && drsGuideCustomRecipe.count;
++  drsUi.preview = index < drsGuidePresetCount || custom ? index : 0;
++  drsUi.shortcut = shortcut;
++}
++
++inline void drsOpenQuick(uint8_t row = 0) {
++  b_menu = true;
++  drsMenuDirectEntry = true;
++  drsUi.bootMenu = false;
++  drsUi.open(DrsPanel::Quick, row);
++  currentMenu = drsMenu;
++  currentMenuSize = getMenuSize(drsMenu);
++  currentIndex = 0;
++  currentSelection = currentMenu[0];
++  invalidateMenuFrame();
++  recordEnergyActivity();
++}
++
++inline void drsLeaveBrew() {
++  const uint8_t origin = drsBrewMode ? 2 : hdsDrsSelectedRecipe() ? 0 : 1;
++  if (hdsDrsSelectedRecipe()) drsUi.remembered = drsGuideBrewChoice;
++  drsUi.confirming = false;
++  hdsDrsExitExtraction();
++  if (drsGuideBrewChoice && !hdsDrsGuideSelectBrew(0)) return;
++  drsOpenQuick(origin);
++}
++
++inline void drsBack() {
++  switch (drsUi.panel) {
++    case DrsPanel::Quick:
++      if (drsMenuDirectEntry) exitMenu();
++      else {
++        currentMenu = mainMenu;
++        currentMenuSize = getMenuSize(mainMenu);
++        currentIndex = 0;
++        for (int i = 0; i < currentMenuSize; ++i) if (mainMenu[i] == &menuDrs) currentIndex = i;
++        currentSelection = currentMenu[currentIndex];
++      }
++      break;
++    case DrsPanel::Recipes:
++      if (drsUi.shortcut) exitMenu();
++      else drsUi.open(DrsPanel::Quick);
++      break;
++    case DrsPanel::Pour: drsUi.open(DrsPanel::Quick, 1); break;
++    case DrsPanel::Espresso: drsUi.open(DrsPanel::Quick, 2); break;
++    case DrsPanel::Settings: drsUi.open(DrsPanel::Quick, 3); break;
++    case DrsPanel::Profiles: drsUi.open(DrsPanel::Espresso, 2); break;
++    case DrsPanel::Startup: drsUi.open(DrsPanel::Settings, 1); break;
++    case DrsPanel::Edit:
++      if (drsUi.field == DrsField::EspressoRatio) drsUi.open(DrsPanel::Profiles, 3);
++      else if (drsUi.field == DrsField::EspressoDose) drsUi.open(DrsPanel::Espresso, 1);
++      else drsUi.open(DrsPanel::Pour, drsUi.dose() ? 1 : 2);
++      break;
++  }
++  invalidateMenuFrame();
++}
++
++inline uint8_t drsRows() {
++  if (!hdsDrsIsActive()) return 2;
++  if (drsUi.panel == DrsPanel::Recipes) return drsPreviewCount();
++  if (drsUi.panel == DrsPanel::Pour || drsUi.panel == DrsPanel::Settings) return 4;
++  return 5;
++}
++
++inline void drsNavigate(int direction) {
++  const auto count = drsRows();
++  auto &index = drsUi.panel == DrsPanel::Recipes ? drsUi.preview : drsUi.row;
++  index = (index + direction + count) % count;
++  drsUi.untouched = false;
++  invalidateMenuFrame();
++}
++
++inline bool drsSaveTarget(uint8_t ratio, bool enabled) {
++  if (!hdsDrsStoreEspressoTarget(ratio, enabled)) return false;
++  drsEspressoTargetRatio = ratio;
++  drsEspressoTargetEnabled = enabled;
++  return true;
++}
++
++inline bool drsSaveDraft() {
++  if (drsUi.dose()) {
++    if (!hdsDrsSetModeDose(drsUi.field == DrsField::EspressoDose, drsUi.draft / 10.0f)) return false;
++    hdsDrsGuideRefreshDoses();
++    hdsDrsRefreshSnapshots();
++  } else if (drsUi.field == DrsField::PourRatio) {
++    if (!drsStoreOption("pour_ratio", drsUi.draft)) return false;
++    drsUi.pourRatio = drsUi.draft;
++  } else {
++    if (!drsSaveTarget(drsUi.draft, true)) return false;
++    drsUi.open(DrsPanel::Espresso, 2);
++    return true;
++  }
++  drsBack();
++  return true;
++}
++
++inline bool drsUseMode(bool espresso, uint8_t choice = 0) {
++  if (!espresso && !hdsDrsGuideSelectBrew(choice)) return false;
++  if (!hdsDrsSetMode(espresso, false)) return false;
++  if (choice) drsUi.remembered = choice;
++  exitMenu();
++  return true;
++}
++
++inline bool drsSelect() {
++  const auto row = drsUi.row;
++  drsUi.untouched = false;
++  if (drsUi.panel != DrsPanel::Recipes && row == drsRows() - 1) {
++    drsBack();
++    return true;
++  }
++  if (!hdsDrsIsActive()) {
++    toggleDrsEnabled();
++    if (hdsDrsIsActive()) {
++      hdsDrsTimerReset();
++      drsUi.open(DrsPanel::Quick);
++    }
++    return true;
++  }
++  constexpr uint8_t ratios[] = {15, 20, 30};
++  switch (drsUi.panel) {
++    case DrsPanel::Quick:
++      if (!row) drsOpenRecipes(false);
++      else drsUi.open(row == 1 ? DrsPanel::Pour : row == 2 ? DrsPanel::Espresso : DrsPanel::Settings);
++      break;
++    case DrsPanel::Recipes: return drsUseMode(false, drsPreviewChoice());
++    case DrsPanel::Pour:
++      if (!row) return drsUseMode(false);
++      if (row == 1) drsUi.edit(DrsField::PourDose, lroundf(drsPourDose * 10));
++      else drsUi.edit(DrsField::PourRatio, drsUi.pourRatio);
++      break;
++    case DrsPanel::Espresso:
++      if (!row) return drsUseMode(true);
++      if (row == 1) drsUi.edit(DrsField::EspressoDose, lroundf(drsEspressoDose * 10));
++      else if (row == 2) {
++        uint8_t preset = 0;
++        while (preset < 3 && ratios[preset] != drsEspressoTargetRatio) ++preset;
++        drsUi.open(DrsPanel::Profiles, preset);
++      } else return drsSaveTarget(drsEspressoTargetRatio, !drsEspressoTargetEnabled);
++      break;
++    case DrsPanel::Profiles:
++      if (row == 3) drsUi.edit(DrsField::EspressoRatio, drsEspressoTargetRatio);
++      else if (drsSaveTarget(ratios[row], true)) drsBack();
++      else return false;
++      break;
++    case DrsPanel::Settings:
++      if (!row) toggleDrsApi();
++      else if (row == 1) drsUi.open(DrsPanel::Startup, drsUi.startup);
++      else {
++        toggleDrsEnabled();
++        if (!hdsDrsIsActive()) exitMenu();
++      }
++      break;
++    case DrsPanel::Startup:
++      if (!drsStoreOption("startup", row)) return false;
++      drsUi.startup = row;
++      drsBack();
++      break;
++    case DrsPanel::Edit:
++      if (!row) return drsSaveDraft();
++      drsUi.adjust();
++      break;
++  }
++  return true;
++}
++
++inline void drsSquareAction(bool hold) {
++  if (stopWatch.isRunning()) {
++    if (!hold) hdsDrsTimerStop();
++    else {
++      drsUi.confirming = true;
++      drsUi.discard = false;
++    }
++  } else if (b_extraction && drsBrewResult.valid && hdsDrsSelectedRecipe() && !drsStoppedEarly()) {
++    hdsDrsExitExtraction();
++  } else if (hdsDrsBrewStartBusy() || (b_extraction && drsBrewResult.valid)) {
++    drsLeaveBrew();
++  } else if (hold) {
++    hdsDrsExitExtraction();
++    drsOpenQuick();
++    drsOpenRecipes(true);
++  } else {
++    hdsDrsRequestBrewStart();
++    drsUi.localPour = !drsBrewMode && !drsGuideBrewChoice && hdsDrsBrewStartBusy();
++  }
++}
++
++inline void drsChordAction() {
++  if (b_menu) drsBack();
++  else if (drsUi.confirming) drsUi.confirming = false;
++  else if (stopWatch.isRunning()) drsSquareAction(true);
++  else if (b_extraction || hdsDrsSelectedRecipe()) drsLeaveBrew();
++  else drsOpenQuick();
++}
 diff --git a/include/hds_drs_storage.h b/include/hds_drs_storage.h
 new file mode 100644
 index 0000000000000000000000000000000000000000..955b336f7dc674f33402050289db4cb08639e317
@@ -2316,10 +2871,10 @@ index 0000000000000000000000000000000000000000..955b336f7dc674f33402050289db4cb0
 +#endif
 diff --git a/include/hds_drs_wire.h b/include/hds_drs_wire.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..d86dd7336e59343114db6ed06c393ed64e992c73
+index 0000000000000000000000000000000000000000..3c1bfba583d4265db0d20bab1ed7e5f6dbb94f25
 --- /dev/null
 +++ b/include/hds_drs_wire.h
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,132 @@
 +#pragma once
 +
 +#include <stdint.h>
@@ -2342,6 +2897,19 @@ index 0000000000000000000000000000000000000000..d86dd7336e59343114db6ed06c393ed6
 +  return uint16_t(p[0]) | (uint16_t(p[1]) << 8);
 +}
 +
++struct EspressoProfile {
++  uint16_t doseDg;
++  uint8_t ratio;
++
++  bool valid() const {
++    return doseDg >= 10 && doseDg <= 1000 && doseDg % 5 == 0 && ratio >= 10 && ratio <= 40;
++  }
++};
++
++inline EspressoProfile startProfile(const uint8_t *p, size_t n) {
++  return n == 9 ? EspressoProfile{read16(p + 6), p[8]} : EspressoProfile{};
++}
++
 +inline uint32_t checksum(const uint8_t *data, size_t size) {
 +  uint32_t crc = UINT32_MAX;
 +  for (size_t i = 0; i < size; ++i) {
@@ -2359,7 +2927,7 @@ index 0000000000000000000000000000000000000000..d86dd7336e59343114db6ed06c393ed6
 +  if (seq) return false;
 +  switch (p[1]) {
 +    case Hello: case Ping: case Stop: case Tare: case Cancel: return n == header;
-+    case Start: return n == 6 && p[5] <= 1;
++    case Start: return (n == 6 && p[5] <= 1) || (n == 9 && p[5] == 1 && startProfile(p, n).valid());
 +    case Target: return n == 7 && p[5] <= 1;
 +    case Dose: return n == 8 && p[5] <= 1 && read16(p + 6) >= 10 && read16(p + 6) <= 1000 && !(read16(p + 6) % 5);
 +    case Begin: return n == 11 && read16(p + 5) && read16(p + 5) <= limit;
@@ -2497,7 +3065,7 @@ index 4a40df7df16b7a06cd52c5d0878f063e6f91ae36..5e36cd31ade2e0b128ae1838c08bb50a
  
  inline bool integrationRestartSafe(bool shutdownUnconfirmed, bool relayOn,
 diff --git a/include/menu.h b/include/menu.h
-index a992787260c18fd22449bed5b065c54003ff8d7c..cbba86490f4ce230fac2662c9a9e41bd04d135fe 100644
+index a992787260c18fd22449bed5b065c54003ff8d7c..a94dbadbe553db3f5bf29b72c0cd4071624de0c3 100644
 --- a/include/menu.h
 +++ b/include/menu.h
 @@ -5,6 +5,10 @@
@@ -2511,52 +3079,21 @@ index a992787260c18fd22449bed5b065c54003ff8d7c..cbba86490f4ce230fac2662c9a9e41bd
  #if HDS_FEATURE_WIFI
  #include "mdns_name.h"
  #include "wifi_setup.h"
-@@ -285,6 +289,44 @@ int powerMenuSize() {
+@@ -285,6 +289,13 @@ int powerMenuSize() {
  const Menu menuInfoBack = { "Back", NULL, NULL, &menuInfo };
  const Menu *const infoMenu[] = { &menuInfoBack, &menuStatus, &menuAbout, &menuBatInfo };
  
 +#if HDS_ENABLE_HDS_DRS
 +extern const Menu menuDrsBack;
-+void toggleDrsEnabled();
-+void toggleDrsApi();
-+void increasePourDose();
-+void decreasePourDose();
-+void increaseEspressoDose();
-+void decreaseEspressoDose();
-+void toggleDrsEspressoTarget();
-+void increaseDrsTargetRatio();
-+void decreaseDrsTargetRatio();
-+void cycleDrsBrewChoice();
-+
-+char menuDrsEnabledLabel[] = "DRS o";
-+char menuDrsPourUpLabel[20] = "Pour 16.0 +";
-+char menuDrsPourDownLabel[20] = "Pour 16.0 -";
-+char menuDrsEspUpLabel[20] = "Esp 18.0 +";
-+char menuDrsEspDownLabel[20] = "Esp 18.0 -";
-+char menuDrsTargetEnabledLabel[] = "Target: Off";
-+char menuDrsTargetUpLabel[16] = "Ratio 1:2.0 +";
-+char menuDrsTargetDownLabel[16] = "Ratio 1:2.0 -";
 +const Menu menuDrs = { "SofronioDRS", NULL, &menuDrsBack, NULL };
 +const Menu menuDrsBack = { "Back", NULL, NULL, &menuDrs };
-+const Menu menuDrsEnabled = { menuDrsEnabledLabel, toggleDrsEnabled, NULL, &menuDrs };
-+const Menu menuDrsApi = { menuDrsApiLabel, toggleDrsApi, NULL, &menuDrs };
-+const Menu menuDrsBrew = { menuDrsBrewLabel, cycleDrsBrewChoice, NULL, &menuDrs };
-+const Menu menuDrsPourUp = { menuDrsPourUpLabel, increasePourDose, NULL, &menuDrs };
-+const Menu menuDrsPourDown = { menuDrsPourDownLabel, decreasePourDose, NULL, &menuDrs };
-+const Menu menuDrsEspUp = { menuDrsEspUpLabel, increaseEspressoDose, NULL, &menuDrs };
-+const Menu menuDrsEspDown = { menuDrsEspDownLabel, decreaseEspressoDose, NULL, &menuDrs };
-+const Menu menuDrsTargetEnabled = { menuDrsTargetEnabledLabel, toggleDrsEspressoTarget, NULL, &menuDrs };
-+const Menu menuDrsTargetUp = { menuDrsTargetUpLabel, increaseDrsTargetRatio, NULL, &menuDrs };
-+const Menu menuDrsTargetDown = { menuDrsTargetDownLabel, decreaseDrsTargetRatio, NULL, &menuDrs };
-+const Menu *const drsMenu[] = { &menuDrsBack, &menuDrsEnabled, &menuDrsApi, &menuDrsBrew, &menuDrsPourUp,
-+                                &menuDrsPourDown, &menuDrsEspUp, &menuDrsEspDown,
-+                                &menuDrsTargetEnabled, &menuDrsTargetUp, &menuDrsTargetDown };
++const Menu *const drsMenu[] = { &menuDrsBack };
 +#endif
 +
  #if HDS_ENABLE_GRINDER
  const Menu menuGrinderBack = { "Back", NULL, NULL, &menuGrinder };
  char menuGrinderEnabledLabel[] = "Enabled o";
-@@ -307,6 +349,9 @@ const Menu *const mainMenu[] = {
+@@ -307,6 +318,9 @@ const Menu *const mainMenu[] = {
    &menuExit,
    &menuScale,
    &menuConnections,
@@ -2566,7 +3103,7 @@ index a992787260c18fd22449bed5b065c54003ff8d7c..cbba86490f4ce230fac2662c9a9e41bd
    &menuDisplay,
    &menuPower,
  #if HDS_ENABLE_GRINDER
-@@ -340,6 +385,9 @@ void exitMenu() {
+@@ -340,6 +354,9 @@ void exitMenu() {
    grinderResumeAfterMenu();
  #endif
    leaveMenu();
@@ -2576,7 +3113,7 @@ index a992787260c18fd22449bed5b065c54003ff8d7c..cbba86490f4ce230fac2662c9a9e41bd
  #if HDS_ENABLE_GRINDER
    b_grinderMenuDirectEntry = false;
  #endif
-@@ -369,7 +417,7 @@ void toggleAppText() {
+@@ -369,7 +386,7 @@ void toggleAppText() {
    invalidateEnergyOledFrame();
  }
  
@@ -2585,7 +3122,7 @@ index a992787260c18fd22449bed5b065c54003ff8d7c..cbba86490f4ce230fac2662c9a9e41bd
  void blockIntegrationChange() {
  #if HDS_ENABLE_GRINDER
    if (grinderRuntime.shutdownUnconfirmed && grinderRuntime.state == GRINDER_STATE_ERROR) {
-@@ -392,6 +440,14 @@ void toggleIntegration(IntegrationMode mode) {
+@@ -392,6 +409,14 @@ void toggleIntegration(IntegrationMode mode) {
      showStoredAction("Integration", next != IntegrationMode::None, false);
      return;
    }
@@ -2600,7 +3137,7 @@ index a992787260c18fd22449bed5b065c54003ff8d7c..cbba86490f4ce230fac2662c9a9e41bd
  #if HDS_ENABLE_GRINDER
    grinderFlushSettingsIfDirty();
    grinderSettings.enabled = false;
-@@ -415,6 +471,10 @@ void toggleIntegration(IntegrationMode mode) {
+@@ -415,6 +440,10 @@ void toggleIntegration(IntegrationMode mode) {
    pressensorSettings.enabled = next == IntegrationMode::Pressensor;
    pressensorShot.pressureReady = true;
    if (pressensorSettings.enabled) pressensorApplyLinkTarget();
@@ -2611,7 +3148,7 @@ index a992787260c18fd22449bed5b065c54003ff8d7c..cbba86490f4ce230fac2662c9a9e41bd
  #endif
    refreshMenuRows();
    showStoredAction("Integration", next != IntegrationMode::None, true);
-@@ -1730,7 +1790,135 @@ void calibrateVoltage() {
+@@ -1730,6 +1759,40 @@ void calibrateVoltage() {
    Serial.println(f_batteryCalibrationFactor);
  }
  
@@ -2645,139 +3182,79 @@ index a992787260c18fd22449bed5b065c54003ff8d7c..cbba86490f4ce230fac2662c9a9e41bd
 +  toggleIntegration(IntegrationMode::Drs);
 +}
 +
-+void adjustDrsDose(int mode, float delta) {
-+  if (!hdsDrsAdjustModeDose(mode, delta)) {
-+    showStoredAction("Dose", false, false);
-+    return;
-+  }
-+  hdsDrsGuideRefreshDoses();
-+  hdsDrsRefreshSnapshots();
-+  actionMessage = mode ? "Esp dose" : "Pour dose";
-+  actionMessage2 = String(mode ? drsEspressoDose : drsPourDose, 1) + "g";
-+  t_actionMessageDelay = 1000;
-+  menuActionMessageChanged();
-+}
-+
-+void increasePourDose() {
-+  adjustDrsDose(0, 0.5f);
-+}
-+
-+void decreasePourDose() {
-+  adjustDrsDose(0, -0.5f);
-+}
-+
-+void increaseEspressoDose() {
-+  adjustDrsDose(1, 0.5f);
-+}
-+
-+void decreaseEspressoDose() {
-+  adjustDrsDose(1, -0.5f);
-+}
-+
-+void formatDrsTargetRatio(char *text, size_t size) {
-+  const unsigned int ratio = drsEspressoTargetRatio;
-+  snprintf(text, size, "1:%u.%u", ratio / 10, ratio % 10);
-+}
-+
-+void toggleDrsEspressoTarget() {
-+  const bool enabled = !drsEspressoTargetEnabled;
-+  const bool stored = hdsDrsStoreEspressoTarget(drsEspressoTargetRatio, enabled);
-+  if (stored) drsEspressoTargetEnabled = enabled;
-+  showStoredAction("Target", enabled, stored);
-+}
-+
-+void adjustDrsTargetRatio(int delta) {
-+  if (!hdsDrsAdjustTargetRatio(delta)) {
-+    showStoredAction("Target ratio", false, false);
-+    return;
-+  }
-+  char target[8];
-+  formatDrsTargetRatio(target, sizeof(target));
-+  actionMessage = "Target ratio";
-+  actionMessage2 = target;
-+  t_actionMessageDelay = 1000;
-+  menuActionMessageChanged();
-+}
-+
-+void increaseDrsTargetRatio() {
-+  adjustDrsTargetRatio(1);
-+}
-+
-+void decreaseDrsTargetRatio() {
-+  adjustDrsTargetRatio(-1);
-+}
-+
-+void cycleDrsBrewChoice() {
-+  const uint8_t next = drsGuideBrewChoice + 1;
-+  const bool available = next <= drsGuidePresetCount ||
-+    (next == drsGuideCustomChoice && hdsDrsGuideRecipeForChoice(next));
-+  if (hdsDrsGuideSelectBrew(available ? next : 0)) return;
-+  actionMessage = hdsDrsIsActive() ? "Brew Unavailable" : "Enable DRS";
-+  actionMessage2 = "Default";
-+  t_actionMessageDelay = 1000;
-+  menuActionMessageChanged();
-+}
-+
-+static void refreshDrsBrewMenuLabel() {
-+  const auto *recipe = hdsDrsGuideRecipeForChoice(drsGuideBrewChoice);
-+  const char *label = "Free";
-+  if (drsGuideBrewChoice == drsGuideGhostChoice) label = "Ghost";
-+  else if (drsGuideBrewChoice == 1) label = "Hoffmann";
-+  else if (recipe) label = drsGuideBrewChoice == drsGuideCustomChoice ? "Custom" : recipe->name;
-+  snprintf(menuDrsBrewLabel, sizeof(menuDrsBrewLabel), "Brew: %s", label);
-+}
++#include "hds_drs_standalone.h"
++#include "hds_drs_menu_oled.h"
 +#endif
 +
  void refreshMenuRows() {
-+#if HDS_ENABLE_HDS_DRS
-+  updateToggleLabel(menuDrsEnabledLabel, selectedIntegration == IntegrationMode::Drs);
-+  strcpy(menuDrsApiLabel, drsApiBle ? "API: BLE" : "API: WiFi");
-+  refreshDrsBrewMenuLabel();
-+  snprintf(menuDrsPourUpLabel, sizeof(menuDrsPourUpLabel), "Pour %.1f +", drsPourDose);
-+  snprintf(menuDrsPourDownLabel, sizeof(menuDrsPourDownLabel), "Pour %.1f -", drsPourDose);
-+  snprintf(menuDrsEspUpLabel, sizeof(menuDrsEspUpLabel), "Esp %.1f +", drsEspressoDose);
-+  snprintf(menuDrsEspDownLabel, sizeof(menuDrsEspDownLabel), "Esp %.1f -", drsEspressoDose);
-+  snprintf(menuDrsTargetEnabledLabel, sizeof(menuDrsTargetEnabledLabel), "Target: %s",
-+           drsEspressoTargetEnabled ? "On" : "Off");
-+  char target[8];
-+  formatDrsTargetRatio(target, sizeof(target));
-+  snprintf(menuDrsTargetUpLabel, sizeof(menuDrsTargetUpLabel), "Ratio %s +", target);
-+  snprintf(menuDrsTargetDownLabel, sizeof(menuDrsTargetDownLabel), "Ratio %s -", target);
-+#endif
    updateToggleLabel(menuAppTextLabel, appTextIsEnabled());
    updateToggleLabel(menuHeartbeatLabel, b_requireHeartBeat);
-   updateToggleLabel(menuBleButtonsLabel, b_btnFuncWhileConnected);
-@@ -1806,6 +1994,12 @@ void backMenu() {
+@@ -1777,6 +1840,9 @@ void navigateMenu(int direction) {
+   processMenuInfoPageExit();
+   recordEnergyActivity();
+   if (menuInfoPageActive()) return;
++#if HDS_ENABLE_HDS_DRS
++  if (currentMenu == drsMenu) return drsNavigate(direction);
++#endif
+ #if HDS_ENABLE_GRINDER
+   if (grinderPlugPicker != GrinderPlugPicker::Idle) {
+     if (grinderPlugPicker == GrinderPlugPicker::Choosing) {
+@@ -1806,6 +1872,9 @@ void backMenu() {
      exitMenu();
      return;
    }
 +#if HDS_ENABLE_HDS_DRS
-+  if (currentMenu == drsMenu && drsMenuDirectEntry) {
-+    exitMenu();
-+    return;
-+  }
++  if (currentMenu == drsMenu) return drsBack();
 +#endif
  #if HDS_ENABLE_GRINDER
    if (currentMenu == grinderMenu && b_grinderMenuDirectEntry) {
      exitMenu();
-@@ -1846,6 +2040,12 @@ void selectMenu() {
+@@ -1827,6 +1896,13 @@ void selectMenu() {
+   processMenuInfoPageExit();
+ #if HDS_ENABLE_ENERGY_MENU
+   recordEnergyActivity();
++#endif
++#if HDS_ENABLE_HDS_DRS
++  if (currentMenu == drsMenu) {
++    invalidateMenuFrame();
++    if (!drsSelect()) showStoredAction("DRS", false, false);
++    return;
++  }
+ #endif
+   if (menuInfoPageActive()) {
+     dismissMenuInfoPage();
+@@ -1846,6 +1922,13 @@ void selectMenu() {
      } else if (currentSelection == &menuConnections) {
        currentMenu = connectionsMenu;
        currentMenuSize = connectionsMenuSize();
 +#if HDS_ENABLE_HDS_DRS
 +    } else if (currentSelection == &menuDrs) {
 +      drsMenuDirectEntry = false;
++      drsUi.open(DrsPanel::Quick);
 +      currentMenu = drsMenu;
 +      currentMenuSize = getMenuSize(drsMenu);
 +#endif
      } else if (currentSelection == &menuDisplay) {
        currentMenu = displayMenu;
        currentMenuSize = getMenuSize(displayMenu);
+@@ -1925,7 +2008,11 @@ void showMenu() {
+         u8g2.drawStr(AC(actionMessage2.c_str()), AM() + 12,
+                      actionMessage2.c_str());
+       }
+-    } else {
++    }
++#if HDS_ENABLE_HDS_DRS
++    else if (currentMenu == drsMenu) drsDrawMenu();
++#endif
++    else {
+       currentPage = currentIndex / linesPerPage + 1;
+       totalPages = (currentMenuSize + linesPerPage - 1) / linesPerPage;
+       const int firstMenuIndex = (currentPage - 1) * linesPerPage;
 diff --git a/include/parameter.h b/include/parameter.h
-index 6ffa9137dc920c2458fe88632775e456accf85e9..900b062d3e248182b604af18610f9e3b534254ec 100644
+index 6ffa9137dc920c2458fe88632775e456accf85e9..66a57493905cfd71fce57bdb92ac655032fa78db 100644
 --- a/include/parameter.h
 +++ b/include/parameter.h
-@@ -192,6 +192,165 @@ inline bool websocketHasClients() {
+@@ -192,6 +192,175 @@ inline bool websocketHasClients() {
  volatile bool g_timerRunning = false;
  volatile unsigned long g_timerElapsed = 0;
  
@@ -2794,10 +3271,10 @@ index 6ffa9137dc920c2458fe88632775e456accf85e9..900b062d3e248182b604af18610f9e3b
 +volatile uint16_t drsSubscriber = 0xffff;
 +volatile uint32_t drsSubscription = 0;
 +uint32_t drsActiveSubscription = 0;
-+char menuDrsApiLabel[] = "API: WiFi";
 +#include "hds_drs_guide_transfer_types.h"
 +volatile std::atomic<bool> drsApiBle{false};
-+char menuDrsBrewLabel[24] = "Brew: Free";
++#include "hds_drs_controls.h"
++DrsControls drsUi{};
 +DrsGuideRecipe drsGuideCustomRecipe{};
 +const DrsGuideRecipe *drsGuideActiveRecipe = nullptr;
 +uint8_t drsGuideBrewChoice = 0;
@@ -2850,8 +3327,12 @@ index 6ffa9137dc920c2458fe88632775e456accf85e9..900b062d3e248182b604af18610f9e3b
 +  bool fallingSample;
 +};
 +
++inline bool drsHasTraceSample(const DrsShotTiming &timing) {
++  return timing.sampleValid || timing.fallingSample;
++}
++
 +inline uint32_t drsBleSampleMs(const DrsShotTiming &timing) {
-+  return timing.sampleValid || timing.fallingSample ? timing.sampleMs : UINT32_MAX;
++  return drsHasTraceSample(timing) ? timing.sampleMs : UINT32_MAX;
 +}
 +
 +struct DrsStatusSnapshot {
@@ -2898,7 +3379,13 @@ index 6ffa9137dc920c2458fe88632775e456accf85e9..900b062d3e248182b604af18610f9e3b
 +  unsigned int next;
 +  unsigned int count;
 +};
++struct {
++  unsigned long since;
++  unsigned long last;
++  float peak;
++} drsPourStart{};
 +struct DrsBrewCapture {
++  DrsWire::EspressoProfile profile;
 +  float startWeight;
 +  float lastWeight;
 +  float dose;
@@ -2943,7 +3430,7 @@ index 6ffa9137dc920c2458fe88632775e456accf85e9..900b062d3e248182b604af18610f9e3b
  // Websocket pending-command mask. Set on the AsyncTCP task by the WS event
  // callback; drained on the main loop. Defers hardware-touching ops (u8g2,
  // stopWatch, power-rail GPIOs) so they never race the main loop.
-@@ -211,6 +370,23 @@ const uint32_t WSP_RESET       = 1u << 12;
+@@ -211,6 +380,24 @@ const uint32_t WSP_RESET       = 1u << 12;
  const uint32_t WSP_BLE_GYRO    = 1u << 13;
  const uint32_t WSP_OTA_RESET   = 1u << 14;
  const uint32_t WSP_DISPLAY_RESTORE = 1u << 15;
@@ -2959,6 +3446,7 @@ index 6ffa9137dc920c2458fe88632775e456accf85e9..900b062d3e248182b604af18610f9e3b
 +const uint32_t WSP_DRS_TARE           = 1u << 24;
 +const uint32_t WSP_DRS_RECIPE_START   = 1u << 29;
 +const uint32_t WSP_DRS_BREW_START     = 1u << 28;
++volatile DrsWire::EspressoProfile pendingDrsProfile{};
 +constexpr uint32_t WSP_DRS_EXTRACTION = WSP_DRS_EXTRACT_ON | WSP_DRS_EXTRACT_OFF | WSP_DRS_EXTRACT_TOGGLE;
 +constexpr uint32_t WSP_DRS_MODE = WSP_DRS_MODE_POUR | WSP_DRS_MODE_ESPRESSO;
 +constexpr uint32_t WSP_DRS_TIMER = WSP_DRS_TIMER_START | WSP_DRS_TIMER_STOP | WSP_DRS_TIMER_ZERO |
@@ -2967,9 +3455,12 @@ index 6ffa9137dc920c2458fe88632775e456accf85e9..900b062d3e248182b604af18610f9e3b
  portMUX_TYPE wsPendingMux = portMUX_INITIALIZER_UNLOCKED;
  volatile uint32_t wsPendingMask = 0;
  volatile uint8_t pendingSamplesInUse = 0;
-@@ -315,6 +491,9 @@ unsigned long t_power_on_button = 0;  // Variable to store the timestamp when th
+@@ -314,7 +501,12 @@ int GPIO_power_on_with = -1;
+ unsigned long t_power_on_button = 0;  // Variable to store the timestamp when the button is pressed
  bool b_button_pressed = false;        // Boolean flag to indicate whether the button is currently pressed
  bool b_buttonChordSuppressUntilRelease = false;
++bool usbWakeChordPending = false;
++unsigned long usbWakePressedAt = 0;
  unsigned long menuChordPressedAt = 0;
 +#if HDS_ENABLE_HDS_DRS
 +bool drsMenuDirectEntry = false;
@@ -2978,19 +3469,30 @@ index 6ffa9137dc920c2458fe88632775e456accf85e9..900b062d3e248182b604af18610f9e3b
  bool b_grinderMenuDirectEntry = false;
  #endif
 diff --git a/include/tap_detection.h b/include/tap_detection.h
-index 05ec99b52d6cdae919a6e0d94693a319413a5965..018d3cad76d9b4e33529f9daca0ddf3557b7ad13 100644
+index 05ec99b52d6cdae919a6e0d94693a319413a5965..a0e93042a1c9130dc0b318ecbb8d76545011644e 100644
 --- a/include/tap_detection.h
 +++ b/include/tap_detection.h
-@@ -15,6 +15,9 @@ static inline void runTapLocalAction(bool tripleTap) {
+@@ -15,6 +15,10 @@ static inline void runTapLocalAction(bool tripleTap) {
      return;
    }
  
 +#if HDS_ENABLE_HDS_DRS
++  if (hdsDrsIsActive() && (stopWatch.isRunning() || hdsDrsBrewStartBusy())) return;
 +  hdsDrsPrepareManualTare();
 +#endif
    b_weight_quick_zero = true;
    t_quickZeroStart = millis();
    t_tareByButton = millis();
+@@ -62,6 +66,9 @@ void tapDetectTick() {
+     Serial.println(tripleTapAction ? "[TAP] triple tap -> timer" :
+                                    "[TAP] double tap -> tare");
+     power_off(-1);
++#if HDS_ENABLE_HDS_DRS
++    if (drsUi.confirming) return;
++#endif
+     runTapLocalAction(tripleTapAction);
+ #ifdef BUZZER
+     buzzer.beep(1, BUZZER_DURATION);
 diff --git a/include/usbcomm.h b/include/usbcomm.h
 index 9d323067e6bd013fa809afcca067bf53beeee417..cd624998fe5b37ac00887cc732199c6e70083713 100644
 --- a/include/usbcomm.h
@@ -3074,7 +3576,7 @@ index a553c16ce13a5a9d53f2eb3929bff59ec0df1ed2..b593f07751da5d38f562cd195f8e3c0d
        if (!activeOtaUpload && (wifiSetupBusy() || b_ota) &&
            (url == "/setup/name" || url == "/setup/wifi" || url == "/setup/wifi/activate" ||
 diff --git a/include/websocket.h b/include/websocket.h
-index fc4abb55d9573b196b229cc58f0eda827149953d..6940c727cf09376e5a6b933f2edc54fbe54a2dee 100644
+index fc4abb55d9573b196b229cc58f0eda827149953d..8bcae5897c8e75c27a9443a39df6b396eac92dda 100644
 --- a/include/websocket.h
 +++ b/include/websocket.h
 @@ -5,6 +5,9 @@
@@ -3110,12 +3612,12 @@ index fc4abb55d9573b196b229cc58f0eda827149953d..6940c727cf09376e5a6b933f2edc54fb
    };
    for (const uint32_t group : replacementGroups) {
      if (wsPendingMask & group) {
-@@ -258,13 +272,61 @@ inline void wsReplacePending(uint32_t setBits, uint32_t clearBits) {
+@@ -258,13 +272,80 @@ inline void wsReplacePending(uint32_t setBits, uint32_t clearBits) {
    remoteReplacePending(setBits, clearBits);
  }
  
 +#if HDS_ENABLE_HDS_DRS && HDS_FEATURE_WEBSOCKET
-+inline void drsDispatch(uint32_t mask) {
++inline void drsDispatch(uint32_t mask, DrsWire::EspressoProfile profile = {}) {
 +  if ((mask & (WSP_DRS_MODE | WSP_DRS_EXTRACTION | WSP_DRS_TIMER | WSP_DRS_TARE)) &&
 +      hdsDrsIsActive() && !b_menu && !b_calibration && !b_softSleep && !chargingUiActive()) {
 +    const bool wasExtracting = b_extraction;
@@ -3132,7 +3634,7 @@ index fc4abb55d9573b196b229cc58f0eda827149953d..6940c727cf09376e5a6b933f2edc54fb
 +    if (startRecipe && (!wasExtracting || b_extraction)) {
 +      hdsDrsRequestRecipeStart();
 +    }
-+    if (startBrew && (!wasExtracting || b_extraction)) hdsDrsRequestBrewStart();
++    if (startBrew && (!wasExtracting || b_extraction)) hdsDrsRequestBrewStart(profile);
 +    if (b_extraction) {
 +      if (mask & WSP_DRS_TIMER_START) hdsDrsTimerStart();
 +      if (mask & WSP_DRS_TIMER_STOP)  hdsDrsTimerStop();
@@ -3144,10 +3646,28 @@ index fc4abb55d9573b196b229cc58f0eda827149953d..6940c727cf09376e5a6b933f2edc54fb
 +  }
 +}
 +
-+inline bool wsQueueDrsBrewStart() {
++inline DrsWire::EspressoProfile wsDrsProfile(std::string_view args) {
++  const auto separator = args.find(' ');
++  if (separator < 2 || separator > 4 || args.size() != separator + 3) return {};
++  DrsWire::EspressoProfile profile{};
++  for (size_t i = 0; i < args.size(); ++i) {
++    if (i == separator) continue;
++    if (args[i] < '0' || args[i] > '9') return {};
++    if (i < separator) profile.doseDg = profile.doseDg * 10 + (args[i] - '0');
++    else profile.ratio = profile.ratio * 10 + (args[i] - '0');
++  }
++  return profile;
++}
++
++inline bool wsQueueDrsBrewStart(DrsWire::EspressoProfile profile = DrsWire::EspressoProfile()) {
 +  portENTER_CRITICAL(&wsPendingMux);
-+  const bool allowed = !b_ota && !b_pullOtaRunning && !pendingOtaDispatching && !(wsPendingMask & WSP_WIFI_UPDATE);
-+  if (allowed) wsPendingMask = (wsPendingMask & ~(WSP_DRS_TIMER & ~WSP_DRS_TIMER_STOP)) | WSP_DRS_BREW_START;
++  const bool allowed = !b_ota && !b_pullOtaRunning && !pendingOtaDispatching &&
++      !(wsPendingMask & (WSP_WIFI_UPDATE | WSP_DRS_BREW_START));
++  if (allowed) {
++    pendingDrsProfile.doseDg = profile.doseDg;
++    pendingDrsProfile.ratio = profile.ratio;
++    wsPendingMask = (wsPendingMask & ~(WSP_DRS_TIMER & ~WSP_DRS_TIMER_STOP)) | WSP_DRS_BREW_START;
++  }
 +  portEXIT_CRITICAL(&wsPendingMux);
 +#if HDS_ENABLE_ENERGY_MENU
 +  if (allowed) notifyEnergyMainLoop();
@@ -3168,11 +3688,12 @@ index fc4abb55d9573b196b229cc58f0eda827149953d..6940c727cf09376e5a6b933f2edc54fb
    portENTER_CRITICAL(&wsPendingMux);
 +#if HDS_ENABLE_HDS_DRS
 +  if (b_ota) wsPendingMask &= ~WSP_DRS_BREW_START;
++  const DrsWire::EspressoProfile profile{pendingDrsProfile.doseDg, pendingDrsProfile.ratio};
 +#endif
    uint32_t mask = b_ota ? (wsPendingMask & WSP_OTA_RESET) : wsPendingMask;
    uint8_t samplesInUse = pendingSamplesInUse;
    PullOtaTargetVersion otaTarget;
-@@ -414,25 +476,41 @@ void processWsPendingCmds() {
+@@ -414,25 +495,41 @@ void processWsPendingCmds() {
      refreshEnergyIdleWakeForRuntimeState();
  #endif
    }
@@ -3180,7 +3701,7 @@ index fc4abb55d9573b196b229cc58f0eda827149953d..6940c727cf09376e5a6b933f2edc54fb
 -    stopWatch.reset();
 -    stopWatch.start();
 +#if HDS_ENABLE_HDS_DRS
-+  if (!drsApiBle) drsDispatch(mask);
++  if (!drsApiBle) drsDispatch(mask, profile);
 +  if (b_extraction && hdsDrsIsActive()) {
 +    if (mask & WSP_TIMER_START) hdsDrsTimerStart();
 +    if (mask & WSP_TIMER_STOP)  hdsDrsTimerStop();
@@ -3226,7 +3747,7 @@ index fc4abb55d9573b196b229cc58f0eda827149953d..6940c727cf09376e5a6b933f2edc54fb
    if (mask & WSP_SET_SAMPLES) {
      if (setScaleSamplesInUseWhenReady(samplesInUse, "remote samples")) {
        Serial.print("Samples in use set to: ");
-@@ -528,9 +606,111 @@ const char *websocketWifiModeName() {
+@@ -528,9 +625,111 @@ const char *websocketWifiModeName() {
    return "off";
  }
  
@@ -3340,7 +3861,7 @@ index fc4abb55d9573b196b229cc58f0eda827149953d..6940c727cf09376e5a6b933f2edc54fb
                   status,
                   FIRMWARE_VER,
                   f_displayedValue,
-@@ -538,8 +718,13 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+@@ -538,8 +737,13 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
                   websocketBatteryPercent(),
                   f_batteryVoltage,
                   websocketIsCharging() ? "true" : "false",
@@ -3354,7 +3875,7 @@ index fc4abb55d9573b196b229cc58f0eda827149953d..6940c727cf09376e5a6b933f2edc54fb
                   b_u8g2Sleep ? "false" : "true",
                   b_websocketLowPowerEnabled ? "true" : "false",
                   b_softSleep ? "true" : "false",
-@@ -559,15 +744,37 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
+@@ -559,15 +763,37 @@ void sendWebsocketStatus(AsyncWebSocketClient *client, const char *status) {
                   b_autoSleep ? "true" : "false",
                   b_quickBoot ? "true" : "false",
                   b_timeOnTop ? "true" : "false",
@@ -3382,7 +3903,7 @@ index fc4abb55d9573b196b229cc58f0eda827149953d..6940c727cf09376e5a6b933f2edc54fb
 +                               drs.weight, drs.flow, drs.ratio, drs.dose,
 +                               drs.timer, drs.timerRunning, static_cast<unsigned long>(drs.shotTiming.id),
 +                               static_cast<int>(drs.shotPhase),
-+                               websocketDrsMillis(sampleTime, drs.shotTiming.sampleValid, drs.shotTiming.sampleMs),
++                               websocketDrsMillis(sampleTime, drsHasTraceSample(drs.shotTiming), drs.shotTiming.sampleMs),
 +                               websocketDrsGuide(guide, drs.guide), websocketDrsStart(drs.start),
 +                               static_cast<unsigned long>(drs.guideRevision));
 +#else
@@ -3393,7 +3914,7 @@ index fc4abb55d9573b196b229cc58f0eda827149953d..6940c727cf09376e5a6b933f2edc54fb
    if (messageLength <= 0 ||
        static_cast<size_t>(messageLength) >= sizeof(message)) return;
    websocket.textAll(message, static_cast<size_t>(messageLength));
-@@ -677,6 +884,13 @@ bool handleWebsocketControlCommand(
+@@ -677,6 +903,13 @@ bool handleWebsocketControlCommand(
      return true;
    }
  
@@ -3407,7 +3928,7 @@ index fc4abb55d9573b196b229cc58f0eda827149953d..6940c727cf09376e5a6b933f2edc54fb
    if (websocketEqualsIgnoreCase(command, "tare")) {
      requestRemoteTare();
      sendWebsocketStatus(client, "ok");
-@@ -707,6 +921,52 @@ bool handleWebsocketControlCommand(
+@@ -707,6 +940,57 @@ bool handleWebsocketControlCommand(
      return true;
    }
  
@@ -3434,6 +3955,11 @@ index fc4abb55d9573b196b229cc58f0eda827149953d..6940c727cf09376e5a6b933f2edc54fb
 +      pending = WSP_DRS_TIMER_START;
 +    } else if (websocketEqualsIgnoreCase(action, "brew start")) {
 +      if (!wsQueueDrsBrewStart()) sendWebsocketStatus(client, "busy");
++      return true;
++    } else if (websocketStartsWithIgnoreCase(action, "brew start ")) {
++      const auto profile = wsDrsProfile(action.substr(11));
++      if (!profile.valid()) sendWebsocketStatus(client, "invalid");
++      else if (!wsQueueDrsBrewStart(profile)) sendWebsocketStatus(client, "busy");
 +      return true;
 +    } else if (websocketEqualsIgnoreCase(action, "recipe start")) {
 +      pending = WSP_DRS_RECIPE_START;
@@ -3478,7 +4004,7 @@ index 3afe261fe463d3298f0e8260e568b5b0117ea371..2ad9432e6ec39937a3f306e912883d14
  extends = env:esp32s3
  custom_sdkconfig = file://sdkconfig.energy-menu.defaults
 diff --git a/src/hds.ino b/src/hds.ino
-index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b014ef8aea 100644
+index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..a844f871140d8c144c7f0f948948836327d0dbc5 100644
 --- a/src/hds.ino
 +++ b/src/hds.ino
 @@ -4,6 +4,10 @@
@@ -3502,7 +4028,18 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
  
  #if HDS_ENABLE_GRINDER
  #ifndef GRINDER_MENU_CHORD_HOLD_MS
-@@ -376,6 +383,14 @@ unsigned long energyMainLoopWaitMs(unsigned long now) {
+@@ -93,8 +100,10 @@ bool buttonChecksSuppressedUntilRelease() {
+   if (!b_buttonChordSuppressUntilRelease) {
+     return false;
+   }
++  if (usbWakeChordPending && handleMenuChord()) return true;
+   if (!anyScaleButtonPressed()) {
+     resetReleasedScaleButtons();
++    usbWakeChordPending = false;
+     b_buttonChordSuppressUntilRelease = false;
+   }
+   return true;
+@@ -376,6 +385,14 @@ unsigned long energyMainLoopWaitMs(unsigned long now) {
        waitMs = EnergyRuntimePolicy::earlier(
          waitMs, EnergyRuntimePolicy::timeUntil(now, t_oled_refresh, scrollWait));
      }
@@ -3517,7 +4054,33 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
    }
    waitMs = EnergyRuntimePolicy::earlier(waitMs, 200);
    if (!b_softSleep) {
-@@ -627,7 +642,18 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
+@@ -540,6 +557,25 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
+ #endif
+   int pin = button->getPin();
+   if (handleMenuInfoPageButton(pin, eventType)) return;
++#if HDS_ENABLE_HDS_DRS
++  if (drsUi.confirming) {
++    if (eventType == AceButton::kEventPressed) recordEnergyActivity();
++    if (eventType == AceButton::kEventReleased || eventType == AceButton::kEventLongPressed) {
++      const bool hold = eventType == AceButton::kEventLongPressed;
++      if (pin == BUTTON_CIRCLE) drsUi.discard = !drsUi.discard;
++      else if (!hold && drsUi.discard) drsLeaveBrew();
++      else drsUi.confirming = false;
++      if (hold) b_buttonChordSuppressUntilRelease = true;
++    }
++    return;
++  }
++  if (eventType == AceButton::kEventPressed && b_menu) {
++    drsUi.untouched = false;
++    invalidateMenuFrame();
++  }
++  if (eventType == AceButton::kEventDoubleClicked && hdsDrsIsActive() &&
++      (pin == BUTTON_SQUARE || b_extraction || b_menu || hdsDrsBrewStartBusy())) return;
++#endif
+   switch (eventType) {
+     case AceButton::kEventPressed:
+ #if HDS_ENABLE_ENERGY_MENU
+@@ -627,7 +663,18 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
    }
  }
  
@@ -3537,7 +4100,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
    if (stopWatch.isRunning() == false) {
      if (stopWatch.elapsed() == 0) {
        stopWatch.start();
-@@ -646,6 +672,17 @@ void scaleTimer() {
+@@ -646,6 +693,17 @@ void scaleTimer() {
    }
  }
  
@@ -3555,7 +4118,20 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
  void enterUsbStandby() {
    b_powerOff = false;
    if (b_menu || b_calibration) return;
-@@ -839,6 +876,9 @@ void buttonSquare_DoubleClicked() {
+@@ -759,7 +817,11 @@ void buttonSquare_Pressed() {
+     Serial.print("i_button_cal_status:");
+     Serial.println(i_button_cal_status);
+   }
+-  if (bleHasLiveClient() && millis() - t_shutdownFailBle < 3000 && !b_menu && !b_calibration && millis() - t_menuExitTime > 1000) {
++  if (b_shutdownFailBle && bleHasLiveClient() && millis() - t_shutdownFailBle < 3000 && !b_menu && !b_calibration && millis() - t_menuExitTime > 1000
++#if HDS_ENABLE_HDS_DRS
++      && !(hdsDrsIsActive() && b_extraction)
++#endif
++  ) {
+     Serial.println("Going to sleep now by SquarePress");
+     b_powerOff = true;
+   }
+@@ -839,6 +901,9 @@ void buttonSquare_DoubleClicked() {
  }
  
  bool appTextScreenAvailable() {
@@ -3565,66 +4141,110 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
  #if HDS_ENABLE_GRINDER
    if (grinderSettings.enabled && grinderRuntime.state >= GRINDER_STATE_ARMED) return false;
  #endif
-@@ -863,6 +903,12 @@ void buttonCircle_LongPressed() {
+@@ -863,6 +928,16 @@ void buttonCircle_LongPressed() {
      if (GPIO_power_on_with == BATTERY_CHARGING) {
        wakeFromChargingUi(BUTTON_CIRCLE);
      }
 +#if HDS_ENABLE_HDS_DRS
 +    else if (hdsDrsIsActive() && !b_calibration && !b_ota &&
 +             (!bleHasLiveClient() || b_btnFuncWhileConnected || drsBleButtons())) {
-+      hdsDrsToggleMode();
++      circle_press_data = {};
++      if (!hdsDrsBrewStartBusy() && !stopWatch.isRunning()) {
++        hdsDrsExitExtraction();
++        hdsDrsSetMode(!drsBrewMode, false);
++      }
 +    }
 +#endif
    }
  }
  
-@@ -875,6 +921,12 @@ void buttonSquare_LongPressed() {
+@@ -875,17 +950,57 @@ void buttonSquare_LongPressed() {
      if (GPIO_power_on_with == BATTERY_CHARGING) {
        wakeFromChargingUi(BUTTON_SQUARE);
      }
 +#if HDS_ENABLE_HDS_DRS
 +    else if (hdsDrsIsActive() && !b_calibration && !b_ota &&
 +             (!bleHasLiveClient() || b_btnFuncWhileConnected || drsBleButtons())) {
-+      hdsDrsExitExtraction();
++      square_press_data = {};
++      drsSquareAction(true);
++      b_buttonChordSuppressUntilRelease = true;
 +    }
 +#endif
    }
  }
  
-@@ -886,9 +938,17 @@ bool handleMenuChord() {
+ bool handleMenuChord() {
+-  const bool bothPressed = digitalRead(BUTTON_CIRCLE) == LOW && digitalRead(BUTTON_SQUARE) == LOW;
++  constexpr unsigned long maxStandbyButtonGapMs = 1000;
++  const bool fromStandby = chargingUiActive() || usbWakeChordPending;
++  const bool circlePressed = digitalRead(BUTTON_CIRCLE) == LOW;
++  const bool squarePressed = digitalRead(BUTTON_SQUARE) == LOW;
++  const bool bothPressed = circlePressed && squarePressed;
++  if (fromStandby && !bothPressed) {
++    const bool held = circlePressed || squarePressed;
++    if (held && !usbWakeChordPending) usbWakePressedAt = millis();
++    usbWakeChordPending = held;
++  }
+ #if HDS_ENABLE_GRINDER
+-  const bool grinderMenuRequested = grinderSettings.enabled && GPIO_power_on_with != BATTERY_CHARGING;
++  const bool grinderMenuRequested = grinderSettings.enabled && !fromStandby;
+   const unsigned long holdMs = GRINDER_MENU_CHORD_HOLD_MS;
  #else
    const bool grinderMenuRequested = false;
    const unsigned long holdMs = 500;
 +#endif
-+  const bool drsMenuRequested =
 +#if HDS_ENABLE_HDS_DRS
-+    bothPressed && hdsDrsIsActive() && !b_extraction && !b_softSleep &&
-+    !b_u8g2Sleep && !chargingUiActive() &&
-+    (!bleHasLiveClient() || b_btnFuncWhileConnected || drsBleButtons());
-+#else
-+    false;
++  if (hdsDrsIsActive() && !fromStandby && (!b_menu || currentMenu == drsMenu)) {
++    if (b_calibration || b_softSleep || b_u8g2Sleep ||
++        (!b_menu && bleHasLiveClient() && !b_btnFuncWhileConnected && !drsBleButtons())) {
++      menuChordPressedAt = 0;
++      return false;
++    }
++    if (!bothPressed && !menuChordPressedAt) return false;
++    if (!menuChordPressedAt) menuChordPressedAt = millis();
++    if (bothPressed && millis() - menuChordPressedAt < holdMs) return true;
++    menuChordPressedAt = 0;
++    b_buttonChordSuppressUntilRelease = true;
++    circle_press_data = {};
++    square_press_data = {};
++    b_menuCirclePressPending = b_menuSquarePressPending = false;
++    b_menuCircleLongHandled = b_menuSquareLongHandled = false;
++    if (bothPressed) {
++      if (b_shutdownFailBle) b_shutdownFailBle = false;
++      else drsChordAction();
++    }
++    return true;
++  }
  #endif
    if (!bothPressed || b_menu || b_calibration ||
--      (!grinderMenuRequested && !usbPowerKeepsAwake())) {
-+      (!drsMenuRequested && !grinderMenuRequested && !usbPowerKeepsAwake())) {
-     menuChordPressedAt = 0;
-     return false;
+       (!grinderMenuRequested && !usbPowerKeepsAwake())) {
+@@ -894,6 +1009,7 @@ bool handleMenuChord() {
    }
-@@ -915,6 +975,13 @@ bool handleMenuChord() {
+   const unsigned long now = millis();
+   if (menuChordPressedAt == 0) {
++    if (usbWakeChordPending && now - usbWakePressedAt > maxStandbyButtonGapMs) return false;
+     menuChordPressedAt = now;
+     return true;
+   }
+@@ -901,6 +1017,7 @@ bool handleMenuChord() {
+     return true;
+   }
+   wakeFromChargingUi(BUTTON_SQUARE);
++  usbWakeChordPending = false;
+   b_menu = true;
+   invalidateMenuFrame();
+   b_buttonChordSuppressUntilRelease = true;
+@@ -915,6 +1032,9 @@ bool handleMenuChord() {
      currentMenuSize = getMenuSize(grinderMenu);
    }
    grinderPauseForMenu();
 +#endif
 +#if HDS_ENABLE_HDS_DRS
-+  drsMenuDirectEntry = drsMenuRequested;
-+  if (drsMenuDirectEntry) {
-+    currentMenu = drsMenu;
-+    currentMenuSize = getMenuSize(drsMenu);
-+  }
++  drsMenuDirectEntry = false;
  #endif
    currentIndex = 0;
    currentSelection = currentMenu[currentIndex];
-@@ -1060,6 +1127,10 @@ void setup() {
+@@ -1060,6 +1180,10 @@ void setup() {
      Serial.println("Integration settings init failed!");
      while (true) delay(1000);
    }
@@ -3635,7 +4255,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
  #endif
  
    b_quickBoot = storageGetBool(KEY_QUICK_BOOT, false);
-@@ -1073,7 +1144,7 @@ void setup() {
+@@ -1073,7 +1197,7 @@ void setup() {
    usbCallbacks.setTrackingUpdateInterval = setTrackingUpdateInterval;
    usbCallbacks.buttonSquare_Pressed = buttonSquare_Pressed;
    usbCallbacks.buttonCircle_Pressed = buttonCircle_Pressed;
@@ -3644,19 +4264,20 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
  #ifdef ESP32
    releaseWakePinsFromRtcMode();
  #endif
-@@ -1319,6 +1390,11 @@ void setup() {
+@@ -1319,6 +1443,12 @@ void setup() {
    b_autoSleep = storageGetBool(KEY_AUTO_SLEEP, true);
    b_tapTareEnabled = storageGetBool(KEY_TAP_TARE, false);
    b_tapTimerEnabled = storageGetBool(KEY_TAP_TIMER, false);
 +#if HDS_ENABLE_HDS_DRS
 +  hdsDrsLoadSettings();
 +  hdsDrsGuideInit();
++  drsLoadStartup();
 +  hdsDrsRefreshSnapshots();
 +#endif
    if (b_mode > 1) {
      b_mode = 0;
      storagePutInt(KEY_MODE, b_mode);
-@@ -1722,6 +1798,9 @@ bool pureScale(bool menuSample = false) {
+@@ -1722,6 +1852,9 @@ bool pureScale(bool menuSample = false) {
  #endif
    static unsigned long t_zeroDisplayMismatch = 0;
  
@@ -3666,7 +4287,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
    if (t_lastScaleData == 0) {
      t_lastScaleData = millis();
    }
-@@ -1738,6 +1817,9 @@ bool pureScale(bool menuSample = false) {
+@@ -1738,6 +1871,9 @@ bool pureScale(bool menuSample = false) {
          grinderRuntime.state != GRINDER_STATE_DISABLED) {
        grinderEnterError("ADC timeout");
      }
@@ -3676,7 +4297,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
  #endif
      b_adc_recovery_active = true;
      if (i_adc_recovery_count < 255) {
-@@ -1834,9 +1916,33 @@ bool pureScale(bool menuSample = false) {
+@@ -1834,9 +1970,33 @@ bool pureScale(bool menuSample = false) {
          t_last_status_display = current_time;
        }
      }
@@ -3710,7 +4331,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
    if (b_weight_quick_zero && millis() - t_quickZeroStart > QUICK_ZERO_HOLD_TIMEOUT) {
      Serial.println("Quick zero timeout. Releasing display zero hold.");
      b_weight_quick_zero = false;
-@@ -1853,6 +1959,14 @@ bool pureScale(bool menuSample = false) {
+@@ -1853,6 +2013,14 @@ bool pureScale(bool menuSample = false) {
      f_displayedValue = 0.0;
      resetDriftCompensation();
    }
@@ -3725,7 +4346,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
    return b_newDataReady;
  }
  
-@@ -1940,6 +2054,13 @@ void resetScaleOutputAfterAdcDiscontinuity() {
+@@ -1940,6 +2108,13 @@ void resetScaleOutputAfterAdcDiscontinuity() {
    resetStableOutput();
    resetDriftCompensation();
    f_displayedValue = 0.0;
@@ -3739,7 +4360,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
  #if HDS_ENABLE_GRINDER
    f_grinder_fast_weight = 0.0f;
  #endif
-@@ -2474,6 +2595,11 @@ void loop() {
+@@ -2474,6 +2649,32 @@ void loop() {
    }
  #endif
    processWsPendingCmds();
@@ -3747,11 +4368,32 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
 +  hdsDrsGuideServiceTransfer();
 +  serviceDrsBle();
 +  hdsDrsCheckRecipeStart(millis());
++  if (!hdsDrsBrewStartBusy() && !stopWatch.isRunning()) drsUi.localPour = false;
++  if (drsUi.confirming && (!stopWatch.isRunning() || !b_extraction || !hdsDrsIsActive())) {
++    drsUi.confirming = false;
++    if (anyScaleButtonPressed()) b_buttonChordSuppressUntilRelease = true;
++  }
++  if (drsUi.bootMenu && (b_menu || b_calibration || b_extraction || !hdsDrsIsActive())) drsUi.bootMenu = false;
++  if (drsUi.bootMenu && !b_bootTare && !b_bootFreshTarePending && !b_adc_recovery_active &&
++      !b_ota && !b_softSleep && !chargingUiActive() && !anyScaleButtonPressed()) {
++    drsOpenQuick();
++    drsUi.untouched = true;
++  }
++  if (drsUi.untouched && b_menu && currentMenu == drsMenu && !anyScaleButtonPressed() &&
++      (bleHasLiveClient()
++#if HDS_FEATURE_WEBSOCKET
++       || websocketHasClients()
++#endif
++      )) {
++    drsUi.untouched = false;
++    exitMenu();
++  }
++  if (!b_ota && hdsDrsIsActive()) drsRememberResult();
 +#endif
    if (b_ota) {
      if (b_softSleep) wakeScaleFromSoftSleep("OTA wake");
      fuelGaugeRequestQuiesce();
-@@ -2702,7 +2828,11 @@ void loop() {
+@@ -2702,7 +2903,11 @@ void loop() {
                weightTickCount % max(1UL, weightUsbNotifyInterval / WEIGHT_BASE_INTERVAL_MS) == 0;
  #if HDS_FEATURE_WEBSOCKET
              const bool websocketDue = b_wifiEnabled &&
@@ -3763,7 +4405,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
  #endif
              if (textDue) sendUsbTextWeight();
              if (bleDue) sendBleWeight();
-@@ -2731,6 +2861,9 @@ void loop() {
+@@ -2731,6 +2936,9 @@ void loop() {
            }
          } else if (!scaleSignal.invalid && hasRemoteTareRequest()) {
            uint8_t remoteTareRequests = consumeRemoteTareRequests();
@@ -3773,7 +4415,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
            bool tareDone = tareScaleWhenAdcReady("remote tare", true);
            if (tareDone) {
              Serial.print("Tare by remote command");
-@@ -2776,12 +2909,132 @@ void chargingOLED(int perc, float voltage) {
+@@ -2776,12 +2984,132 @@ void chargingOLED(int perc, float voltage) {
  }
  
  
@@ -3907,7 +4549,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
    const bool promptChanged = showPrompt != appPromptScrollState.visible ||
      (showPrompt && promptFrame.displayGeneration != appPromptScrollState.generation);
    if (promptChanged) {
-@@ -2796,8 +3049,11 @@ void updateOled() {
+@@ -2796,8 +3124,11 @@ void updateOled() {
    const int promptX = appPromptTextX(appPromptScrollState, promptWidth, LCDWidth, frameNow);
    const bool scrollMoved = showPrompt && promptX !=
      appPromptTextX(appPromptScrollState, promptWidth, LCDWidth, t_oled_refresh);
@@ -3920,12 +4562,16 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
  
  #if HDS_ENABLE_ENERGY_MENU
      const bool oledRedraw = energyPolicy.featureEnabled(EnergyFeature::OledRedraw);
-@@ -2811,6 +3067,15 @@ void updateOled() {
+@@ -2811,6 +3142,19 @@ void updateOled() {
          signature = mixEnergyDisplayText(signature, promptFrame.text);
          signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(promptX));
        }
 +#if HDS_ENABLE_HDS_DRS
 +      signature = mixEnergyDisplaySignature(signature, showDrs | ((stockWeight > OVER_WEIGHT) << 1));
++      if (showDrs) {
++        signature = mixEnergyDisplaySignature(signature, digitalRead(BUTTON_CIRCLE) |
++          (digitalRead(BUTTON_SQUARE) << 1) | (drsUi.confirming << 2) | (drsUi.discard << 3));
++      }
 +      if (recipeFrame.active) {
 +        signature = recipeOledSignature(signature, recipeFrame);
 +        signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(cueX));
@@ -3936,7 +4582,18 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
        if (!energyRuntime.oledFrames.shouldRender(
              true, signature, frameNow, 1000)) {
          return;
-@@ -2829,11 +3094,16 @@ void updateOled() {
+@@ -2821,6 +3165,10 @@ void updateOled() {
+     const auto weighingFrame = showStock
+         ? prepareWeighingFrame(stockWeight, showPrompt ? 0 : stopWatch.elapsed(), b_timeOnTop)
+         : WeighingFrame{};
++#if HDS_ENABLE_HDS_DRS
++    if (showDrs) u8g2.setFont(FONT_S);
++    const int buttonIndicatorWidth = showDrs ? u8g2.getStrWidth(">") : 0;
++#endif
+     u8g2.firstPage();
+     do {
+       if (b_screenFlipped)
+@@ -2829,11 +3177,18 @@ void updateOled() {
          u8g2.setDisplayRotation(U8G2_R2);
        u8g2.setFontMode(1);
        u8g2.setDrawColor(1);
@@ -3947,7 +4604,9 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
 -          if (showPrompt) {
 +#if HDS_ENABLE_HDS_DRS
 +      if (showDrs) {
-+        drawDrsOledPage(frameNow, recipeFrame, cueX);
++        if (drsUi.confirming) drsDrawConfirmation();
++        else drawDrsOledPage(frameNow, recipeFrame, cueX);
++        drawMenuButtonIndicators(buttonIndicatorWidth);
 +      } else
 +#endif
 +      {
@@ -3958,7 +4617,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
              drawWeight(weighingFrame, LCDHeight - 30);
              u8g2.setFont(u8g2_font_6x10_tr);
              u8g2.drawStr(promptX, LCDHeight - 16, promptFrame.text);
-@@ -2842,17 +3112,17 @@ void updateOled() {
+@@ -2842,17 +3197,17 @@ void updateOled() {
              drawTime(weighingFrame);
            }
          }
@@ -3984,7 +4643,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
        drawShutdownFail();
        drawAbout();
        drawDebug();
-@@ -2861,6 +3131,174 @@ void updateOled() {
+@@ -2861,6 +3216,178 @@ void updateOled() {
    }
  }
  
@@ -4099,7 +4758,11 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
 +  }
 +  char weight[20], timer[8], left[20], right[20];
 +  const bool ghost = formatDrsGuideLines(left, right, now);
-+  drawDrsHeader(now, drsBrewMode ? "ESPRESSO" : "POUR OVER");
++  char goal[16];
++  if (drsUi.localPour && !drsBrewMode && !ghost && stopWatch.isRunning()) {
++    snprintf(goal, sizeof(goal), "GOAL %.1fg", f_weight_dose * drsUi.pourRatio / 10.0f);
++    drawDrsHeader(now, goal);
++  } else drawDrsHeader(now, drsBrewMode ? "ESPRESSO" : "POUR OVER");
 +  drawDrsTarget();
 +  snprintf(weight, sizeof(weight), "%.*fg", i_decimal_precision, drsExtractionWeight);
 +  drawDrsTimerText(timer, sizeof(timer));
@@ -4159,6 +4822,126 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..b0412c4196aae367c80504cb021004b0
  void drawShutdownFail() {
    if (b_shutdownFailBle && millis() - t_shutdownFailBle < 3000 && millis() - t_menuExitTime > 1000) {
      u8g2.setFont(FONT_S);
+diff --git a/tools/check_energy_button_regressions.py b/tools/check_energy_button_regressions.py
+index 5603d6d6b74b157093208c81a9de15f5aec6ed55..8932c22fa3865b6e69081e0db716529ebbcf71c3 100644
+--- a/tools/check_energy_button_regressions.py
++++ b/tools/check_energy_button_regressions.py
+@@ -39,6 +39,7 @@ unsigned long now = 0, releaseAt = 0;
+ int pins[] = {HIGH, HIGH, HIGH};
+ int presses[3] = {}, releases[3] = {}, doubles[3] = {}, longs[3] = {};
+ bool b_ota = false, b_buttonChordSuppressUntilRelease = false;
++bool usbWakeChordPending = false;
+ struct {
+   bool buttonGestureActive = false, lightSleepButtonTracePending = false;
+   unsigned long lastButtonActivityAt = 0, lastButtonPoll = 0, lastLightSleepButtonPollAt = 0;
+diff --git a/tools/check_usb_standby_regressions.py b/tools/check_usb_standby_regressions.py
+index 956df3563f42731cfb09538b4104d1a3455410c8..46d8101e8481432e18c1dcaf9bce225fe4ff7e9b 100644
+--- a/tools/check_usb_standby_regressions.py
++++ b/tools/check_usb_standby_regressions.py
+@@ -55,6 +55,8 @@ bool b_showChargingUI=false, b_is_charging=true, b_ble_enabled=true, b_chargingO
+ bool b_softSleep=false, b_u8g2Sleep=true, b_shutdownFailBle=false;
+ bool b_screenFlipped=false;
+ bool b_websocketLowPowerEnabled=false, b_buttonChordSuppressUntilRelease=false;
++bool usbWakeChordPending=false;
++unsigned long usbWakePressedAt=0;
+ bool b_menuCirclePressPending=false, b_menuSquarePressPending=false;
+ bool b_menuCircleLongHandled=false, b_menuSquareLongHandled=false;
+ bool b_debug=false, b_about=false, b_adc_recovery_active=false;
+@@ -188,6 +190,7 @@ void testWakeClicks(bool display, int quickBoot, int pin) {
+   clockMs=65500;
+   tap(pin, quickBoot ? 1000 : 60);
+   assert(GPIO_power_on_with==pin && !b_powerOff && sampledPresses==0);
++  assert(!usbWakeChordPending && !b_buttonChordSuppressUntilRelease);
+   assert(!u8g2.powerSave && !b_u8g2Sleep);
+   assert(buttonCircle.getLastButtonState()==HIGH && buttonSquare.getLastButtonState()==HIGH);
+   assert(config1.getDebounceDelay()==20);
+@@ -225,20 +228,48 @@ void testUsbCommands(bool display, int quickBoot) {
+   usbSet();
+   assert(remoteTares==1 && timerToggles==1);
+ }
+-void testMenuChord(bool display, int quickBoot) {
++void testMenuChord(bool display, int quickBoot, int firstPin, unsigned long leadMs) {
+   boot(display, quickBoot);
++  pins[firstPin]=LOW;
++  poll(leadMs);
++  assert(!b_menu && !b_powerOff);
++  if (leadMs>=1000 || (leadMs>=60 && quickBoot==0)) assert(!chargingUiActive());
+   pins[BUTTON_CIRCLE]=pins[BUTTON_SQUARE]=LOW;
+-  poll(510);
++  poll(500);
++  assert(!b_menu);
++  if (leadMs>1000) {
++    poll(600);
++    pins.fill(HIGH);
++    poll(50);
++    assert(!b_menu && !b_powerOff && !usbWakeChordPending && !menuChordPressedAt);
++    assert(!menuMoves && !menuSelects && !sampledPresses);
++    return;
++  }
++  poll(1);
+   assert(b_menu && !chargingUiActive() && !u8g2.powerSave && !b_powerOff);
+   assert(currentMenu==mainMenu && currentSelection==mainMenu[0]);
++  pins[firstPin]=HIGH;
++  poll(60);
+   pins.fill(HIGH);
+   poll(50);
++  assert(!usbWakeChordPending && !b_buttonChordSuppressUntilRelease);
+   assert(menuMoves==0 && menuSelects==0 && sampledPresses==0);
+   tap(BUTTON_CIRCLE);
+   assert(menuMoves==1 && menuSelects==0 && !b_powerOff);
+   tap(BUTTON_SQUARE);
+   assert(menuMoves==1 && menuSelects==1 && !b_powerOff);
+ }
++void testInterruptedChord(bool display, int quickBoot) {
++  boot(display, quickBoot);
++  pins[BUTTON_CIRCLE]=LOW;
++  poll(300);
++  tap(BUTTON_SQUARE,450);
++  tap(BUTTON_SQUARE,100);
++  pins[BUTTON_CIRCLE]=HIGH;
++  poll(50);
++  assert(!b_menu && !b_powerOff && !usbWakeChordPending && !menuChordPressedAt);
++  assert(!sampledPresses && !menuMoves && !menuSelects);
++}
+ void showPrompt() {
+   const uint8_t message[]={1,'A','d','d',' ','G','i','n'};
+   storeAppPromptLocked(appPromptCommand(appPromptConnection(1,clockMs),message,sizeof(message),clockMs));
+@@ -271,7 +302,10 @@ int main() {
+     for (int quickBoot : {0,500}) {
+       for (int pin : {BUTTON_CIRCLE,BUTTON_SQUARE}) testWakeClicks(display,quickBoot,pin);
+       testUsbCommands(display,quickBoot);
+-      testMenuChord(display,quickBoot);
++      testInterruptedChord(display,quickBoot);
++      for (int firstPin : {BUTTON_CIRCLE,BUTTON_SQUARE}) {
++        for (auto leadMs : {0,60,250,600,950,999,1000,1001,2000}) testMenuChord(display,quickBoot,firstPin,leadMs);
++      }
+       testAppTextWake(display,quickBoot);
+     }
+   }
+diff --git a/tools/test_calibration_entry.py b/tools/test_calibration_entry.py
+index 27d6920301c6ecdea7bba3c02c0399c603b82bc2..c1ac2ab76a60e9962f75d351c4178c49ea3e04bf 100644
+--- a/tools/test_calibration_entry.py
++++ b/tools/test_calibration_entry.py
+@@ -25,6 +25,7 @@ const int BATTERY_CHARGING = 10;
+ int GPIO_power_on_with = BUTTON_SQUARE;
+ bool chargingUiActive() { @CHARGING_UI@ }
+ unsigned long t_shutdownFailBle = 0, t_menuExitTime = 0;
++bool b_shutdownFailBle = false;
+ int sampledPresses = 0, chargingWakes = 0, menuActions = 0, timerToggles = 0;
+ unsigned long millis() { return 10000; }
+ bool bleHasLiveClient() { return false; }
+diff --git a/tools/test_calibration_mode_runtime.py b/tools/test_calibration_mode_runtime.py
+index fdefc41802c61181e5aee08de6a570e7201f4a03..06cb638e4294ae7826887b53a16ff52672b01dda 100644
+--- a/tools/test_calibration_mode_runtime.py
++++ b/tools/test_calibration_mode_runtime.py
+@@ -43,6 +43,7 @@ int calibrationFrames = 0, chargingFrames = 0, adcWakes = 0, adcResets = 0;
+ int restartRequests = 0, restoredSamples = 0, menuInvalidations = 0;
+ int otaStarts = 0;
+ unsigned long t_shutdownFailBle = 9000, t_menuExitTime = 0;
++bool b_shutdownFailBle = true;
+ float f_batteryVoltage = 4.2f, showEmptyBatteryBelowVoltage = 3.2f, showFullBatteryAboveVoltage = 4.2f;
+ unsigned long millis() { return 10000; }
+ bool bleHasLiveClient() { return bleClientLive; }
 diff --git a/tools/test_hds_drs_ble.h b/tools/test_hds_drs_ble.h
 new file mode 100644
 index 0000000000000000000000000000000000000000..37c6182442dde59e9b7a45d816dd6d5276778723
@@ -4423,10 +5206,10 @@ index 0000000000000000000000000000000000000000..37c6182442dde59e9b7a45d816dd6d52
 +}
 diff --git a/tools/test_hds_drs_extraction.py b/tools/test_hds_drs_extraction.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..71c78d02419e2b8c1fb614d5c4ccd0c2654e494e
+index 0000000000000000000000000000000000000000..6550a24e9d3c51f3b316f83d527edd82991ce903
 --- /dev/null
 +++ b/tools/test_hds_drs_extraction.py
-@@ -0,0 +1,766 @@
+@@ -0,0 +1,788 @@
 +import os
 +import re
 +import shutil
@@ -4441,11 +5224,11 @@ index 0000000000000000000000000000000000000000..71c78d02419e2b8c1fb614d5c4ccd0c2
 +    "BrewStartBusy", "BrewStartStatus",
 +    "RecipeTareReady", "GuideStatus",
 +    "CopyGuideSnapshot", "ShotPhase", "RefreshSnapshots", "ReadSnapshot",
-+    "ResetFlow", "StopTimer", "TimerStop", "TimerReset", "ResetForNextShot",
++    "ResetFlow", "ClearProfile", "StopTimer", "TimerStop", "TimerReset", "ResetForNextShot",
 +    "PrepareBrew", "StartClock", "ArmRecipe",
 +    "PrepareManualTare", "ApplyEspressoPrimeTare", "EnterExtraction", "ExitExtraction",
 +    "FailRecipeStart", "RequestStart", "RequestBrewStart", "RequestRecipeStart", "TimerStart", "CheckRecipeStart", "ServiceRecipeStart",
-+    "SetMode", "OnTareComplete", "UpdateFlow", "RecordBrewSample", "BrewWeightSettled", "UpdatePour", "TrackEspressoFlow",
++    "SetMode", "OnTareComplete", "UpdateFlow", "RecordBrewSample", "BrewWeightSettled", "ConfirmPour", "UpdatePour", "TrackEspressoFlow",
 +    "UpdateEspresso", "CheckEspressoRearm", "Sample",
 +)
 +
@@ -4457,6 +5240,9 @@ index 0000000000000000000000000000000000000000..71c78d02419e2b8c1fb614d5c4ccd0c2
 +#include <cstdint>
 +#include <string>
 +#include "hds_drs_guide.h"
++#include "hds_drs_controls.h"
++DrsControls drsUi{};
++#include "hds_drs_wire.h"
 +
 +#define HDS_ENABLE_HDS_DRS 1
 +#define HDS_FEATURE_WEBSOCKET 1
@@ -4693,21 +5479,29 @@ index 0000000000000000000000000000000000000000..71c78d02419e2b8c1fb614d5c4ccd0c2
 +  const auto taredAt = clockMs;
 +  hdsDrsOnTareComplete(false);
 +  assert(tareRequests == requests + 3 && snapshot().start == waiting && !hdsDrsSetMode(!mode, false));
++  sample(taredAt + 25, -5.0f);
++  sample(taredAt + 75, -100.0f);
++  assert(snapshot().start == waiting && !stopWatch.isRunning());
 +  sample(taredAt + 100, minimum, true);
 +  sample(taredAt + 200, minimum);
 +  sample(taredAt + 200, minimum);
 +  assert(snapshot().start == waiting && !stopWatch.isRunning());
 +  sample(taredAt + 300, minimum);
++  if (!mode) {
++    assert(!stopWatch.isRunning());
++    sample(taredAt + 450, minimum);
++    sample(taredAt + 600, minimum);
++  }
 +  assert(snapshot().start == DrsBrewStartPhase::Idle && stopWatch.isRunning() && !stopWatch.elapsed());
 +  assert(!hdsDrsSetMode(!mode, false) && drsBrewCapture.hasDrink && drsBrewCapture.dose == dose);
 +  if (mode) {
 +    assert(snapshot().firstDropMs == 300 && snapshot().shotTiming.timerStartMs == 300);
 +    assert(drsEspressoRearm.cupWeight == 60.0f);
 +  }
-+  sample(taredAt + 550, 10.0f);
++  sample(clockMs + 250, 10.0f);
 +  const float peak = drsBrewCapture.peakFlow;
 +  assert(peak > 0.0f);
-+  sample(taredAt + 650, 40.0f, true);
++  sample(clockMs + 100, 40.0f, true);
 +  const auto held = snapshot();
 +  assert(!held.shotTiming.sampleValid && held.flow == 0.0f && held.weight == 10.0f);
 +  sendWebsocketWeightAll(40.0f, clockMs);
@@ -4783,10 +5577,14 @@ index 0000000000000000000000000000000000000000..71c78d02419e2b8c1fb614d5c4ccd0c2
 +  hdsDrsEnterExtraction();
 +  assert(b_extraction && f_weight_dose == 18.0f);
 +  hdsDrsOnTareComplete(false);
-+  assert(!sample(3200, 2.0f) && stopWatch.isRunning());
-+  sample(4300, 2.0f);
++  confirmTestPour(3200);
++  sample(4700, 2.0f);
 +  sample(5000, 100.0f);
 +  sample(6100, 100.0f);
++  drsUi.confirming = true;
++  sample(6150, -35.0f);
++  assert(stopWatch.isRunning() && !drsBrewResult.valid);
++  drsUi.confirming = false;
 +  sample(6200, -35.0f);
 +  assert(!stopWatch.isRunning());
 +  assert(drsBrewResult.valid && drsBrewResult.weight == 100.0f);
@@ -4860,6 +5658,10 @@ index 0000000000000000000000000000000000000000..71c78d02419e2b8c1fb614d5c4ccd0c2
 +    if (dt >= 900) assert(std::fabs(f_flow_rate - 2.0f) < 0.001f);
 +  }
 +  sample(26600, 8.8f);
++  drsUi.confirming = true;
++  sample(26650, -50.0f);
++  assert(stopWatch.isRunning() && !drsBrewResult.valid);
++  drsUi.confirming = false;
 +  sample(26700, -50.0f);
 +  assert(!stopWatch.isRunning() && drsBrewResult.valid && drsBrewResult.seconds == 4);
 +  assert(std::fabs(drsBrewResult.weight - 8.8f) < 0.001f);
@@ -5024,8 +5826,7 @@ index 0000000000000000000000000000000000000000..71c78d02419e2b8c1fb614d5c4ccd0c2
 +  scaleTimerLegacy();
 +  hdsDrsServiceRecipeStart();
 +  assert(!stopWatch.isRunning() && drsRecipeStart == DrsRecipeStart::AwaitingWater);
-+  sample(clockMs + 100, 1.0f);
-+  sample(clockMs + 100, 2.0f);
++  confirmTestPour(clockMs + 100);
 +  assert(stopWatch.isRunning() && drsGuideRun.phase == DrsGuidePhase::Pour && f_weight_dose == 15.0f);
 +  sample(clockMs + 100, 50.1f);
 +  sample(clockMs + 100, 50.2f);
@@ -5035,12 +5836,13 @@ index 0000000000000000000000000000000000000000..71c78d02419e2b8c1fb614d5c4ccd0c2
 +  drsGuideActiveRecipe = nullptr;
 +  hdsDrsOnTareComplete(false);
 +  clockMs += 4000;
-+  sample(clockMs, 2.0f);
++  confirmTestPour(clockMs);
 +  assert(stopWatch.isRunning() && drsGuideRun.phase == DrsGuidePhase::Idle);
 +  testRecipeStart();
 +  testKasuyaFirstPour();
 +  testBrewStart(0);
 +  testBrewStart(1);
++  testEspressoProfile();
 +  testAdcStartFailure(0, true);
 +  testAdcStartFailure(0, false);
 +  testAdcStartFailure(1, false);
@@ -5124,6 +5926,9 @@ index 0000000000000000000000000000000000000000..71c78d02419e2b8c1fb614d5c4ccd0c2
 +  assert(snapshot().shotPhase == DrsShotPhase::Idle && !drsBrewResult.valid);
 +  testDrsSubscription();
 +  testBleDiagnostics();
++  testPourLiftBeforeWater(false, false);
++  testPourLiftBeforeWater(true, false);
++  testPourLiftBeforeWater(false, true);
 +}
 +"""
 +
@@ -5418,12 +6223,149 @@ index 0000000000000000000000000000000000000000..edb271379348b24136a4093499de5e46
 +}
 diff --git a/tools/test_hds_drs_guide_scenarios.h b/tools/test_hds_drs_guide_scenarios.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..c54da585636e2b62a31548e473da36230805ddf7
+index 0000000000000000000000000000000000000000..0626e6bd4d1bccdfeef2c882696e18430ad6ae48
 --- /dev/null
 +++ b/tools/test_hds_drs_guide_scenarios.h
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,371 @@
 +#ifndef TEST_HDS_DRS_GUIDE_SCENARIOS_H
 +#define TEST_HDS_DRS_GUIDE_SCENARIOS_H
++
++void testEspressoProfile() {
++  uint8_t packet[] = {1, DrsWire::Start, 1, 0, 0, 1, 160, 0, 20};
++  assert(DrsWire::valid(packet, 6) && DrsWire::valid(packet, 9));
++  assert(!DrsWire::valid(packet, 7) && !DrsWire::valid(packet, 8));
++  const auto profile = DrsWire::startProfile(packet, 9);
++  packet[5] = 0;
++  assert(!DrsWire::valid(packet, 9));
++  packet[5] = 1;
++  packet[6] = 161;
++  assert(!DrsWire::valid(packet, 9));
++  packet[6] = 160;
++  packet[8] = 41;
++  assert(!DrsWire::valid(packet, 9));
++  hdsDrsExitExtraction();
++  assert(hdsDrsSetMode(0, false));
++  hdsDrsRequestBrewStart(profile);
++  assert(!b_extraction);
++  assert(hdsDrsSetMode(1, false));
++  const auto previousDose = drsEspressoDose;
++  const auto previousRatio = drsEspressoTargetRatio;
++  const auto previousTarget = drsEspressoTargetEnabled;
++  drsEspressoDose = 18;
++  drsEspressoTargetRatio = 25;
++  drsEspressoTargetEnabled = false;
++  f_displayedValue = 80;
++  hdsDrsRequestBrewStart(profile);
++  hdsDrsServiceRecipeStart();
++  hdsDrsTimerStop();
++  hdsDrsOnTareComplete(false);
++  assert(f_weight_dose == 18 && !drsBrewCapture.profile.doseDg);
++  tareAccepted = false;
++  hdsDrsRequestBrewStart(profile);
++  hdsDrsServiceRecipeStart();
++  assert(snapshot().start == DrsBrewStartPhase::TareFailed && f_weight_dose == 18);
++  tareAccepted = true;
++  for (const bool cancel : {true, false}) {
++    hdsDrsRequestBrewStart(profile);
++    hdsDrsServiceRecipeStart();
++    hdsDrsOnTareComplete(false);
++    assert(f_weight_dose == 16 && drsBrewCapture.targetWeight == 32);
++    if (cancel) {
++      hdsDrsTimerStop();
++      assert(f_weight_dose == 18 && drsUseDefaultDose);
++    }
++  }
++  sample(clockMs + 200, 2.0f);
++  sample(clockMs + 100, 2.0f);
++  sample(clockMs + 200, 32.0f);
++  assert(snapshot().shotDose == 16 && snapshot().shotTarget == 32);
++  assert(hdsDrsTargetState() == DrsTargetState::Reached && hdsDrsBrewRatio() == 2);
++  hdsDrsTimerStop();
++  assert(drsBrewResult.valid && drsBrewResult.ratio == 2);
++  assert(drsEspressoDose == 18 && drsEspressoTargetRatio == 25 && !drsEspressoTargetEnabled);
++  hdsDrsRequestBrewStart();
++  hdsDrsServiceRecipeStart();
++  hdsDrsOnTareComplete(false);
++  assert(drsBrewCapture.dose == 18 && drsBrewCapture.targetWeight == 0);
++  hdsDrsExitExtraction();
++  drsEspressoDose = previousDose;
++  drsEspressoTargetRatio = previousRatio;
++  drsEspressoTargetEnabled = previousTarget;
++}
++
++void confirmTestPour(unsigned long at) {
++  sample(at, 1.2f);
++  sample(at + 200, 1.6f);
++  assert(!stopWatch.isRunning());
++  assert(!sample(at + 400, 2.0f) && stopWatch.isRunning());
++}
++
++void testPourLiftBeforeWater(bool guided, bool manualTare) {
++  hdsDrsExitExtraction();
++  drsApiBle = false;
++  assert(hdsDrsSetMode(0, false));
++  const DrsGuideRecipe recipe{"V60", 150, 1, DrsGuideTiming::Time, {{500, 10, 10, ""}}};
++  drsGuideActiveRecipe = guided ? &recipe : nullptr;
++  f_displayedValue = 100.0f;
++  tareAccepted = true;
++  if (manualTare) hdsDrsEnterExtraction();
++  else {
++    hdsDrsRequestBrewStart();
++    hdsDrsServiceRecipeStart();
++  }
++  hdsDrsOnTareComplete(false);
++  clockMs += 4000;
++  for (float weight : {0.0f, 1.2f, 4.1f, 3.4f, 2.8f, 1.8f, -70.0f, -100.0f, -100.0f}) {
++    sample(clockMs + 100, weight);
++    const auto state = snapshot();
++    assert(!state.timerRunning && !state.shotTiming.id && !state.result.valid);
++    if (guided) assert(state.guide.phase == DrsGuideDisplayPhase::AwaitingWater);
++  }
++  sendWebsocketWeightAll(-100.0f, clockMs);
++  assert(websocket.frame.find("\"weight\":-100.00") != std::string::npos);
++  assert(websocket.frame.find("\"trun\":0") != std::string::npos);
++  drsApiBle = true;
++  linkMtu = guided ? 73 : 23;
++  drsSession.fragmentsOnly = false;
++  drsSubscriber = connId;
++  drsActiveSubscription = drsSubscription;
++  drsSession.generation = bleFff4ConnectionGeneration;
++  const int before = sent;
++  drsSendFrame(clockMs, connId);
++  DrsFrame frame{};
++  memcpy(&frame, payload, sizeof(frame));
++  assert(sent - before == (guided ? 1 : 4) && frame.weight == -10000 && !frame.id && !(frame.flags & 4));
++  assert(frame.timerStart == UINT32_MAX && frame.sample == UINT32_MAX);
++  sample(clockMs + 100, 0.0f);
++  sample(clockMs + 100, 1.3f);
++  sample(clockMs + 500, 1.4f);
++  sample(clockMs + 100, 2.0f);
++  sample(clockMs + 100, INFINITY);
++  for (float weight : {1.2f, 1.6f, 2.0f, 2.5f}) {
++    sample(clockMs + 100, weight);
++    assert(!stopWatch.isRunning() && f_flow_rate == 0.0f && !drsShotTiming.sampleValid);
++  }
++  sample(clockMs + 100, 3.0f);
++  assert(snapshot().timerRunning && drsBrewCapture.hasDrink);
++  drsSendFrame(clockMs, connId);
++  memcpy(&frame, payload, sizeof(frame));
++  assert(frame.id && (frame.flags & 4) && frame.weight == 300);
++  assert(frame.flow == 450);
++  drsApiBle = false;
++  sendWebsocketWeightAll(3.0f, clockMs);
++  assert(websocket.frame.find("\"trun\":1") != std::string::npos);
++  assert(websocket.frame.find("\"flow\":4.50") != std::string::npos);
++  sample(clockMs + 103, 2.3f);
++  assert(f_flow_rate == 0.0f && drsBrewCapture.lastWeight == 3.0f);
++  sample(clockMs + 97, 3.8f);
++  assert(f_flow_rate > 4.0f && f_flow_rate < 5.0f);
++  for (int i = 0; i < 8; ++i) sample(clockMs + 100, 3.8f);
++  assert(f_flow_rate == 0.0f);
++  for (float weight : {4.0f, 4.9f, 5.0f, 5.0f, 6.4f, 7.2f, 7.4f}) sample(clockMs + 100, weight);
++  assert(f_flow_rate > 5.0f && f_flow_rate < 6.0f);
++  hdsDrsExitExtraction();
++  drsGuideActiveRecipe = nullptr;
++}
 +
 +void testRecipeStart() {
 +  hdsDrsExitExtraction();
@@ -5468,13 +6410,14 @@ index 0000000000000000000000000000000000000000..c54da585636e2b62a31548e473da3623
 +  sample(196710, 4.0f, true);
 +  sample(196810, 1.2f);
 +  assert(!stopWatch.isRunning());
-+  sample(199900, 1.2f);
++  sample(199600, 1.2f);
++  sample(199800, 1.4f);
 +  sample(200000, 1.8f);
 +  assert(stopWatch.isRunning() && drsShotTiming.originMs == 200000 && drsShotTiming.timerStartMs == 0);
 +  assert(drsShotTiming.sampleValid && drsBrewCapture.hasDrink && drsBrewCapture.lastWeight == 1.8f);
-+  assert(drsFlowWindow.count == 1 && f_flow_rate == 0.0f && !hdsDrsSetMode(1, false));
++  assert(drsFlowWindow.count == 3 && fabsf(f_flow_rate - 1.5f) < 0.01f && !hdsDrsSetMode(1, false));
 +  sample(200250, 3.05f);
-+  assert(fabsf(f_flow_rate - 5.0f) < 0.01f);
++  assert(fabsf(f_flow_rate - 2.82f) < 0.01f);
 +  sample(200350, 60.0f, true);
 +  assert(drsGuideRun.step == 0 && !drsGuideRun.reached && !drsShotTiming.sampleValid);
 +
@@ -5502,12 +6445,27 @@ index 0000000000000000000000000000000000000000..c54da585636e2b62a31548e473da3623
 +  const auto falling = snapshot();
 +  assert(drsBleSampleMs(falling.shotTiming) == 204600 && !falling.shotTiming.sampleValid);
 +  assert(falling.weight == 18.0f && falling.flow == 0 && drsBrewCapture.lastWeight == 22.2f);
++  sendWebsocketWeightAll(18.0f, clockMs);
++  assert(websocket.frame.find("\"sample_ms\":204600,") != std::string::npos);
 +  sample(204700, 2.0f);
 +  assert(drsBleSampleMs(snapshot().shotTiming) == 204700 && !drsGuideRun.reached);
-+  sample(204800, 1.0f, true);
++  for (unsigned long at = 204800; at <= 208800; at += 100) {
++    sample(at, 2.0f);
++    const auto plateau = snapshot();
++    assert(!plateau.shotTiming.sampleValid && drsBleSampleMs(plateau.shotTiming) == at);
++    assert(drsBrewCapture.lastWeight == 22.2f && !drsGuideRun.reached);
++    sendWebsocketWeightAll(2.0f, clockMs);
++    assert(websocket.frame.find("\"weight\":2.00,\"flow\":0.00") != std::string::npos);
++    assert(websocket.frame.find("\"sample_ms\":" + std::to_string(at) + ",") != std::string::npos);
++  }
++  sample(208900, 1.0f, true);
 +  assert(drsBleSampleMs(snapshot().shotTiming) == UINT32_MAX);
-+  sample(204900, INFINITY);
++  sendWebsocketWeightAll(1.0f, clockMs);
++  assert(websocket.frame.find("\"sample_ms\":null") != std::string::npos);
++  sample(209000, INFINITY);
 +  assert(drsBleSampleMs(snapshot().shotTiming) == UINT32_MAX);
++  sendWebsocketWeightAll(2.0f, clockMs);
++  assert(websocket.frame.find("\"sample_ms\":null") != std::string::npos);
 +  sample(210000, 50.0f);
 +  guide = snapshot().guide;
 +  assert(guide.phase == DrsGuideDisplayPhase::Wait && guide.step == 2 && guide.nextDg == 1000 && guide.paceDg == -1);
@@ -5610,7 +6568,8 @@ index 0000000000000000000000000000000000000000..c54da585636e2b62a31548e473da3623
 +  sample(armedAt + 8000, 0.0f);
 +  assert(!stopWatch.isRunning() && snapshot().guide.phase == DrsGuideDisplayPhase::AwaitingWater);
 +  sample(armedAt + 8100, 1.0f);
-+  const auto start = armedAt + 8200;
++  sample(armedAt + 8300, 1.5f);
++  const auto start = armedAt + 8500;
 +  sample(start, 2.0f);
 +  assert(stopWatch.isRunning() && drsShotTiming.originMs == start);
 +  sample(start + 10000, 50.0f);
@@ -5641,10 +6600,10 @@ index 0000000000000000000000000000000000000000..c54da585636e2b62a31548e473da3623
 +#endif
 diff --git a/tools/test_hds_drs_guide_transfer.py b/tools/test_hds_drs_guide_transfer.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..fc4113c771f7574a6bd2b0f7c2fcb0848a630963
+index 0000000000000000000000000000000000000000..8d56072cd0e3f31c8225bfe89ef1c43cee5d0ae6
 --- /dev/null
 +++ b/tools/test_hds_drs_guide_transfer.py
-@@ -0,0 +1,692 @@
+@@ -0,0 +1,711 @@
 +from pathlib import Path
 +import os
 +import shutil
@@ -5663,6 +6622,7 @@ index 0000000000000000000000000000000000000000..fc4113c771f7574a6bd2b0f7c2fcb084
 +#include <cstring>
 +#include <new>
 +#include <string>
++#include <string_view>
 +#include "app_prompt_scroll.h"
 +#include "hds_drs_guide_transfer_types.h"
 +#include "hds_drs_wire.h"
@@ -5788,10 +6748,17 @@ index 0000000000000000000000000000000000000000..fc4113c771f7574a6bd2b0f7c2fcb084
 +  ++nowMs;
 +  broadcastBrewStart(WSP_DRS_BREW_START);
 +  assert(broadcasts == 3);
-+  assert(wsQueueDrsBrewStart() && wsPendingMask == WSP_DRS_BREW_START);
++  for (auto args : {"", "160", "16 20", "160  20", "160 20x", "-10 20", "10000 20", "160 09", "160 41"}) {
++    assert(!wsDrsProfile(args).valid());
++  }
++  const auto profile = wsDrsProfile("160 20");
++  assert(profile.valid() && wsDrsProfile("1000 40").valid() && wsDrsProfile("10 10").valid());
++  assert(wsQueueDrsBrewStart(profile) && wsPendingMask == WSP_DRS_BREW_START);
++  assert(!wsQueueDrsBrewStart() && pendingDrsProfile.doseDg == 160 && pendingDrsProfile.ratio == 20);
 +  remoteReplacePending(WSP_DRS_TIMER_STOP, WSP_DRS_TIMER);
 +  assert(wsPendingMask == WSP_DRS_TIMER_STOP);
 +  assert(wsQueueDrsBrewStart() && wsPendingMask == (WSP_DRS_BREW_START | WSP_DRS_TIMER_STOP));
++  assert(!pendingDrsProfile.doseDg && !pendingDrsProfile.ratio);
 +  wsPendingMask = WSP_DRS_BREW_START;
 +  portENTER_CRITICAL(&wsPendingMux);
 +  remoteRestoreDeferredPendingLocked(WSP_DRS_TIMER_STOP, 0);
@@ -6014,21 +6981,23 @@ index 0000000000000000000000000000000000000000..fc4113c771f7574a6bd2b0f7c2fcb084
 +}
 +
 +void checkPresetSchedules() {
-+  const uint16_t doses[] = {150, 200, 260};
-+  const uint8_t counts[] = {9, 5, 11};
-+  const uint32_t fingerprints[] = {1945606327u, 2396882722u, 3604092124u};
++  const uint16_t doses[] = {150, 200, 260, 150, 200, 260};
++  const uint8_t counts[] = {9, 5, 11, 5, 5, 7};
++  const uint32_t fingerprints[] = {1945606327u, 2396882722u, 3604092124u, 2741325467u, 4093525625u, 1081976211u};
 +  const uint16_t targets[][11] = {
 +    {500, 0, 1000, 0, 1500, 0, 2000, 0, 2500},
 +    {500, 1200, 1800, 2400, 3000},
 +    {650, 0, 1300, 0, 1950, 0, 2600, 0, 3250, 0, 3900},
++    {300, 0, 1500, 0, 2500}, {1600, 0, 3200, 0, 0}, {1000, 0, 2000, 0, 3000, 0, 3900},
 +  };
 +  const uint16_t ends[][11] = {
 +    {10, 45, 60, 70, 80, 90, 100, 110, 120},
 +    {45, 90, 130, 160, 210},
 +    {15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165},
++    {10, 35, 65, 105, 125}, {25, 45, 70, 120, 125}, {15, 60, 75, 120, 135, 180, 195},
 +  };
 +  for (uint8_t i = 0; i < drsGuidePresetCount; ++i) {
-+    const auto *recipe = hdsDrsGuideRecipeForChoice(i + 1);
++    const auto *recipe = hdsDrsGuideRecipeForChoice(drsGuidePresetChoices[i]);
 +    assert(recipe && recipe->timing == DrsGuideTiming::Time && recipe->doseDg == doses[i] && recipe->count == counts[i]);
 +    assert(hdsDrsPresetFingerprint(*recipe) == fingerprints[i]);
 +    uint16_t elapsed = 0;
@@ -6041,6 +7010,14 @@ index 0000000000000000000000000000000000000000..fc4113c771f7574a6bd2b0f7c2fcb084
 +  assert(strcmp(drsGuidePresets[0].steps[0].cue, "Bloom") == 0);
 +  assert(strcmp(drsGuidePresets[0].steps[1].cue, "Swirl gently") == 0);
 +  assert(strcmp(drsGuidePresets[2].steps[0].cue, "Pour in circles") == 0);
++  const auto &hybrid = drsGuidePresets[4];
++  DrsGuideRun run{};
++  assert(drsGuideBegin(run, hybrid, 1000));
++  drsGuideTick(run, hybrid, 46000);
++  assert(drsGuidePaceDg(hybrid, run, 47000) == 1600);
++  assert(drsGuidePaceDg(hybrid, run, 48000) == 1600);
++  assert(drsGuidePaceDg(hybrid, run, 59500) == 2400);
++  assert(drsGuidePaceDg(hybrid, run, 71000) == 3200);
 +}
 +
 +void checkLegacyRecipe() {
@@ -6083,7 +7060,7 @@ index 0000000000000000000000000000000000000000..fc4113c771f7574a6bd2b0f7c2fcb084
 +  drsGuideTransferShared.ready = false;
 +  drsApiBle = false;
 +  assert(!hdsDrsGuideCanTransfer(true));
-+  for (uint8_t choice = 1; choice <= drsGuidePresetCount; ++choice) {
++  for (uint8_t choice : drsGuidePresetChoices) {
 +    const auto *recipe = hdsDrsGuideRecipeForChoice(choice);
 +    assert(recipe && drsGuideRecipeValid(*recipe) && hdsDrsGuideSelectBrew(choice));
 +    status = hdsDrsGuideTransferStatus(true);
@@ -6238,8 +7215,8 @@ index 0000000000000000000000000000000000000000..fc4113c771f7574a6bd2b0f7c2fcb084
 +  assert(!status.id && status.phase == DrsGuideTransferPhase::Idle && strcmp(status.name, "Kasuya 4:6") == 0);
 +  assert(strcmp(status.customName, "First") == 0 && writes == 2);
 +
-+  for (uint8_t choice = 1; choice <= drsGuidePresetCount; ++choice) {
-+    const auto &preset = drsGuidePresets[choice - 1];
++  for (uint8_t choice : drsGuidePresetChoices) {
++    const auto &preset = drsGuidePresets[drsGuidePresetIndex(choice)];
 +    id = post(request, DrsGuideMode::Recipe, preset);
 +    hdsDrsGuideServiceTransfer();
 +    status = hdsDrsGuideTransferStatus();
@@ -6307,7 +7284,8 @@ index 0000000000000000000000000000000000000000..fc4113c771f7574a6bd2b0f7c2fcb084
 +    pending = header[header.index("const uint32_t WSP_DISPLAY_ON"):header.index("std::mutex otaDispatchMutex;")]
 +    for signature in ("inline void remoteReplacePending(uint32_t setBits, uint32_t clearBits)",
 +                      "inline void remoteRestoreDeferredPendingLocked(uint32_t deferredMask,\n                                               unsigned long resetAt)",
-+                      "inline bool wsQueueDrsBrewStart()"):
++                      "inline DrsWire::EspressoProfile wsDrsProfile(std::string_view args)",
++                      "inline bool wsQueueDrsBrewStart(DrsWire::EspressoProfile profile = DrsWire::EspressoProfile())"):
 +        pending += signature + " {" + body(websocket, signature) + "}\n"
 +    drs = (ROOT / "include/hds_drs.h").read_text(encoding="utf-8")
 +    storage = (ROOT / "include/hds_drs_storage.h").read_text(encoding="utf-8")
@@ -6474,10 +7452,10 @@ index 0000000000000000000000000000000000000000..aeef4917f0a7e5ee80b5de660859d9e2
 +    main()
 diff --git a/tools/test_hds_drs_menu_chord.py b/tools/test_hds_drs_menu_chord.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..5cbf1a2b827aad0c06e206d7c0f239c3676f3ba6
+index 0000000000000000000000000000000000000000..dce54766ebce908a267bbb69f83bd75ed6ad0083
 --- /dev/null
 +++ b/tools/test_hds_drs_menu_chord.py
-@@ -0,0 +1,269 @@
+@@ -0,0 +1,464 @@
 +import argparse
 +import os
 +from pathlib import Path
@@ -6507,6 +7485,9 @@ index 0000000000000000000000000000000000000000..5cbf1a2b827aad0c06e206d7c0f239c3
 +bool b_softSleep = false, b_u8g2Sleep = false;
 +bool b_btnFuncWhileConnected = true, b_websocketLowPowerEnabled = false;
 +bool b_buttonChordSuppressUntilRelease = false, drsMenuDirectEntry = false;
++bool usbWakeChordPending = false;
++unsigned long usbWakePressedAt = 0;
++bool handleMenuChord();
 +bool b_menuCirclePressPending = false, b_menuSquarePressPending = false;
 +bool b_menuCircleLongHandled = false, b_menuSquareLongHandled = false;
 +bool drsActive = true, bleConnected = false, usbPower = false;
@@ -6521,7 +7502,12 @@ index 0000000000000000000000000000000000000000..5cbf1a2b827aad0c06e206d7c0f239c3
 +bool bleHasLiveClient() { return bleConnected; }
 +bool chargingUiActive() { return GPIO_power_on_with == BATTERY_CHARGING; }
 +struct PressData { bool active = false; } circle_press_data, square_press_data;
-+void wakeFromChargingUi(uint8_t pin) { GPIO_power_on_with = pin; }
++void wakeFromChargingUi(uint8_t pin) {
++  if (!chargingUiActive()) return;
++  GPIO_power_on_with = pin;
++  b_buttonChordSuppressUntilRelease = true;
++  b_u8g2Sleep = false;
++}
 +void wakeScaleFromSoftSleep(const char *) { b_softSleep = false; }
 +void power_off(int) {}
 +void recordEnergyActivity() {}
@@ -6568,7 +7554,6 @@ index 0000000000000000000000000000000000000000..5cbf1a2b827aad0c06e206d7c0f239c3
 +void buttonCircle_DoubleClicked() { ++weighingEvents; }
 +void buttonSquare_Pressed() { ++weighingEvents; }
 +void buttonSquare_Released() { ++weighingEvents; }
-+void buttonSquare_LongPressed() { ++weighingEvents; }
 +void buttonSquare_DoubleClicked() { ++weighingEvents; }
 +
 +struct Menu {
@@ -6588,17 +7573,54 @@ index 0000000000000000000000000000000000000000..5cbf1a2b827aad0c06e206d7c0f239c3
 +int connectionsMenuSize() { return 1; }
 +int powerMenuSize() { return 1; }
 +extern const Menu menuDrsBack;
-+char menuDrsBrewLabel[] = "Brew";
-+void toggleDrsEnabled() { unusedAction(); }
-+void toggleDrsApi() { unusedAction(); }
-+void cycleDrsBrewChoice() { unusedAction(); }
-+void increasePourDose() { unusedAction(); }
-+void decreasePourDose() { unusedAction(); }
-+void increaseEspressoDose() { unusedAction(); }
-+void decreaseEspressoDose() { unusedAction(); }
-+void toggleDrsEspressoTarget() { unusedAction(); }
-+void increaseDrsTargetRatio() { unusedAction(); }
-+void decreaseDrsTargetRatio() { unusedAction(); }
++#include <cstring>
++#include <cmath>
++#include <map>
++#include <string>
++#include "hds_drs_guide_transfer_types.h"
++#include "hds_drs_controls.h"
++DrsControls drsUi{};
++DrsGuideRecipe drsGuideCustomRecipe{};
++DrsGuideGhost drsGuideGhost{};
++enum class DrsRecipeStart { Idle };
++DrsRecipeStart drsRecipeStart{};
++DrsGuideRun drsGuideRun{};
++const DrsGuideRecipe *drsGuideActiveRecipe = nullptr;
++uint8_t drsGuideBrewChoice = 0, drsEspressoTargetRatio = 20;
++int drsBrewMode = 0;
++float drsPourDose = 16, drsEspressoDose = 18, drsExtractionWeight = 0;
++bool drsEspressoTargetEnabled = false, drsApiBle = false;
++bool b_shutdownFailBle = false, armed = false;
++struct { bool valid = false; } drsBrewResult;
++struct { uint32_t id = 0; } drsShotTiming;
++struct { bool running = false; bool isRunning() {return running;} unsigned long elapsed() {return 10;} } stopWatch;
++const char *drsStorageNamespace = "drs";
++int drsGuideTransferMux;
++void portENTER_CRITICAL(int *) {}
++void portEXIT_CRITICAL(int *) {}
++std::map<std::string, uint64_t> settings;
++struct Preferences {
++  bool begin(const char *,bool) { return true; }
++  size_t putUChar(const char *key, uint8_t value) { settings[key] = value; return 1; }
++  size_t putULong64(const char *key, uint64_t value) { settings[key] = value; return 8; }
++  uint64_t getULong64(const char *key, uint64_t value) { return settings.count(key) ? settings[key] : value; }
++  uint8_t getUChar(const char *key, uint8_t value) { return getULong64(key,value); }
++};
++void toggleDrsEnabled() { drsActive = !drsActive; }
++void toggleDrsApi() { drsApiBle = !drsApiBle; }
++void showStoredAction(const char *,bool,bool) { assert(false); }
++void hdsDrsGuidePublishBrew() {}
++void hdsDrsGuideRefreshDoses() {}
++void hdsDrsRefreshSnapshots() {}
++bool hdsDrsSetModeDose(bool mode, float dose) { (mode ? drsEspressoDose : drsPourDose) = dose; return true; }
++bool hdsDrsStoreEspressoTarget(uint8_t,bool) { return true; }
++bool hdsDrsSetMode(int mode, bool) { drsBrewMode = mode; return true; }
++const DrsGuideRecipe *hdsDrsSelectedRecipe() { return drsBrewMode ? nullptr : drsGuideActiveRecipe; }
++bool hdsDrsBrewStartBusy() { return armed; }
++void hdsDrsTimerReset() { stopWatch.running = false; drsBrewResult.valid = false; armed = false; }
++void hdsDrsExitExtraction() { b_extraction = false; hdsDrsTimerReset(); }
++void hdsDrsTimerStop() { stopWatch.running = false; drsBrewResult.valid = true; }
++void hdsDrsRequestBrewStart() { ++drsShotTiming.id; b_extraction = armed = true; }
 +
 +#if HDS_ENABLE_GRINDER
 +const Menu menuGrinder{"Grinder"}, menuGrinderBack{"Back", nullptr, nullptr, &menuGrinder};
@@ -6652,34 +7674,178 @@ index 0000000000000000000000000000000000000000..5cbf1a2b827aad0c06e206d7c0f239c3
 +  poll();
 +}
 +
++void next(int count) {
++  while (count--) tap(BUTTON_CIRCLE);
++}
++
++void both(int duration = 500) {
++  pins[BUTTON_CIRCLE] = pins[BUTTON_SQUARE] = LOW;
++  poll();
++  now += duration;
++  poll();
++  pins[BUTTON_CIRCLE] = HIGH;
++  poll();
++  pins[BUTTON_SQUARE] = HIGH;
++  poll();
++}
++
 +int main() {
++  drsLoadStartup();
++  assert(drsUi.bootMenu);
++  drsGuideCustomRecipe = drsGuidePresets[0];
++  hdsDrsGuideChoose(drsGuideCustomChoice);
++  drsSquareAction(false);
++  drsSquareAction(false);
++  tap(BUTTON_SQUARE);
++  assert(drsPreviewChoice() == drsGuideCustomChoice && drsRows() == 7);
++  both();
++  both();
++  drsGuideCustomRecipe = {};
++  usbPower = true;
++  for (const bool displayOff : {false, true}) {
++    for (const int leadMs : {0, 999, 1000, 1001}) {
++      GPIO_power_on_with = BATTERY_CHARGING;
++      b_u8g2Sleep = displayOff;
++      if (leadMs) {
++        pins[BUTTON_SQUARE] = LOW;
++        assert(!handleMenuChord());
++        now += 900;
++        aceButtonHandleEvent(&buttonSquare, AceButton::kEventLongPressed, LOW);
++        now += leadMs - 900;
++        assert(!chargingUiActive() && !b_menu);
++      }
++      if (leadMs > 1000) {
++        both();
++        assert(!b_menu && drsActive && !usbWakeChordPending);
++        continue;
++      }
++      holdChord();
++      assert(!chargingUiActive() && !b_u8g2Sleep && !drsMenuDirectEntry);
++      assert(currentMenu == mainMenu && currentSelection == mainMenu[0]);
++      tap(BUTTON_SQUARE);
++      assert(!b_menu && drsActive);
++    }
++  }
 +  for (const bool usingUsb : {false, true}) {
 +    usbPower = usingUsb;
 +    holdChord();
-+    assert(currentMenu == drsMenu && currentSelection == &menuDrsBack && currentIndex == 0);
++    assert(currentMenu == drsMenu && drsUi.panel == DrsPanel::Quick);
++    next(4);
 +    tap(BUTTON_SQUARE);
 +    assert(!b_menu && drsActive && t_menuExitTime == now && !drsMenuDirectEntry);
 +  }
-+
 +  holdChord();
-+  tap(BUTTON_CIRCLE);
-+  assert(currentMenu == drsMenu && currentIndex == 1);
-+  aceButtonHandleEvent(&buttonSquare, AceButton::kEventPressed, LOW);
-+  aceButtonHandleEvent(&buttonSquare, AceButton::kEventLongPressed, LOW);
-+  aceButtonHandleEvent(&buttonSquare, AceButton::kEventReleased, HIGH);
-+  assert(!b_menu && drsActive && weighingEvents == 0);
-+
-+  holdChord();
-+  assert(currentMenu == drsMenu);
-+  drsActive = false;
++  next(1);
 +  tap(BUTTON_SQUARE);
-+  assert(!b_menu && currentMenu == mainMenu);
-+
++  assert(drsUi.panel == DrsPanel::Pour);
++  next(1);
++  tap(BUTTON_SQUARE);
++  tap(BUTTON_SQUARE);
++  assert(drsUi.draft == 165 && drsPourDose == 16);
++  both();
++  assert(drsUi.panel == DrsPanel::Pour && drsUi.row == 1 && drsPourDose == 16);
++  tap(BUTTON_SQUARE);
++  tap(BUTTON_SQUARE);
++  navigateMenu(-1);
++  tap(BUTTON_SQUARE);
++  assert(drsPourDose == 16.5f && drsUi.row == 1);
++  next(1);
++  tap(BUTTON_SQUARE);
++  next(1);
++  tap(BUTTON_SQUARE);
++  next(3);
++  tap(BUTTON_SQUARE);
++  assert(drsUi.pourRatio == 155);
++  both();
++  assert(drsUi.row == 1);
++  next(1);
++  tap(BUTTON_SQUARE);
++  next(2);
++  tap(BUTTON_SQUARE);
++  assert(drsUi.panel == DrsPanel::Profiles && drsUi.row == 1);
++  next(1);
++  tap(BUTTON_SQUARE);
++  assert(drsEspressoTargetEnabled && drsEspressoTargetRatio == 30 && drsUi.row == 2);
++  both();
++  both();
++  for (uint8_t index = 0; index < drsGuidePresetCount; ++index) {
++    holdChord();
++    tap(BUTTON_SQUARE);
++    while (drsUi.preview != index) next(1);
++    tap(BUTTON_SQUARE);
++    assert(!b_menu && !armed && drsGuideActiveRecipe == &drsGuidePresets[index]);
++    drsSquareAction(false);
++    assert(armed);
++    drsSquareAction(false);
++    assert(!armed && b_menu && drsUi.row == 0 && !drsGuideBrewChoice);
++    tap(BUTTON_SQUARE);
++    assert(drsUi.preview == index);
++    tap(BUTTON_SQUARE);
++    drsSquareAction(false);
++    armed = false;
++    stopWatch.running = true;
++    both(490);
++    assert(!drsUi.confirming && stopWatch.running);
++    pins[BUTTON_SQUARE] = LOW;
++    poll();
++    now += 900;
++    aceButtonHandleEvent(&buttonSquare, AceButton::kEventLongPressed, LOW);
++    pins[BUTTON_SQUARE] = HIGH;
++    poll();
++    assert(weighingEvents == 1);
++    weighingEvents = 0;
++    assert(drsUi.confirming && !drsUi.discard && !b_menu);
++    tap(BUTTON_SQUARE);
++    assert(!drsUi.confirming && stopWatch.running);
++    both();
++    next(1);
++    tap(BUTTON_SQUARE);
++    assert(!stopWatch.running && !drsUi.confirming && b_menu && drsUi.row == 0);
++    tap(BUTTON_SQUARE);
++    tap(BUTTON_SQUARE);
++    drsSquareAction(false);
++    armed = false;
++    stopWatch.running = true;
++    drsGuideRun.phase = DrsGuidePhase::Done;
++    drsSquareAction(false);
++    drsRememberResult();
++    drsSquareAction(false);
++    assert(!armed && !b_extraction && hdsDrsSelectedRecipe() == &drsGuidePresets[index]);
++    const auto completed = drsUi.completed;
++    drsSquareAction(false);
++    armed = false;
++    stopWatch.running = true;
++    drsGuideRun.phase = DrsGuidePhase::Pour;
++    drsSquareAction(false);
++    drsRememberResult();
++    assert(drsUi.completed == completed);
++    drsSquareAction(false);
++    assert(b_menu && !drsGuideBrewChoice);
++    both();
++    drsUi = {};
++    drsLoadStartup();
++    assert(!drsUi.bootMenu && drsUi.pourRatio == 155 && hdsDrsSelectedRecipe() == &drsGuidePresets[index]);
++    both();
++    both();
++  }
 +  holdChord();
-+  assert(currentMenu == mainMenu && currentSelection == mainMenu[0]);
++  next(3);
++  tap(BUTTON_SQUARE);
++  next(1);
++  tap(BUTTON_SQUARE);
++  next(2);
++  tap(BUTTON_SQUARE);
++  assert(drsUi.startup == 2 && drsUi.row == 1);
++  next(1);
++  tap(BUTTON_SQUARE);
++  assert(!drsActive && !b_menu);
++  holdChord();
++  assert(currentMenu == mainMenu);
 +  while (currentSelection != &menuDrs) tap(BUTTON_CIRCLE);
 +  tap(BUTTON_SQUARE);
-+  assert(currentMenu == drsMenu && currentSelection == &menuDrsBack);
++  tap(BUTTON_SQUARE);
++  assert(drsActive && currentMenu == drsMenu);
++  next(4);
 +  tap(BUTTON_SQUARE);
 +  assert(b_menu && currentMenu == mainMenu && currentSelection == &menuDrs);
 +  exitMenu();
@@ -6687,7 +7853,7 @@ index 0000000000000000000000000000000000000000..5cbf1a2b827aad0c06e206d7c0f239c3
 +  drsActive = true;
 +  usbPower = false;
 +  pins[BUTTON_CIRCLE] = pins[BUTTON_SQUARE] = LOW;
-+  for (bool *blocked : {&b_calibration, &b_extraction, &b_softSleep, &b_u8g2Sleep}) {
++  for (bool *blocked : {&b_calibration, &b_softSleep, &b_u8g2Sleep}) {
 +    *blocked = true;
 +    assert(!handleMenuChord() && !b_menu);
 +    *blocked = false;
@@ -6697,8 +7863,7 @@ index 0000000000000000000000000000000000000000..5cbf1a2b827aad0c06e206d7c0f239c3
 +  assert(!handleMenuChord() && !b_menu);
 +  negotiated = true;
 +  holdChord();
-+  assert(currentMenu == drsMenu && drsMenu[2] == &menuDrsApi);
-+  assert(getMenuSize(drsMenu) == 11 && drsMenu[10] == &menuDrsTargetDown);
++  assert(currentMenu == drsMenu && drsRows() == 5);
 +  exitMenu();
 +  negotiated = false;
 +  bleConnected = false;
@@ -6725,12 +7890,20 @@ index 0000000000000000000000000000000000000000..5cbf1a2b827aad0c06e206d7c0f239c3
 +    menu = (repo / "include" / "menu.h").read_text(encoding="utf-8")
 +    sketch = (repo / "src" / "hds.ino").read_text(encoding="utf-8")
 +    source = "#include <initializer_list>\n" + HOST
-+    source += menu[menu.index("char menuDrsEnabledLabel"):menu.index("#endif", menu.index("const Menu *const drsMenu[]"))]
++    source += menu[menu.index("const Menu menuDrs ="):menu.index("#endif", menu.index("const Menu *const drsMenu[]"))]
 +    source += menu[menu.index("const Menu *const mainMenu[]"):menu.index("const int linesPerPage")]
++    guide = (repo / "include" / "hds_drs_guide_transfer.h").read_text(encoding="utf-8")
++    source += definition(guide, "constexpr DrsGuideRecipe drsGuidePresets[", "\n};") + "\n"
++    for signature in ("inline const DrsGuideRecipe *hdsDrsGuideRecipeForChoice(", "inline uint32_t hdsDrsPresetFingerprint(",
++                      "inline void hdsDrsGuideChoose("):
++        source += definition(guide, signature) + "\n"
++    source += 'bool hdsDrsGuideSelectBrew(uint8_t choice) { assert(!b_extraction); hdsDrsGuideChoose(choice); return true; }\n'
++    source += '#include "hds_drs_standalone.h"\n'
 +    for signature in ("void exitMenu() {", "void navigateMenu(int direction) {", "void backMenu() {", "void selectMenu() {"):
 +        source += definition(menu, signature) + "\n"
 +    for signature in ("bool anyScaleButtonPressed() {", "void resetReleasedScaleButtons() {",
 +                      "bool buttonChecksSuppressedUntilRelease() {", "bool handleMenuChord() {",
++                      "void buttonSquare_LongPressed() {",
 +                      "bool serviceScaleButtonInputs(bool forcePoll) {", "void aceButtonHandleEvent(AceButton *button,"):
 +        source += definition(sketch, signature) + "\n"
 +    source += CASES
@@ -6749,10 +7922,10 @@ index 0000000000000000000000000000000000000000..5cbf1a2b827aad0c06e206d7c0f239c3
 +    main()
 diff --git a/tools/test_hds_drs_oled.py b/tools/test_hds_drs_oled.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..79f3240855d00e7c74d7c1b55ab744bcd91ce007
+index 0000000000000000000000000000000000000000..5651eb514e067273723f6a643971e3a9d4a94943
 --- /dev/null
 +++ b/tools/test_hds_drs_oled.py
-@@ -0,0 +1,800 @@
+@@ -0,0 +1,786 @@
 +from pathlib import Path
 +import re
 +import shutil
@@ -6767,7 +7940,7 @@ index 0000000000000000000000000000000000000000..79f3240855d00e7c74d7c1b55ab744bc
 +    assert "hdsDrsBrewStartBusy() || stopWatch.isRunning()" in local_timer
 +    assert "hdsDrsRequestBrewStart()" in local_timer
 +    assert "usbCallbacks.toggleTimer = scaleTimerLegacy;" in FIRMWARE
-+    assert "hdsDrsExitExtraction()" in body(FIRMWARE, "void buttonSquare_LongPressed()")
++    assert "drsSquareAction(true)" in body(FIRMWARE, "void buttonSquare_LongPressed()")
 +    source = r'''
 +#include <algorithm>
 +#include <cassert>
@@ -6781,6 +7954,10 @@ index 0000000000000000000000000000000000000000..79f3240855d00e7c74d7c1b55ab744bc
 +#include "energy_policy.h"
 +#include "energy_runtime_policy.h"
 +#include "hds_drs_guide_transfer_types.h"
++#include "hds_drs_controls.h"
++DrsControls drsUi{};
++constexpr int BUTTON_CIRCLE = 4, BUTTON_SQUARE = 5;
++void drsDrawConfirmation() {}
 +
 +#define HDS_ENABLE_HDS_DRS 1
 +#define HDS_ENABLE_ENERGY_MENU 1
@@ -6821,8 +7998,8 @@ index 0000000000000000000000000000000000000000..79f3240855d00e7c74d7c1b55ab744bc
 +uint8_t drsGuideBrewChoice = 0;
 +DrsGuideGhost drsGuideGhost{};
 +DrsGuideRun drsGuideRun{};
-+float f_displayedValue = 12.0f, drsExtractionWeight = 0.0f, f_weight_dose = 18.0f;
-+float f_flow_rate = 0.0f;
++float f_displayedValue = 12.0f, drsExtractionWeight = 0.0f, f_weight_dose = 18.0f, f_flow_rate = 0.0f;
++void hdsDrsClearProfile() {}
 +struct { bool hasDrink = false; float targetWeight = 0; } drsBrewCapture;
 +float hdsDrsDefaultDose() { return f_weight_dose; }
 +struct {
@@ -6912,7 +8089,7 @@ index 0000000000000000000000000000000000000000..79f3240855d00e7c74d7c1b55ab744bc
 +  void assertRecipeBar(float progress, const char *step) const {
 +    assertStatusIcons(7);
 +    std::vector<Bounds> bar;
-+    for (const auto &box : boxes) if (box.y >= 54 && box.y < 61) bar.push_back(box);
++    for (const auto &box : boxes) if (box.y >= 48 && box.y < 61) bar.push_back(box);
 +    if (step) {
 +      const auto i = assertTextAt(step, 61);
 +      assert(fonts[i] == u8g2_font_6x10_tr);
@@ -7019,8 +8196,10 @@ index 0000000000000000000000000000000000000000..79f3240855d00e7c74d7c1b55ab744bc
 +    source += recipe_for_choice + " {" + body(guide, recipe_for_choice) + "}\n"
 +    menu = (ROOT / "include" / "menu.h").read_text(encoding="utf-8")
 +    assert "menuDrsEspressoStart" not in menu
-+    for signature in ("void cycleDrsBrewChoice()", "static void refreshDrsBrewMenuLabel()"):
-+        source += signature + " {" + body(menu, signature) + "}\n"
++    controls = (ROOT / "include" / "hds_drs_standalone.h").read_text(encoding="utf-8")
++    source += "inline bool drsStoppedEarly() {" + body(controls, "inline bool drsStoppedEarly()") + "}\n"
++    indicators = "void drawMenuButtonIndicators(int width)"
++    source += indicators + " {" + body(menu, indicators) + "}\n"
 +    for signature in (
 +        "uint32_t mixEnergyDisplaySignature(uint32_t signature, uint32_t value)",
 +        "uint32_t mixEnergyDisplayText(uint32_t signature, const char *text)",
@@ -7141,7 +8320,7 @@ index 0000000000000000000000000000000000000000..79f3240855d00e7c74d7c1b55ab744bc
 +  u8g2.assertTextAt("BREW COMPLETE", 11);
 +  u8g2.assertTextAt("250.0g", 32);
 +  u8g2.assertTextAt("Ratio 1:16.7", 45);
-+  u8g2.assertRecipeBar(-1, nullptr);
++  u8g2.assertRecipeBar(-1, "[] Dose");
 +
 +  const unsigned heldFrame = u8g2.frames;
 +  now += 100;
@@ -7318,25 +8497,6 @@ index 0000000000000000000000000000000000000000..79f3240855d00e7c74d7c1b55ab744bc
 +}
 +
 +int main() {
-+  refreshDrsBrewMenuLabel();
-+  assert(std::strcmp(menuDrsBrewLabel, "Brew: Free") == 0);
-+  for (const char *label : {"Brew: Hoffmann", "Brew: Kasuya 4:6", "Brew: Howell V60", "Brew: Free"}) {
-+    cycleDrsBrewChoice();
-+    refreshDrsBrewMenuLabel();
-+    assert(std::strcmp(menuDrsBrewLabel, label) == 0);
-+  }
-+  drsGuideCustomRecipe = {"Custom Test", 180, 1, DrsGuideTiming::Weight, {{2500, 0, 0, ""}}};
-+  drsGuideBrewChoice = drsGuidePresetCount;
-+  cycleDrsBrewChoice();
-+  refreshDrsBrewMenuLabel();
-+  assert(drsGuideBrewChoice == drsGuideCustomChoice && std::strcmp(menuDrsBrewLabel, "Brew: Custom") == 0);
-+  cycleDrsBrewChoice();
-+  assert(drsGuideBrewChoice == 0);
-+  drsGuideBrewChoice = drsGuideGhostChoice;
-+  refreshDrsBrewMenuLabel();
-+  assert(std::strcmp(menuDrsBrewLabel, "Brew: Ghost") == 0);
-+  cycleDrsBrewChoice();
-+  assert(drsGuideBrewChoice == 0);
 +  energyPolicy.settings.select(EnergyFeature::OledRedraw, true);
 +  updateOled();
 +  assert(u8g2.has("POUR OVER") && u8g2.has("12.0g") && u8g2.has("[] Start"));
@@ -7428,9 +8588,8 @@ index 0000000000000000000000000000000000000000..79f3240855d00e7c74d7c1b55ab744bc
 +  drsRecipeStart = DrsRecipeStart::Idle;
 +  drsGuideBrewChoice = 1;
 +  drsGuideActiveRecipe = hdsDrsGuideRecipeForChoice(drsGuideBrewChoice);
-+  cycleDrsBrewChoice();
-+  assert(drsGuideBrewChoice == 1 && actionMessage == "Brew Unavailable");
 +  nextOledFrame();
++  assert(u8g2.has("Hoffmann 1-Cup"));
 +  assert(u8g2.has("ADD COFFEE") && u8g2.has("Goal 15.0g"));
 +  expectRecipe("ADD COFFEE", "1/11", drsExtractionWeight / 15.0f, nullptr, "Goal 15.0g");
 +  const float preDoseWeight = drsExtractionWeight;
@@ -7728,7 +8887,7 @@ index 0000000000000000000000000000000000000000..3e0add7b432677bf7f71d73d7316ac0a
 +    main()
 diff --git a/tools/test_hds_drs_storage.py b/tools/test_hds_drs_storage.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..8994bc44b493c13ac5a3c49da1dae47a5636cfa0
+index 0000000000000000000000000000000000000000..beb38ada8070ac22fcc152c264996c76d7eba516
 --- /dev/null
 +++ b/tools/test_hds_drs_storage.py
 @@ -0,0 +1,230 @@
@@ -7874,12 +9033,12 @@ index 0000000000000000000000000000000000000000..8994bc44b493c13ac5a3c49da1dae47a
 +  drsNvs[drsEspressoTargetRatioKey] = uint8_t{27};
 +  hdsDrsLoadSettings();
 +  assert(drsEspressoTargetEnabled && drsEspressoTargetRatio == 27);
-+  toggleDrsEspressoTarget();
++  assert(drsSaveTarget(drsEspressoTargetRatio, false));
 +  assert(!drsEspressoTargetEnabled && drsEspressoTargetRatio == 27);
 +  assert(hdsDrsAdjustTargetRatio(1) && drsEspressoTargetRatio == 28 && !drsEspressoTargetEnabled);
 +  hdsDrsLoadSettings();
 +  assert(!drsEspressoTargetEnabled && drsEspressoTargetRatio == 28);
-+  toggleDrsEspressoTarget();
++  assert(drsSaveTarget(drsEspressoTargetRatio, true));
 +  hdsDrsLoadSettings();
 +  assert(drsEspressoTargetEnabled && drsEspressoTargetRatio == 28);
 +  assert(hdsDrsStoreEspressoTarget(10, true));
@@ -7898,7 +9057,7 @@ index 0000000000000000000000000000000000000000..8994bc44b493c13ac5a3c49da1dae47a
 +  assert(!hdsDrsStoreMode(0));
 +  assert(!hdsDrsAdjustModeDose(1, -0.5f));
 +  assert(!hdsDrsAdjustTargetRatio(-1) && drsEspressoTargetRatio == 40);
-+  toggleDrsEspressoTarget();
++  assert(!drsSaveTarget(drsEspressoTargetRatio, false));
 +  assert(drsEspressoTargetEnabled && drsEspressoTargetRatio == 40);
 +  assert(drsEspressoDose == 100.0f && f_weight_dose == 100.0f);
 +  assert(drsNvs == persisted);
@@ -7942,7 +9101,7 @@ index 0000000000000000000000000000000000000000..8994bc44b493c13ac5a3c49da1dae47a
 +                                  parameters, re.M).group())
 +    callers = []
 +    for file, function in (("hds_drs.h", "hdsDrsSetModeDose"), ("hds_drs.h", "hdsDrsAdjustModeDose"),
-+                           ("hds_drs.h", "hdsDrsAdjustTargetRatio"), ("menu.h", "toggleDrsEspressoTarget")):
++                           ("hds_drs.h", "hdsDrsAdjustTargetRatio"), ("hds_drs_standalone.h", "drsSaveTarget")):
 +        source = (include / file).read_text(encoding="utf-8")
 +        pattern = rf"^(?:inline )?\w+ {function}\([^;\n]*\) \{{.*?^\}}"
 +        callers.append(re.search(pattern, source, re.M | re.S).group())
@@ -7974,6 +9133,20 @@ index a41867a740212403d2a244fddf6161e36a46bff1..547210f1fb62397f01af2a785e274ae3
      "menuConnections": "menuConnectionsBack",
      "menuDisplay": "menuDisplayBack",
      "menuGrinder": "menuGrinderBack",
+diff --git a/tools/test_usb_power_awake_runtime.py b/tools/test_usb_power_awake_runtime.py
+index 0daefc73aaf8b7aed9f892b9adc7bcd033cf5191..c74ccec05a5b63d853086cd53a16af44000ae068 100644
+--- a/tools/test_usb_power_awake_runtime.py
++++ b/tools/test_usb_power_awake_runtime.py
+@@ -56,6 +56,9 @@ bool b_softSleep = false, b_u8g2Sleep = false, b_chargingOLED = true;
+ bool b_shutdownFailBle = false, b_showChargingUI = false, b_is_charging = false;
+ bool b_menu = false, b_calibration = false, b_ble_enabled = true;
+ bool b_buttonChordSuppressUntilRelease = false, b_grinderMenuDirectEntry = false;
++bool usbWakeChordPending = false;
++unsigned long usbWakePressedAt = 0;
++bool handleMenuChord();
+ struct { bool active = false; } circle_press_data, square_press_data;
+ struct { bool enabled = false; } grinderSettings;
+ enum { GRINDER_STATE_CONNECTED, GRINDER_STATE_ARMED, GRINDER_STATE_GRINDING,
 diff --git a/tools/test_usb_text_actions_contract.py b/tools/test_usb_text_actions_contract.py
 index b79dedf0692a39ba9a50a0e5def1ecb2d0d639ad..a41c7d80bcd96d074319d76db884f9f25a472f9e 100644
 --- a/tools/test_usb_text_actions_contract.py

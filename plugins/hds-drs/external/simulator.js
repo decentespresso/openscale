@@ -7,11 +7,14 @@ function simulatedPour(recipe, t) {
     const elapsed = t - at;
     const duration = step.seconds || pace;
     if (elapsed < duration) {
-      const weight = previous + (target - previous) * Math.min(1, elapsed / pace);
+      const valve = valveTime(step);
+      const rate = (target - previous) / (pace - valve);
+      const fraction = Math.min(1, Math.max(0,elapsed - valve) / (pace - valve));
+      const weight = previous + (target - previous) * fraction;
       return { step:i+1, guide:step.target_dg ? 4 : 5, target, weight,
-        flow:elapsed < pace ? (target - previous) / pace : 0,
+        flow:elapsed >= valve && elapsed < pace ? rate : 0,
         next:(steps.slice(i+1).find(s => s.target_dg)?.target_dg || 0) / 10,
-        pace:drsRecipeStepPace(step) ? weight : -1, remaining:(duration - elapsed) * 1000 };
+        pace:drsRecipeStepPace(step) ? weight : -1, remaining:step.seconds ? (duration - elapsed) * 1000 : 0 };
     }
     at += duration;
     previous = target;
@@ -118,15 +121,17 @@ function simulator(onFrame, onState, targetFlow, recordSample = onFrame, getBrew
     async send(op, data) {
       if (op === 10) config = data;
       if (op === 3) {
-        const mode = data[0];
+        const [mode, doseDg, ratio] = data;
+        const espresso = doseDg ? doseDg / 10 : frame.espresso;
+        const target = ratio ? espresso * ratio / 10 : frame.enabled ? espresso * frame.ratio : 0;
         if (mode) config = null;
         const origin = Math.floor(performance.now());
         run = { nextMs: 0, origin, previous: 0, peak: 0, cursor: 0, replay: mode ? null : simulatorReplay(getBrew(),interval) };
         Object.assign(frame, { mode, origin_ms: origin, timer_start_ms: mode ? null : 0, first_drop_ms: null,
           trun: mode ? 0 : 1, phase: mode ? 1 : 2, id: ++counter, guide: 0, weight: 0, result: null, step: 0,
           next: 0, remaining: 0, pace: -1,
-          dose_g: mode ? frame.espresso : config?.recipe ? config.recipe.dose_dg / 10 : run.replay?.dose_g || frame.pour,
-          target: mode && frame.enabled ? frame.espresso * frame.ratio : 0 });
+          dose_g: mode ? espresso : config?.recipe ? config.recipe.dose_dg / 10 : run.replay?.dose_g || frame.pour,
+          target: mode ? target : 0 });
       }
       if (op === 4) {
         tick();

@@ -10,11 +10,15 @@ The main custom build serves the 57-recipe dashboard at `/apps/hds-drs/`.
 It uses the scale's same-origin `/snapshot` WebSocket and
 `/api/drs/brew-config`, not Web Bluetooth. It reconnects without replaying
 brew commands. Recipe profiles and system fonts replace the external photos
-and fonts. No simulator is installed on the scale. The three firmware
-presets are unchanged. The tagged builds retain the classic dashboard.
+and fonts. No simulator is installed on the scale. The main firmware has
+six presets. The classic dashboard is available on both older versions.
+`v3.1.18` has three on-scale presets. On `v3.1.17`, the browser editor
+and reference overlay work, but the scale cannot receive a guide.
+References below to tagged builds mean those two versions.
 
-WiFi can change the default doses. An espresso profile's yield and pace
-are dashboard guides, not changes to the scale's ratio or an automatic stop.
+WiFi can change the default doses for Manual. An espresso recipe sets the
+dose and yield target for one shot only. Pace is a dashboard guide, not an
+automatic stop.
 History is local to the browser and origin. Practice runs are not saved
 to WiFi history.
 
@@ -24,7 +28,89 @@ or a saved recipe. Toggle **Practice** next to the picker for flow training.
 Turning it off restores the previous selection and manual targets.
 In **History**, choose **Use Ghost** on a row or in the brew details.
 
-In the recipe editor, choose a device icon and color. They travel with
+### Pour-over sizes
+
+On either main dashboard, use **Filters > Recipe size** to find adjustable
+recipes. Dose and water filters reflect the sizes shown.
+
+- **Published sizes**: six guides have documented alternatives. Switch
+  Hybrid XL requires a Switch 03. Pour speeds can still be estimates.
+- **Method-based**: 20 guides offer limited batch sizes calculated from
+  the method. Follow water-level cues over approximate start times.
+- **Strength only**: six guides vary the coffee dose, not the water or timing.
+- **Original only**: 19 guides and personal recipes have no automatic scaling.
+
+The 40 g Stagg XF Batch follows [Fellow's double](https://fellowproducts.com/products/stagg-xf-pour-over-set):
+bloom with 80 g, rest 30 seconds, then add ten 52 g pulses to reach 600 g.
+The pulse size is our choice within Fellow's 40-60 g range. The 40 g
+[Chemex Kone](https://ablebrewing.com/blogs/able-blog/beginner-s-guide-to-pour-over-with-kone-and-chemex-1)
+estimate keeps the 1:15 ratio and an 80 g bloom. Both smaller plans advance
+by weight; the graph shows suggested speeds. The 24 g
+[Flash Brew](https://counterculturecoffee.com/pages/quick-easy-iced-coffee)
+estimate uses 132 g ice before tare and 268 g hot water.
+
+Open a recipe from **Recipes** or **Pour-over** and choose **Scale recipe**
+or **Adjust strength**. Review the pour amounts and cumulative targets.
+For iced coffee the ratio uses hot water only. **Apply** remembers the
+size for that recipe in this browser on this dashboard. **Recent** and
+**Pour-over** reopen the last applied size, even after a reload. This
+doesn't change the original recipe or scale settings. Choose **Original**
+then **Apply** to forget the adjustment. Use **Edit a copy** to keep
+another variation. Loading or starting a changed preset uses the scale's
+single Custom slot.
+
+### Live guidance
+
+When the dashboard has the active recipe, the live view shows the current
+instruction, the time left for timed steps, and the next action. This
+includes waits, valve changes and drawdown. Switch Hybrid reserves the
+first two seconds of its second pour for closing the valve, without
+changing the recipe's deadline. The pace bar compares live flow with the
+recipe's planned rate. It shares the tolerance set in
+**Brew cues** and works even when sounds are off. During a timed pour,
+zero flow counts as too slow. A missing sample is not a zero: the bar
+keeps its target but the marker and sound pause until readings resume.
+
+For timed pours, **Flow** estimates the weight trend over the last two
+seconds. It takes the median of rates between readings at least half a
+second apart, so a single bump has less influence. Until then it uses
+the scale's shorter estimate. The number and pace cues use the selected
+smoothing, with a faster return to zero. A new step, valve hold or gap
+resets the estimate. The original readings are saved unchanged.
+
+Scale controls stay visible but disabled until the dashboard receives
+the connected scale's settings. BLE also supports the espresso ratio and
+target switch. Sound and flow smoothing remain available offline.
+
+On either dashboard, open **Settings > Sound & brew cues** or tap the bell during
+a brew. Step sounds and vibration start off. Enable either and use **Test step cue**
+to check your device. A short high note marks a pour, a lower note marks
+a wait, and two notes mark drawdown or the end of recording. Vibration
+uses short, long and double pulses. The browser remembers these settings.
+For sound, start the brew from the dashboard or open Brew cues in this tab
+first. Not all devices support vibration.
+
+**Pour pace** is a separate, optional sound for timed recipe pours. Use
+**Too slow** to hear the rising chimes (pour faster) or **Too fast** for
+the falling chimes (ease off). Volume and tolerance are adjustable.
+**Target** is the water to add in this step divided by its planned
+pour time, excluding rests and valve holds. A 60 g pour over 10 seconds
+stays at 6 g/s even after a slow start. The dashboard waits
+0.8 seconds outside the tolerance (default ±10%) before sounding and
+repeats at most once every 2.5 seconds. It goes quiet on pace, at the
+target, during rests, or when there is no fresh measurement.
+
+**Keep screen awake** is on by default where supported. The dashboard
+requests a screen wake lock only during a visible, connected brew.
+Switching tabs, disconnecting or finishing releases it. The browser can
+deny a request, for example in battery saver mode. Wake locks require
+HTTPS or localhost and are unavailable over plain HTTP at the scale's LAN
+address. The bell shows the current status.
+
+### Dashboard assets
+
+In the recipe editor, choose a device icon and an illustrated cover:
+Finca, Cherries, Crema, Ice, Grind, Harvest, Rain or Bloom. Both travel with
 recipe JSON files and stay out of commands to the scale. The icon does
 not change the brew method. WiFi uses the illustrated cover. BLE uses
 the same cover when a photo is missing or unreadable. On photo cards,
@@ -33,18 +119,21 @@ beside the recipe values below the photo.
 Dashed espresso lines are estimates.
 
 On a 4 KiB block filesystem the main test image (DRS only, with the
-launcher and gzip siblings) used 99 non-erased blocks, 396 KiB in total.
-The 448 KiB plugin budget includes some headroom for filesystem metadata.
+launcher and gzip siblings) used 112 non-erased blocks, 448 KiB in total.
+This fills the 448 KiB plugin budget. Recheck the image size after changes.
 
 After editing shared dashboard sources in `external/`, run
 `node plugins/hds-drs/build_wifi.cjs` and check with `--check`.
-The main build bundles the ten WiFi scripts and seven shared scripts into
-`dashboard.js` in dependency order. Only the bundle and its gzip copy are
+The generator packs pour steps as arrays and restores their fields at
+load time. The main build bundles the twelve WiFi scripts and seven shared
+scripts into `dashboard.js` in dependency order. Only the bundle and its gzip copy are
 staged, not the individual scripts. For local checks with
 Node, ws, Chrome and Playwright, run `node plugins/hds-drs/test_wifi.cjs <custom-data>`
 against the staged, compressed main filesystem, not the source directory.
 `preview_wifi.cjs <custom-data>` runs a loopback mock scale on port 8307
-at the firmware default of one weight reading every 500 ms.
+at the firmware default of one weight reading every 500 ms. The dashboard
+requests 100 ms (10 Hz) when it connects. The rate is shared by WiFi
+clients and returns to the firmware default when the last one disconnects.
 
 ## External dashboard (main only)
 
@@ -87,14 +176,21 @@ Espresso Ghost stays in the browser and leaves the scale's pour-over
 selection intact. Only a compatible, complete pour-over Ghost offers
 **Load on scale**.
 
-**Recipes** includes three scale presets, 48 more pour-overs, six
-manual espresso profiles and up to 32 personal recipes. Use the funnel to
-filter by method, category, brewer, dose and hot water or espresso yield.
-Choosing a category selects pour-over. Select a style such as **Iced**,
-**One pour** or **With a valve**, or a filter type such as **Cone paper**
-or **Flat-bottom paper**, then narrow the list by brewer. A guide can fit
-several categories. Water targets exclude ice and bypass water. **Prepare**
-opens the selected recipe or espresso profile without sending anything.
+**Recipes** includes six scale presets, 45 more pour-overs, six
+manual espresso profiles and up to 32 personal recipes. Search by recipe,
+brewer or author. Switch from the carousel to a grid or a compact list.
+Use the heart in the recipe toolbar, grid or list to mark a favorite.
+**Recent** lists recipes from saved brews, newest first. Choose your
+brewers under **My gear** and use the pencil
+to edit them. Favorites, gear, view and filters stay in this browser on
+this dashboard. Search text clears on reload.
+
+The funnel opens a side panel on desktop or a bottom sheet on mobile.
+Combine drink, brew style, filter type and recipe size, then narrow by brewer, dose
+and hot water or espresso yield. For example, **Iced**, **With a valve**
+and **Cone paper** together find Switch on Ice. Water targets exclude
+ice and bypass water. **Prepare** or opening a grid or list item shows
+the recipe or espresso profile without sending anything to the scale.
 Choose **Pour-over > Manual** for a free brew without a recipe.
 
 For brews without a timed pour plan, the weight axis starts about 25%
@@ -108,6 +204,21 @@ before tare. For Switch on Ice, brew into an empty server and add the
 ice after drawdown. Only hot water counts towards the scale target.
 Orea V4 Bypass also keeps the optional dilution out of the pour plan.
 
+On both main dashboards, edited copies keep the original guide's categories
+and ice reminder while the brewer stays the same. Recipe JSON keeps that
+link, but the scale receives only the brew plan. Manual water entered in
+grams stays fixed across tabs and reloads until you edit the ratio instead.
+
+**Recipes** keeps one unfinished draft per browser tab. Choose **Resume**
+to continue after changing views or reloading. After a reload, reselect
+any new local photo. Save the recipe before closing the tab.
+
+During a disconnect, live readings dim until fresh data arrives.
+If history cannot save a brew, use **Retry** or **Export JSON** before
+closing or reloading the tab. The unsaved trace is held in memory only.
+Guided pour-over JSON traces include the recorded plan when available,
+without the recipe's notes or photo. CSV remains a measurement export.
+
 The timer covers the guided steps, not necessarily the full drawdown.
 Check the preparation notes for valve changes, when to wait for the
 water level to fall, and when to remove the brewer. For example, the
@@ -115,12 +226,14 @@ last step in Switch Hybrid is the valve release, not a drain deadline.
 Licata V60 changes pace twice during a single continuous second pour.
 Ceado Hoop speeds up partway through its only pour.
 
-**Espresso** offers manual settings and six lever profiles. Browsing a
-profile does not write settings. **Review & save profile** asks before
-saving dose, then target, as two separate operations. If the second fails,
-check the reported settings: the dose may already have changed. Start the
-brew separately. Timing and pressure are guidance only. Stop the pull by
-hand and follow the manufacturer's instructions for releasing pressure.
+**Espresso** offers Manual and six lever profiles. On both dashboards,
+**Start brew** sends the selected dose and yield target with the start
+command. For example, Robot Classic uses 16 g and a 32 g target even if
+Manual is set to 18 g with the target off. The scale uses the recipe for
+the live ratio, OLED target and shot history, without changing saved
+settings. The next Manual shot uses those settings again. This requires
+matching main firmware. Timing and pressure are guidance only. Stop the
+pull by hand and follow the manufacturer's instructions for releasing pressure.
 
 With a yield target enabled, **Pace from first drop** draws a dashed
 straight line to that yield. It is an estimate, not a measured flow curve
@@ -148,7 +261,8 @@ needed. Set `DRS_SCREENSHOTS` to capture layouts. See
 ## Enable DRS
 
 DRS starts off on a fresh install. In Settings, open **SofronioDRS** and
-select the **DRS** row to turn it on. Select the same row again to turn it off.
+select **Enable DRS**. To turn it off, choose **Settings > DRS** in the
+quick menu. Tagged builds use the **DRS** row for both actions.
 
 Settings save one active integration across restarts; choosing one turns the
 others off.
@@ -156,6 +270,41 @@ If the grinder has not confirmed a safe stop, Settings block the change and
 show **Confirm Stop**. Confirm the grinder has stopped before retrying.
 
 ## Controls
+
+### Standalone brewing on `main`
+
+While weighing on battery or USB, hold both buttons for half a second to
+open the quick menu. In USB standby after **Off**, the same gesture opens
+**HDS Setup** instead. Hold either button, press the other within one
+second and keep both down for half a second. You don't need to disable DRS.
+
+Tap Circle to move forward or hold it to go back one item. Tap
+Square to choose. Hold Square or both buttons to go back one level.
+The bright strips at the edges of the OLED show which buttons are down.
+
+- **Recipes:** Circle cycles through previews. Square selects a recipe and
+  shows its name, dose goal and live weight. Selection does not tare or start.
+  Holding Square while weighing opens the previews directly.
+- **Pour over:** Select free brewing or adjust its dose and ratio. The
+  water goal is for local Square starts, not dashboard targets.
+- **Espresso:** Set dose, target warnings and ratio. Select Ristretto,
+  Espresso, Lungo or Custom. Selecting a ratio turns on target warnings.
+- **Settings:** Choose WiFi or BLE and the startup screen. **Last used**
+  returns to the last completed recipe or manual mode. Without a completed
+  brew it opens the quick menu. The other choices are Free pour, Espresso
+  and Quick menu. Connecting a dashboard dismisses an untouched startup menu.
+
+In an editor, change the step between x1 and x10. **Save** commits the
+value; **Back** discards it. A Circle tap tares only outside a brew.
+Hold Circle when idle to switch methods.
+
+Before water arrives, Square cancels and returns to the originating menu
+row. While brewing, hold Square for 0.9 seconds or hold both buttons to
+choose **Keep brewing** or **Discard brew**. The timer continues until
+you decide. A short Square press stops instead. Stopping a guide before
+drawdown shows **BREW STOPPED** and leaves Last used unchanged.
+After drawdown, stop or lift the brewer. Tap Square on **BREW COMPLETE**
+to weigh the same recipe again without taring, or hold both for the menu.
 
 ### `main` and `v3.1.18`
 
@@ -189,7 +338,7 @@ tare** and **1st drop**.
 
 ### All supported versions
 
-- **Square, long:** Leave extraction. On tagged builds this also cancels container capture.
+- **Square, long on tagged builds:** Leave extraction and cancel container capture.
 - **Circle, long:** Switch between pour-over and espresso. On tagged bases, if an App Text
   prompt is visible, dismiss it instead. Guided extraction takes display
   priority over App Text.
@@ -204,12 +353,18 @@ is lifted. It shows the final net weight, time, ratio, and average and peak
 flow. Start another brew or leave extraction to clear the result.
 It is not saved across restarts.
 
-On `main` and `v3.1.18`, the dashboard uses **Tare & start** and **Stop** on
+### Dashboard recording
+
+On `main`, use **Start brew** and **Stop recording**. Open the **History**
+tab to review saved brews. If saving fails, use **Retry** or **Export JSON**
+before starting another brew.
+
+On `v3.1.18`, the classic dashboard uses **Tare & start** and **Stop** on
 the same button without a separate extraction or reset action. On `v3.1.17`,
 use the separate extraction, tare, and timer controls.
 
 Open `/apps/hds-drs/` before brewing to record net weight and flow in the
-browser. The settings cog contains the theme toggle, shot history, and
+browser. On tagged builds the settings cog contains the theme toggle, shot history, and
 import and export commands. Until a theme choice is saved, DRS follows your
 device. DRS works without the default web apps and shares their theme
 preference when they are served at the same address.
@@ -219,10 +374,10 @@ waiting for liquid. In espresso, the first drop is marked at zero.
 On phones, the live weight and timer stay visible while scrolling the plots.
 Completed traces with samples are saved automatically in this browser.
 Two tabs recording the same samples share one history entry; different partial
-recordings stay separate. A failed save retries once. If it still fails,
+recordings stay separate. On tagged builds, a failed save retries once. If it still fails,
 reopen Shot history while the completed brew is on screen to try again, or
 export the trace before starting another brew.
-Shot history marks the saved trace on screen. Tap a shot to view it, or
+On those builds, Shot history marks the saved trace on screen. Tap a shot to view it, or
 use its three-dot menu to rename it. **Back to live** on the chart returns
 to the current shot. History keeps the newest 100 entries and removes the
 oldest when it saves or imports another one. It is specific to the browser
@@ -240,9 +395,9 @@ dropped connections during a shot can leave a partial recording with gaps.
 Closing the page during a shot can lose unsaved samples. The scale does not
 record shot history on its own.
 
-Use **Target: On/Off** in the DRS settings to enable or disable warnings.
-Use the **Ratio + / -** rows to adjust from 1:1.0 to 1:4.0, even while the
-target is off. The scale remembers the ratio. New setups start off at 1:2.0.
+Use **Espresso > Target** to enable or disable warnings. Set a ratio from
+1:1.0 to 1:4.0 under **Ratio > Custom**. Tagged builds use the **Ratio + / -**
+rows. The scale remembers the ratio. New setups start off at 1:2.0.
 Changes apply to the next shot. For an 18 g dose and a 1:2.0 target, the OLED
 warns at 34 g and marks the target reached at 36 g. This is only a visual
 cue; it does not stop the timer or the machine.
@@ -346,7 +501,7 @@ and showing pace.
 Older firmware still uses **Prepare recipe**, **Tare**, and **Start recipe**
 when the scale shows `Square: Start`; follow its OLED for the recipe steps.
 
-In **Settings > SofronioDRS > Brew**, choose free brewing, a built-in recipe,
+On `v3.1.18`, in **Settings > SofronioDRS > Brew**, choose free brewing, a built-in recipe,
 or your saved custom recipe. While weighing with SofronioDRS active, hold
 **Square** and **Circle** to open its menu directly. Select **Back** to return
 to weighing. Tap **Circle** to navigate and **Square** to cycle the **Brew** row.
@@ -384,6 +539,12 @@ Older firmware still requires **Exit extraction** before switching.
 
 ### Built-in recipes
 
+On `main`, the three additional guides are **Kurasu Wave** (15 g / 250 g),
+**Switch Hybrid** (20 g / 320 g) and **Chemex 3-Cup** (26 g / 390 g).
+The dashboard lists the sources and preparation for each. The Switch
+guide previews valve changes and allows two seconds to close the valve.
+The following three guides are also available on the scale on `v3.1.18`.
+
 Targets below are cumulative. The scale guides weight and timing; use the
 original recipe for grind, water temperature, and pouring technique. It
 does not detect swirling or the end of drawdown.
@@ -396,7 +557,7 @@ does not detect swirling or the end of drawdown.
 
 ## Recipe Ghosting
 
-In **Settings > Shot history**, choose **Use as dashboard reference** from the three-dot
+On tagged builds, in **Settings > Shot history**, choose **Use as dashboard reference** from the three-dot
 **Shot actions** menu beside a pour-over shot.
 In Pour-over this returns you to the dashboard. The dashboard shows the
 reference as dashed lines and follows your next pour-over when its timer
@@ -410,7 +571,7 @@ In Shot history, **Reference** marks the Ghost; **On chart** marks the
 saved shot currently being viewed. **Back to live** on the chart returns
 to the current brew without clearing the reference.
 
-In **Shot actions**, **Use on OLED** loads a single reference on the
+On guided firmware, **Shot actions > Use on OLED** loads a single reference on the
 scale instead of a recipe. It is not needed for the live dashboard comparison.
 It accepts a complete continuous trace with at least two usable
 one-second checkpoints and no more than ten minutes of recorded time.
@@ -427,6 +588,9 @@ trace or the custom recipe on the scale.
 
 ## Reconnect after restart
 
+Scale transfers require guided firmware. On `v3.1.17`, use the browser
+editor and reference overlay without transferring a guide to the scale.
+
 From the dashboard on a trusted local WiFi network, choose **Use recipe**,
 **Use on OLED**, or **Free**. There is no confirmation step at the
 scale. The dashboard reports when the scale has accepted the selection.
@@ -437,7 +601,7 @@ active guide without deleting the saved recipe. An identical custom recipe
 can be selected again without rewriting it.
 **Restore OLED ghost from this browser** resends the last transferred Ghost only when you choose
 it on the same idle scale in Free brewing. The Ghost stays in browser
-storage; the scale keeps only a working copy in RAM. The three built-in
+storage; the scale keeps only a working copy in RAM. The built-in
 recipes and the custom recipe remain selectable on the scale after a
 restart. The recipe library and shot history stay in the browser.
 
@@ -450,6 +614,11 @@ frames). States are `idle`, `taring`, `awaiting_water`, `awaiting_drop`, and
 `tare_failed`. Existing DRS timer and tare commands remain available.
 Dashboard mode changes apply for the current boot without writing settings.
 
+In espresso mode, `drs brew start 160 20` starts one shot at 16 g and
+1:2. The two optional integers are dose in decigrams (10 to 1000, in
+steps of 5) and ratio in tenths (10 to 40). Send both or neither. Never
+retry a rejected or unconfirmed recipe start as a Manual brew.
+
 Status frames add `drs_enabled`, `drs_mode`, `drs_extraction`, `drs_weight`,
 `drs_flow`, `drs_ratio`, and `drs_dose`. Weight frames add `drs` with
 `enabled`, `extract`, `mode`, `weight`, `flow`, `ratio`, `dose`, `timer`, and
@@ -458,7 +627,9 @@ top-level `grams` and `ms` retain their stock meaning. The mode is `0` for
 pour-over and `1` for espresso; timer values are in seconds.
 
 Weight frames also add `drs.shot_id`, `drs.phase`, and `drs.sample_ms`, the
-device timestamp of the accepted weight and flow sample, or `null`. Status
+device timestamp of the trace sample, or `null` when unavailable. During
+pour-over, the trace follows falling weights and lower plateaus with zero
+flow even when the brew result still holds the last accepted weight. Status
 replies include `drs_shot` with the shot ID, phase, mode, dose, shot origin,
 timer start and first-drop offsets in milliseconds, and the held result.
 For a shot with an espresso target, `target_g` and `target_min_g` give the
@@ -485,9 +656,9 @@ report the recipe `dose_g`, current `cue`, and optional `pace_g_s`.
   recipes remain readable on both the updated scale and dashboard.
 - Uses existing WiFi setup and standard Decent BLE and USB interfaces.
   Only `main` supports the optional [DRS BLE API](BLE.md).
-- Stores dose defaults, locally selected brew mode, and
-  one explicitly saved custom recipe in the `hds-drs` NVS namespace. Missing
-  settings use pour-over mode and doses
+- Stores dose defaults in the `hds-drs` NVS namespace. Guided firmware also
+  stores one explicitly saved custom recipe. `main` stores the startup
+  option and last completed selection. Missing settings use pour-over mode and doses
   of 16 g and 18 g. DRS adds no required keys
   to the base settings store.
 - Earlier PR builds' shared `hds` entries are left untouched, not imported.

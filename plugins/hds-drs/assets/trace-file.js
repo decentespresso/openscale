@@ -98,6 +98,7 @@ function readDrsTraceFile(text) {
     return { timer_elapsed_ms, weight_g, flow_g_s, segment };
   });
   const target = data.target;
+  if (data.recipe !== undefined && data.mode !== 'pour_over') throw new Error('Invalid shot recipe');
   if (target !== undefined && target !== null &&
       (!drsTraceNumber(target.grams) || target.grams <= 0 ||
         !drsTraceNumber(target.min_g) || target.min_g > target.grams)) {
@@ -107,6 +108,7 @@ function readDrsTraceFile(text) {
     id: data.id, phase: DrsPhase.finished, mode: data.mode === 'espresso' ? 1 : 0,
     dose_g: data.dose_g, timer_start_ms: data.timer_start_ms, first_drop_ms: data.first_drop_ms,
     precision: data.precision, partial: data.partial, result, samples,
+    ...(data.recipe === undefined ? {} : { recipe: drsRecipeForScale(data.recipe) }),
     target_g: target === null ? null : target?.grams, target_min_g: target?.min_g,
   };
   return { shot, traceId: data.trace_id ?? `legacy-${drsTraceHash(drsExportData(shot))}`, name: data.name?.trim() ?? '' };
@@ -116,6 +118,7 @@ function drsTraceJson(shot, metadata) {
   return {
     ...drsExportData(shot),
     trace_id: metadata.traceId,
+    ...(shot.mode === 0 && shot.recipe ? { recipe: drsRecipeForScale(shot.recipe) } : {}),
     ...(metadata.name ? { name: metadata.name } : {}),
     ...(shot.target_g === undefined ? {} : {
       target: shot.target_g === null ? null : { grams: shot.target_g, min_g: shot.target_min_g },

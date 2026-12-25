@@ -102,7 +102,7 @@ async function collectionTest({page,el,click,check,wait,shot,choose,brew,stop}) 
   await click('#filter');
   await el('#byBrewer').selectOption('Hario V60');
   assert.equal(await el('#applyFilters').textContent(),'Show 9 recipes');
-  assert.equal(await el('.recipe').count(),defaultCount);
+  assert.equal(await el('.recipe').count(),9);
   await el('#byWater input').first().press('End');
   assert.equal(await el('#byWater b').textContent(),'500 g');
   await click('#applyFilters');
@@ -123,7 +123,7 @@ async function collectionTest({page,el,click,check,wait,shot,choose,brew,stop}) 
   assert.equal(await el('#applyFilters').textContent(),'Show 1 recipe');
   await layout(page,320,568,['#byBrewer','#byWater','#resetFilters','#applyFilters']);
   await shot('filters');
-  await click('#close');
+  await click('#closeFilters');
   assert.equal(await el('#picker option').textContent(),'V60 for Two');
   await click('#filter');
   assert.equal(await el('#byWater b').textContent(),'500 g');
@@ -152,7 +152,8 @@ async function collectionTest({page,el,click,check,wait,shot,choose,brew,stop}) 
     assert.equal(await el('#workspace h1').textContent(),name);
     assert.equal(await el('#remove').count(),0);
     assert.equal(await el('#edit').getAttribute('title'),'Edit a copy');
-    assert.match(await el('.customNotice').textContent(),/Custom/);
+    const builtIn = ['Kurasu Wave','Switch Hybrid','Chemex 3-Cup'].includes(name);
+    assert.match(await el('.customNotice').textContent(),builtIn ? /Older firmware.*Custom/ : /replaces.*Custom/);
     await detailPhoto(el,'.preparation img',file);
     assert(await el('.facts .curve .timed').isVisible());
     assert.equal(await el('.facts .axis').count(),0);
@@ -255,8 +256,21 @@ async function artworkTest({page,el,click,check,wait,mode,shot}) {
   assert(await el('.choices .cone input').isChecked());
   assert(await el('.choices .blue input').isChecked());
   await el('.choices .rose input').check();
+  await el('#photo').setInputFiles(require.resolve('./external/hoffmann.webp'));
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function(...args) {
+      if (this.name !== 'photos') return put.apply(this,args);
+      IDBObjectStore.prototype.put = put;
+      throw new Error('Storage unavailable');
+    };
+  });
   await mode('Save recipe');
-  await wait('.preparation .art.rose .curve');
+  await wait('#notice:not(:empty)');
+  assert.match(await el('#notice').textContent(),/Recipe saved. Photo not saved/);
+  await mode('Save recipe');
+  await wait('.preparation .art.rose.hasPhoto');
+  assert.equal(await page.evaluate(async () => (await drsBrowserRecipes.read()).length),1);
   await page.route('**/robot-16.webp',route=>route.fulfill({contentType:'image/webp',body:'invalid'}));
   await page.reload();
   await Promise.all([page.waitForResponse('**/robot-16.webp'),el('#picker').selectOption({label:'Robot Classic'})]);
@@ -360,7 +374,7 @@ async function espressoLibraryTest({page,el,click,wait,check,shot,mode,brew,stop
   assert(await el('#nextRecipe').isDisabled());
   await click('.recipe[aria-current=true]');
   assert.equal(await el('#lever').inputValue(),'0');
-  await layout(page,320,568,['#workspace .title','#back','#lever','#review']);
+  await layout(page,320,568,['#workspace .title','#back','#lever','#goal','#start']);
   await shot('espressoPrepareMobile',true);
   await click('#back');
   await click('#filter');
@@ -400,7 +414,7 @@ async function espressoLibraryTest({page,el,click,wait,check,shot,mode,brew,stop
   assert.deepEqual(await writes(page),[]);
   await el('#paceSeconds').fill('38');
   await brew();
-  assert.deepEqual(await writes(page),[[3,1]]);
+  assert.deepEqual(await writes(page),[[3,1,180,0,20]]);
   await page.waitForFunction(() => frame.first_drop_ms === 500);
   assert.deepEqual(await page.evaluate(() => current.graph.plan.weight),[[500,0],[38500,36]]);
   assert.equal(await el('#reference').textContent(),'Est. pace 38 s');
@@ -519,57 +533,52 @@ async function leverTest({page,el,click,mode,wait,check,shot,brew,stop}) {
       ['Dose '+dose+' g','1:'+ratio,'Yield '+yieldG+' g',pace ? 'Est. '+pace+' s' : 'Manual']);
     assert((await el('#technique p').first().textContent()).length > 100);
     if (!i) await shot('robot');
-    const matches = dose === 18 && ratio === 2;
-    assert.equal(await el('#review').isHidden(),matches);
-    assert.equal(await el('#start').isEnabled(),matches);
-    await layout(page,320,568,['#lever','#technique','.facts','.espressoControls','#paceSeconds',matches ? '#doseSettings' : '#review','#start']);
+    assert.equal(await el('#review').count(),0);
+    assert(await el('#doseSettings').isHidden());
+    assert(await el('#start').isEnabled());
+    assert.equal(await el('#goal').textContent(),dose+' g coffee · 1:'+ratio+' · '+yieldG+' g target');
+    await layout(page,320,568,['#lever','#technique','.facts','.espressoControls','#paceSeconds','#goal','#start']);
     if (i===4) await shot('flairMobile',true);
     await page.setViewportSize({width:1440,height:900});
   }
-  await click('#review');
-  await click('#cancelSave');
   assert.deepEqual(await writes(page),[]);
-  assert(await el('#start').isDisabled());
-  for (const op of [6,7]) {
-    const count = (await writes(page)).length;
-    await page.evaluate(op => window.rejectOp = op,op);
-    await click('#review');
-    await click('#saveProfile');
-    await wait('#error:not(:empty)');
-    assert.deepEqual((await writes(page)).slice(count).map(d=>d[0]),op===6?[6]:[6,7]);
-    assert.equal(await el('#reported').textContent(),op===6?'18 g coffee · 1:2 · 36.0 g target':'16 g coffee · 1:2 · 32.0 g target');
-    await click('#cancelSave');
-  }
-  await el('#lever').selectOption('1');
-  await page.evaluate(() => window.holdAck = 6);
-  await click('#review');
-  await click('#saveProfile');
-  await page.waitForFunction(() => !!window.releaseAck);
-  assert.equal((await writes(page)).at(-1)[0],6);
-  assert(await el('#saveProfile').isDisabled());
-  await page.evaluate(() => window.releaseAck());
-  await el('#dialog').waitFor({state:'hidden'});
+  await page.evaluate(() => { window.rejectOp = 3; window.rejectStatus = 3; });
+  await click('#start');
+  await wait('#notice:not(:empty)');
+  assert.match(await el('#notice').textContent(),/firmware/);
+  assert.deepEqual(await writes(page),[[3,1,160,0,15]]);
+  assert(await el('#start').isEnabled());
+  await page.evaluate(() => window.legacyStart = true);
+  await click('#start');
+  await page.waitForFunction(() => $('notice').textContent.includes('updated firmware'));
+  assert.deepEqual((await writes(page)).slice(1),[[3,1,160,0,15]]);
+  await page.evaluate(() => window.legacyStart = false);
   for (const [i,[,dose,ratio,yieldG]] of levers.entries()) {
     await el('#lever').selectOption(String(i));
     const count = (await writes(page)).length;
-    await click('#review');
-    assert.equal((await writes(page)).length,count);
-    await click('#saveProfile');
-    await el('#dialog').waitFor({state:'hidden'});
-    assert.deepEqual((await writes(page)).slice(count),[[6,1,dose*10,0],[7,1,ratio*10]]);
-    assert.equal(await el('#goal').textContent(),dose+' g coffee · 1:'+ratio+' · '+yieldG.toFixed(1)+' g target');
-    assert(await el('#start').isEnabled());
+    if (!i) await page.evaluate(() => window.holdAck = 3);
+    await brew();
+    if (!i) {
+      assert(await el('#start').isDisabled());
+      await page.evaluate(() => window.releaseAck());
+      await page.waitForFunction(()=>!busy);
+    }
+    assert.deepEqual((await writes(page)).slice(count),[[3,1,dose*10,0,ratio*10]]);
+    assert.deepEqual(await page.evaluate(()=>[frame.dose_g,frame.target,frame.espresso,frame.ratio]),[dose,yieldG,18,2]);
+    await stop();
+    await click('#done');
   }
-  assert((await writes(page)).every(([op])=>op===6 || op===7));
+  await el('#lever').selectOption('');
+  await click('#doseSettings');
+  assert.equal(await el('#espresso').inputValue(),'18');
+  await click('#close');
   await brew();
   assert.deepEqual((await writes(page)).at(-1),[3,1]);
+  assert.deepEqual(await page.evaluate(()=>[frame.dose_g,frame.target]),[18,36]);
+  assert((await writes(page)).every(([op])=>op===3 || op===4));
   await stop();
-  await click('#done');
-  await click('#doseSettings');
-  assert.equal(await el('#espresso').inputValue(),'16');
-  await click('#close');
   check();
-  console.log('Lever previews, manual controls, confirmation, failure and ACK ordering passed');
+  console.log('Six one-shot profiles, rejection, ACK ordering and manual defaults passed');
 }
 
 async function graphLabels(page) {
@@ -643,10 +652,22 @@ async function simulatorTest({page,el,click,mode,wait,check,choose,brew,stop,sho
   await click('#sim');
   await choose(9);
   await brew();
-  await page.clock.fastForward(46000);
-  assert.match(await el('#cue').textContent(),/Close, then pour/);
-  await page.clock.fastForward(75000);
+  const guidance = () => page.evaluate(()=>['cue','next','nextTime','paceStatus'].map(id=>$(id).textContent));
+  assert.deepEqual(await guidance(),['Pour to 160 g','Wait with valve open','0:20','On pace']);
+  await page.clock.fastForward(26000);
+  assert.deepEqual(await guidance(),['Wait with valve open','Close valve, pour to 320 g','0:25','Waiting']);
+  await page.clock.fastForward(20000);
+  assert.deepEqual(await guidance(),['Close the valve','Pour to 320 g','0:23','Waiting']);
+  assert.equal(await el('#weight').textContent(),'160.0');
+  assert(await el('#paceTrack').isHidden());
+  await page.clock.fastForward(5000);
+  assert.deepEqual(await guidance(),['Pour to 320 g','Steep closed','0:50','On pace']);
+  assert.equal(await el('#paceGoal').textContent(),'Target 7.0 g/s');
+  await page.clock.fastForward(20000);
+  assert.deepEqual(await guidance(),['Steep closed','Open valve now','0:05','Steeping']);
+  await page.clock.fastForward(50000);
   assert.match(await el('#cue').textContent(),/Open valve now/);
+  assert.equal(await el('#next').textContent(),'Drawdown');
   assert.equal(await el('#weight').textContent(),'320.0');
   const continuity = await page.evaluate(() => {
     const {samples,partial} = recorder.visible();
@@ -654,16 +675,18 @@ async function simulatorTest({page,el,click,mode,wait,check,choose,brew,stop,sho
       s.timer_elapsed_ms >= 70000 && s.timer_elapsed_ms <= 80000).length];
   });
   assert.deepEqual(continuity,[false,0,101]);
+  await page.clock.fastForward(5000);
+  assert.equal(await el('#cue').textContent(),'Drawdown');
+  assert(await el('#paceTrack').isHidden());
   await stop();
   await click('#done');
   await mode('Espresso');
-  for (const [i,[,,,yieldG,seconds]] of levers.entries()) {
+  for (const [i,[,dose,,yieldG,seconds]] of levers.entries()) {
     await el('#lever').selectOption(String(i));
     assert.equal(await el('#paceSeconds').inputValue(),String(seconds ?? ''));
-    await click('#review');
-    await click('#saveProfile');
     await wait('#start:enabled');
     await brew();
+    assert.deepEqual(await page.evaluate(()=>[frame.dose_g,frame.espresso,frame.ratio]),[dose,18,2]);
     assert.equal(await el('#detail').textContent(),'Target '+yieldG.toFixed(1)+' g');
     assert.equal(await el('#reference').isVisible(),!!seconds);
     assert.equal(await el('#reference.both').count(),0);
@@ -705,8 +728,12 @@ async function simulatorTest({page,el,click,mode,wait,check,choose,brew,stop,sho
     await stop();
     await click('#done');
   }
+  await el('#lever').selectOption('');
+  await brew();
+  assert.deepEqual(await page.evaluate(()=>[frame.dose_g,frame.target]),[18,36]);
+  await stop();
   check();
-  console.log('Simulator Switch cues and six espresso yields passed');
+  console.log('Simulator Switch cues, six espresso yields and manual defaults passed');
 }
 
 module.exports = [carouselTest,artworkTest,pourPickerTest,graphTest,simulatorTest,collectionTest,collisionTest,espressoLibraryTest,leverTest];

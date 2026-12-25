@@ -82,6 +82,9 @@ dialog::backdrop { background:#11171299 }
 #modal .tools { margin-top:16px; flex-wrap:wrap }
 #modal form { align-items:end }
 #modal form label:first-child { flex:1 }
+#scaleSettings { border:0; margin:0; padding:0 }
+#scaleSettings:disabled label { color:var(--muted) }
+#scaleSettings input:disabled { background:var(--bg); cursor:not-allowed }
 .stack,#editForm,#rows,.fields,.stepRow,label { display:grid; gap:15px; min-width:0 }
 label { gap:5px; font-size:14px; font-weight:750 }
 input,select,textarea { width:100%; font-size:16px; padding-inline:10px }
@@ -191,6 +194,86 @@ canvas { position:absolute; width:100%; height:100%; inset:0 }
 @container (max-width:202px) { .readings strong { font-size:38px } }
 @container (max-width:154px) { .readings strong { font-size:32px } }
 .focused #notice { top:48%; border:1px solid var(--line) }
+#instrument.stale .instrumentGrid,#instrument.stale #comparison { opacity:.48; filter:grayscale(1) }
+#instrument.stale #signal { color:var(--red); text-decoration:underline; text-underline-offset:4px }
+#instrument.stale #liveState::before { animation:none }
+#draftStatus { color:var(--green); font-size:14px; min-height:24px; margin:-8px 0 10px }
+#draftBar,#recovery {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  padding:12px 14px; background:var(--soft); border-radius:7px; border-left:3px solid var(--green)
+}
+#draftBar { margin:0 0 18px }
+#draftBar small { display:block; color:var(--green) }
+#draftBar b,#unsavedBrew { overflow-wrap:anywhere }
+#photo + span { overflow-wrap:anywhere; color:var(--muted) }
+#draftBar .tools,#recovery .tools { flex:none }
+#draftBar .primary { padding:8px 13px; font-size:14px; gap:6px }
+#discardDraft:hover,#discardBrew:hover { color:var(--red); border-color:currentColor }
+#recovery {
+  margin:16px 0 0; border-color:var(--red); background:color-mix(in srgb,var(--red) 9%,var(--surface));
+  flex-wrap:wrap
+}
+#recovery strong { color:var(--red) }
+#unsavedBrew { display:block; font-size:14px }
+#retrySave { background:var(--ink); color:var(--surface) }
+#foot:has(#recovery:not([hidden])) { flex-wrap:wrap; padding-top:0; border:0 }
+#foot #recovery { flex-basis:100%; margin:0 }
+#foot #recovery button { min-width:0; min-height:44px; font-size:15px }
+@media(max-width:680px) {
+  #draftBar,#recovery { padding:9px; gap:6px }
+  #recovery .tools { width:100% }
+  #recovery button:not([aria-label]) { flex:auto; gap:5px; padding:6px }
+  #draftBar .primary { padding:7px }
+  #draftBar .primary svg { display:none }
+  #unsavedBrew { font-size:13px }
+}
+@media(max-width:360px) {
+  #recovery button:not([aria-label]) svg { display:none }
+}
 @media(prefers-reduced-motion:reduce) {
   * { transition:none!important; animation:none!important }
+}
+#sizeRecipe { width:100%; color:var(--green); background:var(--soft); margin-top:12px }
+#dialog:has(#batch) { max-height:calc(100dvh - 16px); overscroll-behavior:contain }
+#modal:has(#batch) { margin-top:10px }
+#batch { font-size:14px }
+#batch .spread { color:var(--muted); flex-wrap:wrap; gap:4px }
+#batch .spread b,#batch td:last-child,#batchWater { color:var(--green) }
+#sizes,#doseAdjust { display:flex; background:var(--bg); border-radius:8px }
+#sizes { padding:4px; gap:4px; margin-top:14px }
+#sizes button { flex:1; padding:6px 2px; display:grid; gap:2px; background:none; border-color:transparent }
+#sizes button span { color:var(--muted); font-size:13px }
+#sizes button[aria-pressed=true] { border-color:var(--green); color:var(--green); background:var(--soft) }
+.batchFacts { display:grid; grid-template-columns:1.55fr 1.15fr 1fr; gap:6px; margin:16px 0 8px; text-align:center }
+.batchFacts:has(#doseAdjust[hidden]) { grid-template-columns:1fr 1.2fr 1fr }
+.batchFacts label { color:var(--muted) }
+.batchFacts div:first-child { text-align:left }
+.batchFacts div:last-child { text-align:right }
+.batchFacts output,#batchDose { font:750 22px/46px system-ui,sans-serif; font-variant-numeric:tabular-nums }
+#doseAdjust { margin-top:3px; border:1px solid var(--line) }
+#doseAdjust button { background:none; color:var(--green); width:40px; border:0 }
+#batchDose { appearance:textfield; text-align:center; background:none; border:0; padding:0 }
+#batchDose::-webkit-inner-spin-button { appearance:none }
+#switchSize { width:auto }
+#batchPrep { font-weight:700 }
+#batch table { width:100%; margin-top:10px; text-align:right; border-collapse:collapse }
+#batch th { font-size:13px; color:var(--muted) }
+#batch :is(th,td):first-child { text-align:left }
+#batch tr { border-bottom:1px solid var(--line) }
+#batch td { padding:5px 0; font-weight:750 }
+#batchHint { font-size:14px; margin-block:12px }
+#batch:has(#applySize:disabled) #batchHint { color:var(--red) }
+#batch .tools { position:sticky; bottom:-1px; background:var(--surface); padding:6px 0 }
+#originalSize { color:var(--ink); background:var(--surface); border-color:var(--line) }
+#applySize { background:var(--accent); color:#102820; flex:1 }
+@media(max-width:540px) {
+  #dialog:has(#batch) { width:100%; max-width:none; margin:auto auto 0; border-radius:8px 8px 0 0; padding:10px 14px }
+  #batch,#batchHint,#batch label,#sizes button { font-size:13px }
+  #sizes button span { font-size:12px }
+  #doseAdjust button { width:32px }
+  .batchFacts output,#batchDose { font-size:19px }
+  #batch .tools button { padding:6px 12px }
+  #batch .tools { bottom:-10px; padding-bottom:max(10px,env(safe-area-inset-bottom)) }
+  #sizes,#modal:has(#batch),.batchFacts { margin-top:6px }
+  #dialog:has(#batch) #modalTitle { font-size:21px }
 }

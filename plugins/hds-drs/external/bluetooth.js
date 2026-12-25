@@ -132,6 +132,7 @@ function bluetooth(onFrame, onState) {
         bytes[2] === pending.id && d.getUint16(3, true) === pending.seq && bytes[6] === pending.op) {
       const status = bytes[5];
       pending.ack(status === 4 ? bleError('Session expired', errors[4]) :
+        status === 3 && pending.op === 3 ? new Error('Start rejected. Check the scale firmware and recipe.') :
         status ? new Error(errors[status] || 'Command rejected.') : null);
     }
     let data;
@@ -167,6 +168,8 @@ function bluetooth(onFrame, onState) {
       let written = false, confirmed = false, sentAt;
       const timeout = setTimeout(() => {
         if (op === 2 && !written) return finish(bleError('Bluetooth write failed', 'GATT write timed out.'));
+        if (op === 3 && payload.length === 4)
+          return finish(new Error('Start not confirmed. Check the scale before retrying. Espresso recipes need updated firmware.'));
         finish(op === 2 ? missingPingAck : new Error('No acknowledgement. Check the scale before retrying.'));
       }, 2500);
       function finish(error) {
@@ -217,6 +220,10 @@ function bluetooth(onFrame, onState) {
     try {
       if (pending) await pending.done;
       if (token !== epoch) throw new Error('Disconnected.');
+      if (op === 3 && data.length === 3) {
+        const [mode, dose, ratio] = data;
+        return await packet(op, [mode, dose & 255, dose >> 8, ratio]);
+      }
       if (op !== 10) return await packet(op, data);
       const preset = fastTransfer && data.mode === 'recipe' && blePreset(data.recipe);
       if (preset) return await packet(14, preset);
@@ -443,37 +450,13 @@ async function connections() {
     saved.append(button);
   }
 }
-function saveScaleSetting(key, amount, enabled) {
+function saveScaleSetting(key, amount) {
   const value = Math.round(amount * 10);
-  return key === 'target' ? transport.send(7, [Number(enabled), value]) :
+  return key === 'ratio' ? transport.send(7, [Number($('enabled').checked), value]) :
     transport.send(6, [Number(key === 'espresso'), value & 255, value >> 8]);
 }
 
-function settings() {
-  const online = connected && frame;
-  const options = [...smoothingLevels].map(([ms, name]) =>
-    `<option value="${ms}" ${ms === smoothingMs ? 'selected' : ''}>${name} · ${ms ? ms + ' ms' : 'Scale value'}</option>`).join('');
-  const dose = (key, name) => `<form id="${key}Form">${number(key, name + ' dose (g)', frame[key], 1, 100, 0.5)}
-    <button>Save</button></form>`;
-  const scale = online ? `${dose('pour','Pour-over')}${dose('espresso','Espresso')}
-    <form id="targetForm">${number('ratio','Espresso ratio', frame.ratio, 1, 4)}
-    <label>Target<input type="checkbox" id="enabled" ${frame.enabled ? 'checked' : ''}></label><button>Save</button></form>` :
-    action('connectScale','bluetooth','Connect scale',true);
-  modal('Settings', `<div class="stack"><label>Dashboard flow smoothing<select id="smoothing">${options}</select></label>
-    <small>Scale</small>${scale}</div>`);
-  $('smoothing').onchange = safe(event => {
-    setSmoothing(Number(event.target.value));
-    localStorage.setItem(smoothingKey, String(smoothingMs));
-  });
-  if (!online) {
-    click('connectScale', connections);
-    return;
-  }
-  for (const key of ['pour','espresso','target']) {
-    $(key + 'Form').onsubmit = safe(async event => {
-      event.preventDefault();
-      await saveScaleSetting(key, +$(key === 'target' ? 'ratio' : key).value, $('enabled').checked);
-      $('error').textContent = 'Saved on ' + (simulation ? 'simulator.' : 'scale.');
-    });
-  }
+function espressoTargetForm() {
+  return `<form id="targetForm">${number('ratio','Espresso ratio','',1,4)}
+    <label>Target<input type="checkbox" id="enabled"></label><button>Save</button></form>`;
 }

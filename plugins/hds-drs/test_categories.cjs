@@ -27,24 +27,47 @@ module.exports = async function categoryTest({page, el, click, shot, check}) {
   const options = () => el('#picker option').allTextContents();
   const brewer = el('#byBrewer');
   const category = el('#byCategory');
+  const style = el('#byStyle');
+  const paper = el('#byPaper');
   const copies = await page.evaluate(keys => {
     const saved = pourRecipes.map(r => readDrsRecipeFile(encodeDrsRecipeFile(r)));
     return Object.fromEntries(keys.map(key =>
       [key, matchingRecipes(saved, {category:key}).map(r => r.name)]));
   }, Object.keys(groups));
   assert.deepEqual(copies, groups);
+  const edited = await page.evaluate(keys => {
+    const saved = pourRecipes.map(r => readDrsRecipeFile(encodeDrsRecipeFile({
+      ...r, guide:r.name, name:'My copy', notes:'Personal notes'
+    })));
+    return Object.fromEntries(keys.map(key =>
+      [key, matchingRecipes(saved, {category:key}).map(r => r.guide)]));
+  }, Object.keys(groups));
+  assert.deepEqual(edited, groups);
   await click('#filter');
-  assert.deepEqual(await category.locator('option').evaluateAll(nodes => nodes.map(node => node.value)),
-    ['', ...Object.keys(groups)]);
+  assert.deepEqual(await el('#pourFilters select:not(#bySize) option').evaluateAll(nodes => nodes.map(node => node.value).filter(Boolean)),
+    Object.keys(groups));
   for (const [value, expected] of Object.entries(groups)) {
-    await category.selectOption(value);
+    await click('#methods input[value=""]');
+    const field = el('#pourFilters select:has(option[value="' + value + '"])');
+    await field.selectOption(value);
     assert(await el('#methods [value=pour]').isChecked());
     assert.equal(await el('#applyFilters').textContent(), 'Show ' + expected.length + (expected.length === 1 ? ' recipe' : ' recipes'));
     await click('#applyFilters');
     assert.deepEqual(await options(), expected, value);
     await click('#filter');
-    assert.equal(await category.inputValue(), value);
+    assert.equal(await field.inputValue(), value);
   }
+  await paper.selectOption('flat');
+  await style.selectOption('single');
+  assert.deepEqual(await options(), ['Orea V3 Fine']);
+  await category.selectOption('iced');
+  assert(await el('#applyFilters').isDisabled());
+  assert(await el('#byWater').isHidden());
+  await paper.selectOption('');
+  await style.selectOption('valve');
+  await category.selectOption('hot');
+  assert.equal(await el('#applyFilters').textContent(), 'Show 4 recipes');
+  await style.selectOption('');
   await category.selectOption('iced');
   assert.deepEqual((await brewer.locator('option').allTextContents()).sort(),
     ['All brewers', 'Espro Bloom', 'Hario Switch', 'Orea V3', 'Pour-over dripper']);
@@ -56,28 +79,36 @@ module.exports = async function categoryTest({page, el, click, shot, check}) {
   assert.deepEqual(await options(), ['Switch on Ice']);
   await click('#filter');
   assert.equal(await category.inputValue(), 'iced');
-  await category.selectOption('valve');
+  await style.selectOption('valve');
+  await paper.selectOption('cone');
   assert.equal(await brewer.inputValue(), 'Hario Switch');
-  assert.equal(await el('#applyFilters').textContent(), 'Show 3 recipes');
+  assert.equal(await el('#applyFilters').textContent(), 'Show 1 recipe');
+  assert.deepEqual(await options(), ['Switch on Ice']);
   for (const width of [1440,320]) {
     await page.setViewportSize({width,height:width === 320 ? 568 : 900});
     await page.evaluate(() => document.fonts.ready);
+    await page.waitForFunction(phone => document.querySelector('#refine')?.matches(':modal') === phone,
+      width === 320, {timeout:3000});
     await shot('categories-' + width);
-    assert(await el('#dialog').evaluate(n => n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight));
+    assert(await el('#refine').evaluate(n => n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight));
+    assert.equal(await el('#refine').evaluate(n => n.matches(':modal')), width === 320);
   }
-  await category.selectOption('flat');
+  await category.selectOption('');
+  await style.selectOption('');
+  await paper.selectOption('flat');
   assert.equal(await brewer.inputValue(), '');
   await brewer.selectOption('Origami');
   await click('#applyFilters');
   assert.deepEqual(await options(), ['Origami Wave']);
   await click('#filter');
-  await category.selectOption('cone');
+  await paper.selectOption('cone');
   await click('#applyFilters');
   assert.deepEqual(await options(), ['Origami Cone']);
   await click('#filter');
   await click('#methods input[value=espresso]');
   assert(await category.isHidden());
   assert.equal(await category.inputValue(), '');
+  assert.equal(await paper.inputValue(), '');
   assert.equal(await el('#applyFilters').textContent(), 'Show 6 recipes');
   await click('#methods input[value=""]');
   assert(await category.isVisible());

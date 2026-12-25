@@ -6,7 +6,7 @@ const { WebSocketServer } = require(process.env.WS_MODULE_PATH || 'ws');
 const mime = { '.js':'text/javascript', '.css':'text/css', '.svg':'image/svg+xml', '.html':'text/html' };
 const base = '/apps/hds-drs/';
 
-function previewWifi(data, intervalMs = 500) {
+function previewWifi(data, intervalMs = 500, clock = () => performance.now()) {
   if (![100,200,500].includes(intervalMs)) throw Error('Unsupported WiFi sample interval.');
   const root = path.join(data,'apps/hds-drs');
   const files = new Map(fs.readdirSync(root).filter(name=>mime[path.extname(name)])
@@ -16,9 +16,9 @@ function previewWifi(data, intervalMs = 500) {
     recipe_steps:2, recipe_plan:null, mode:'free', name:null, custom_recipe:null };
   const commands = [];
   let mode = 0, extract = false, started, shotId = 0, weight = 0, interval, plan, seq = 0, revision = 1;
-  let shot = {id:0,phase:0}, start = 'idle', guide;
-  const now = () => Math.floor(performance.now()) + 500;
-  const dose = () => state.default_doses_dg[mode ? 'espresso' : 'pour']/10;
+  let shot = {id:0,phase:0}, start = 'idle', guide, profile;
+  const now = () => Math.floor(clock()) + 500;
+  const dose = () => extract && shot.dose_g || state.default_doses_dg[mode ? 'espresso' : 'pour']/10;
 
   function apply(config) {
     if (config.mode === 'default_dose') {
@@ -72,30 +72,45 @@ function previewWifi(data, intervalMs = 500) {
     drs_enabled:true,drs_mode:mode,drs_extraction:extract,drs_start:start,drs_guide:guide,drs_guide_revision:revision,
     drs_shot:shot,drs_dose:dose(),drs_weight:weight,drs_flow:0,timer_running:running(),timer_seconds:Math.floor(elapsed())}));
 
+  function pourAt(time) {
+    const rate = 5;
+    const count = plan.steps.length;
+    let grams = 0;
+    for (const [i,s] of plan.steps.entries()) {
+      const target = s.target_dg/10;
+      const duration = s.seconds || (target-grams)/rate;
+      if (time < duration) {
+        weight = target ? Math.min(target,grams+time*rate) : grams;
+        guide = {name:plan.name,phase:target?'pour':'wait',step:i+1,count,cue:s.cue || '',
+          target_g:target || grams,remaining_ms:s.seconds ? Math.round((duration-time)*1000) : 0};
+        return weight < target ? rate : 0;
+      }
+      if (target) grams = Math.min(target,grams+duration*rate);
+      time -= duration;
+    }
+    weight = grams;
+    guide = {name:plan.name,phase:'drawdown',step:0,count,target_g:plan.steps.at(-1).target_dg/10,remaining_ms:0};
+    return 0;
+  }
+
   function sample() {
-    const time = elapsed();
     if (start === 'taring' && now()-started>350) {
       started = now();
       start = 'idle';
-      shot = {id:++shotId,phase:2,mode,precision:1,dose_g:mode ? dose() : plan?.dose_dg/10 || dose(),
+      const coffee = mode ? profile?.dose || dose() : plan?.dose_dg/10 || dose();
+      const target = mode ? coffee * (profile?.ratio || 2) : null;
+      shot = {id:++shotId,phase:2,mode,precision:1,dose_g:coffee,
         origin_ms:started,timer_start_ms:0,first_drop_ms:mode?0:null,result:null,
-        target_g:mode?36:null,target_min_g:mode?34:null};
+        target_g:target,target_min_g:mode?Math.max(0,target-2):null};
     }
     let flow = 0;
     if (running()) {
-      flow = mode ? 1.15 : 5;
       if (!mode && plan) {
-        let remain = time;
-        let i = 0;
-        while (i+1<plan.steps.length && remain>=plan.steps[i].seconds && plan.steps[i].seconds) {
-          remain-=plan.steps[i++].seconds;
-        }
-        const s = plan.steps[i];
-        if (!s.target_dg) flow = 0;
-        guide = {name:plan.name,phase:s.target_dg?'pour':'wait',step:i+1,count:plan.steps.length,
-          cue:s.cue || '',target_g:s.target_dg/10,remaining_ms:Math.max(0,Math.round((s.seconds-remain)*1000))};
+        flow = pourAt(elapsed());
+      } else {
+        flow = mode ? 1.15 : 5;
+        weight = Math.round((weight+flow*intervalMs/1000)*100)/100;
       }
-      weight = Math.round((weight+flow*intervalMs/1000)*100)/100;
     }
     const ms = now();
     const frame = JSON.stringify({grams:weight,ms,drs:{enabled:1,mode,extract:+extract,start,weight,flow,dose:dose(),
@@ -104,13 +119,20 @@ function previewWifi(data, intervalMs = 500) {
     for (const client of ws.clients) if (client.readyState===1) client.send(frame);
   }
 
+  const defaultInterval = intervalMs;
   ws.on('connection',client=>{
     if (!interval) interval = setInterval(sample,intervalMs);
-    client.on('close',()=>{ if (!ws.clients.size) {clearInterval(interval);interval=null;} });
+    client.on('close',()=>{ if (!ws.clients.size) {clearInterval(interval);interval=null;intervalMs=defaultInterval;} });
     client.on('message',bytes=>{
       const cmd = bytes.toString();
       if (cmd === 'status') return status(client);
       commands.push(cmd);
+      if (cmd === 'rate 10') {
+        clearInterval(interval);
+        intervalMs = 100;
+        interval = setInterval(sample,intervalMs);
+        return client.send(JSON.stringify({type:'rate',status:'ok',interval_ms:intervalMs,hz:10}));
+      }
       if (cmd === 'drs timer stop') {
         if (running()) {
           const result = {weight_g:weight,timer_seconds:Math.floor(elapsed()),ratio:weight/shot.dose_g,
@@ -123,11 +145,15 @@ function previewWifi(data, intervalMs = 500) {
       } else if (state.ready) {
         if (cmd === 'drs on' || cmd === 'drs off') extract = cmd === 'drs on';
         if (cmd === 'drs tare') weight = 0;
-        if (['drs pour','drs espresso','drs timer zero','drs brew start'].includes(cmd)) {
+        const args = mode && /^drs brew start (\d{2,4}) (\d{2})$/.exec(cmd);
+        const brew = cmd === 'drs brew start' || (args && args[1]>=10 && args[1]<=1000 &&
+          args[1]%5===0 && args[2]>=10 && args[2]<=40);
+        if (brew || ['drs pour','drs espresso','drs timer zero'].includes(cmd)) {
           shot = {id:0,phase:0};
           guide = null;
           if (cmd === 'drs espresso' || cmd === 'drs pour') mode = Number(cmd==='drs espresso');
-          if (cmd === 'drs brew start') {
+          if (brew) {
+            profile = args ? {dose:args[1]/10,ratio:args[2]/10} : null;
             weight = 0;
             extract = true;
             start = 'taring';

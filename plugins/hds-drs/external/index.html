@@ -23,11 +23,22 @@
   </header>
   <main class="wrap">
     <nav id="modes" aria-label="Workspace"></nav>
+    <section id="recovery" hidden aria-label="Unsaved brew">
+      <div role="alert"><strong>Brew not saved</strong><span id="unsavedBrew"></span></div>
+      <div class="tools">
+        <button id="retrySave"><svg aria-hidden="true"><use href="icons.svg#rotate-ccw"/></svg>Retry</button>
+        <button id="rescueExport"><svg aria-hidden="true"><use href="icons.svg#download"/></svg>Export JSON</button>
+        <button id="discardBrew" aria-label="Discard unsaved brew" title="Discard unsaved brew"><svg aria-hidden="true"><use href="icons.svg#trash-2"/></svg></button>
+      </div>
+    </section>
     <section id="workspace"></section>
     <section id="instrument" hidden>
       <div class="spread">
-        <div><small id="liveState"></small><h1 id="runTitle"></h1></div>
-        <button id="signal"></button>
+        <div><small id="liveState" role="status"></small><h1 id="runTitle"></h1></div>
+        <div class="tools liveTools">
+          <button id="signal"></button>
+          <button id="liveCues" aria-label="Brew cues" title="Brew cues"><svg aria-hidden="true"><use href="icons.svg#bell"/></svg></button>
+        </div>
       </div>
       <div class="instrumentGrid">
         <div class="meters">
@@ -40,10 +51,19 @@
           <div id="guidance">
             <div id="vessel"></div>
             <div class="stage">
-              <div class="spread"><b id="cue"></b><b id="countdown"></b></div>
-              <div class="spread"><span id="detail"></span><span id="next"></span></div>
+              <small id="stepLabel"></small>
+              <div class="spread"><b id="cue" role="status"></b><b id="countdown"></b></div>
+              <div class="spread"><span id="detail"></span>
+                <span id="upcoming"><small>Up next</small><svg aria-hidden="true"><use href="icons.svg#arrow-right"/></svg>
+                  <span id="next"></span><span id="nextTime"></span></span>
+              </div>
               <div id="progress" aria-hidden="true"></div>
             </div>
+          </div>
+          <div id="livePace" hidden>
+            <strong id="paceStatus" role="status"></strong>
+            <div id="paceTrack" aria-hidden="true"><i></i></div>
+            <span id="paceGoal"></span>
           </div>
           <div class="chart"><canvas id="graph" aria-label="Recorded weight and flow against device time"></canvas></div>
           <div class="legend"><span>Weight</span><span>Flow</span><span id="reference">Reference</span></div>
@@ -85,6 +105,8 @@
   <script defer src="collection.js"></script>
   <script defer src="pour-overs.js"></script>
   <script defer src="library.js"></script>
+  <script defer src="scaling.js"></script>
+  <script defer src="discovery.js"></script>
   <script defer src="espresso.js"></script>
   <script defer src="instrument.js"></script>
   <script defer src="brew.js"></script>

@@ -50,7 +50,7 @@ function wifiReading(message, timing, interval) {
 }
 
 function wifiTransport(receive, link) {
-  let socket, retry, watchdog, interval = 500, timing, latest, pending, operation, boot, expected;
+  let socket, retry, watchdog, interval, timing, latest, pending, operation, boot, expected;
   const running = f => f.trun || f.phase === 1 || f.phase === 2 || (f.start > 0 && f.start < 4);
 
   function check(client) {
@@ -71,6 +71,7 @@ function wifiTransport(receive, link) {
     pending?.fail('Disconnected. Check the scale.');
     drsProbeOnClose();
     recorder.disconnect();
+    interval = 500;
     timing = latest = boot = expected = operation = null;
   }
 
@@ -99,6 +100,7 @@ function wifiTransport(receive, link) {
     try { packet = JSON.parse(event.data); } catch { return; }
     if (!packet || typeof packet !== 'object') return;
     if (packet.type === 'status' && packet.drs_enabled !== true) return disconnected('WiFi DRS unavailable');
+    if (packet.type === 'rate' && packet.status === 'ok') return requestStatus();
     if (packet.type === 'status' && [100,200,500].includes(packet.interval_ms)) interval = packet.interval_ms;
     const f = wifiReading(packet,timing,interval);
     if (!f) return;
@@ -111,9 +113,10 @@ function wifiTransport(receive, link) {
     watchdog = setTimeout(() => disconnected('No scale data'),7500);
     if (!boot) {
       boot = drsCurrentBoot();
+      if (interval !== 100) socket.send('rate 10');
       link(location.host,true);
     }
-    if (!f.extract) drsObserveDefaultDose(f.mode,f.dose_g);
+    if (!f.extract) drsObserveDefaultDose(f.mode,f.status ? packet.drs_dose : packet.drs.dose);
     if (pending) {
       if (['busy','disabled','invalid'].includes(packet.status)) pending.fail('Command rejected: ' + packet.status);
       else if (pending.test(f)) pending.done();
@@ -191,10 +194,9 @@ function wifiTransport(receive, link) {
         throw Error('The scale is busy. Check the scale.');
       if (!method && (expected?.id !== state.id || expected.mode !== state.mode))
         throw Error('Guidance changed. Check the scale before starting.');
-      if (method && selected?.browserTarget && state.default_doses_dg?.espresso !== leverProfiles[$('lever').value]?.settings.espresso * 10)
-        throw Error('Espresso dose changed. Review the profile again.');
       expected = null;
-      await confirm('drs brew start',f=>f.mode === method && (running(f) || (f.start === 4 && !f.status)),
+      const command = data.length === 3 ? 'drs brew start ' + data[1] + ' ' + data[2] : 'drs brew start';
+      await confirm(command,f=>f.mode === method && (running(f) || (f.start === 4 && !f.status)),
         'Start not confirmed. Check the scale.');
     } finally {
       if (operation === token) operation = null;

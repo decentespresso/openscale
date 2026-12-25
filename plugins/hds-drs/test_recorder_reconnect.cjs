@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
+require('./test_graph_motion.cjs');
 
 const script = readFileSync(join(__dirname, 'assets', 'recording.js'), 'utf8');
 const { makeDrsRecorder, DrsPhase, drsCaptureKey, drsPracticeKey } =

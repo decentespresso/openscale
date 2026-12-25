@@ -7,6 +7,7 @@ async function test(data) {
   const scale = preview(data,100);
   const browser = await chromium.launch({channel:'chrome'});
   try {
+    await require('./test_scaling.cjs').wifi(browser,data);
     await new Promise(resolve=>scale.server.listen(0,'127.0.0.1',resolve));
     const host = 'http://127.0.0.1:'+scale.server.address().port;
     const page = await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'reduce'});
@@ -30,9 +31,32 @@ async function test(data) {
       await page.goto(host+'/apps/hds-drs/');
       await wait('#connect.online');
       await wait('#picker');
+      await click('#settings');
+      await wait('#pour:enabled');
+      assert.equal(await el('#pour').inputValue(),'16');
+      await el('#pour').fill('17');
+      await page.waitForFunction(()=>frame?.pour===16 && $('pour').value==='17');
+      scale.drop();
+      await wait('#pour:disabled');
+      assert.equal(await el('#pour').inputValue(),'');
+      assert(await el('#connectScale').isVisible() && await el('#cueSettings').isEnabled());
+      assert(await el('#espressoForm button').isDisabled());
+      await wait('#pour:enabled');
+      assert.equal(await el('#pour').inputValue(),'16');
+      assert(await el('#connectScale').isHidden());
+      await click('#close');
       assert.equal(await el('#covers .recipe').count(),defaultCount);
       assert.equal(await el('img').count(),0);
       assert.equal(await el('#covers .curve').count(),defaultCount-1);
+      const themes = ['Finca','Cherries','Crema','Ice','Grind','Harvest','Rain','Bloom'];
+      const art = await el('#covers .recipe').evaluateAll(cards => cards.map(card => ({
+        name:card.querySelector('strong').textContent,
+        scene:card.querySelector('.scene svg:last-child use').getAttribute('href'),
+        coffee:getComputedStyle(card.querySelector('.brewer .ink')).fill,
+      })));
+      assert.deepEqual(new Set(art.map(card=>card.scene)),new Set(themes.map(name=>'icons.svg#'+name.toLowerCase())));
+      assert.equal(art.find(card=>card.name==='Switch Hybrid').scene,'icons.svg#rain');
+      assert(art.every(card=>card.coffee==='rgb(152, 69, 35)'));
       for(const width of [1440,390,320]) {
         await page.setViewportSize({width,height:width===1440?900:width===320?568:844});
         for (const i of [0,5,pourCount-1,pourCount,defaultCount-2,defaultCount-1]) {
@@ -52,6 +76,7 @@ async function test(data) {
         }
       }
       await require('./test_categories.cjs')({page, el, click, shot});
+      await require('./test_discovery.cjs')({page, el, click, shot});
       assert.deepEqual(scale.commands,[]);
       await click('#filter');
       await click('#methods input[value=espresso]');
@@ -74,19 +99,27 @@ async function test(data) {
       await click('#new');
       assert.equal(await el('#photo').count(),0);
       assert.equal(await el('.choices .brewer').count(),4);
-      assert.equal(await el('.choices span').count(),5);
+      const covers = el('.choices input[name=color]');
+      assert.deepEqual(await covers.evaluateAll(list=>list.map(input=>input.getAttribute('aria-label'))),themes);
+      const scenes = el('.choices .scene svg:last-child');
+      assert.equal(await scenes.count(),themes.length);
+      assert(await scenes.evaluateAll(list=>list.every(svg=>svg.getBBox().width>0)));
       await el('#name').fill('My cover');
       await el('.choices .flat input').check();
-      await el('.choices .iris input').check();
+      await el('.choices .teal input').check();
+      await el('#brewer').fill('Hario V60');
+      assert(await el('.choices .flat input').isChecked());
+      assert(await el('.choices .teal input').isChecked());
       await shot('cover-picker');
       await click('#editForm .primary:not(#add)');
-      await wait('.preparation .art.iris .curve');
-      assert.deepEqual(await page.evaluate(async ()=>(await drsBrowserRecipes.read())[0].cover),{icon:'flat',color:'iris'});
+      await wait('.preparation .art.teal .curve');
+      assert.deepEqual(await page.evaluate(async ()=>(await drsBrowserRecipes.read())[0].cover),{icon:'flat',color:'teal'});
       await click('#back');
-      await wait('.recipe[aria-current=true] .art.iris .brewer');
+      await wait('.recipe[aria-current=true] .art.teal .brewer');
       assert.deepEqual(scale.commands,[]);
       console.log(defaultCount+' profiles, responsive layout, filters and gzip requests passed');
       await page.setViewportSize({width:1440,height:900});
+      await require('./test_brew_aids.cjs').configure({page,el,click,shot});
       await click('#quickTare');
       await pick(9);
       await click('#prepare');
@@ -94,35 +127,57 @@ async function test(data) {
       await wait('#stop');
       await page.waitForFunction(()=>recorder.visible()?.samples.length>4);
       assert.equal(await el('#runTitle').textContent(),'Switch Hybrid');
+      assert.deepEqual(await page.evaluate(()=>aidLog),{requests:1,releases:0,tones:[740],vibrations:[80]});
       assert.equal(scale.commands[0],'drs tare');
       assert.equal(scale.commands[1].recipe.name,'Switch Hybrid');
       assert.equal(scale.commands[2],'drs brew start');
       assert.equal(scale.state.mode,'recipe');
       assert.equal(await el('#reference').textContent(),'Plan');
+      await page.waitForFunction(()=>paceLog.length);
+      assert.deepEqual(await page.evaluate(()=>paceLog[0]),{notes:[50,79],volume:.99});
+      assert.equal(await el('#cue').textContent(),'Pour to 160 g');
+      assert.equal(await el('#next').textContent(),'Wait with valve open');
+      assert.equal(await el('#paceStatus').textContent(),'Too slow');
+      assert(await el('#paceTrack').isVisible());
+      assert.deepEqual(await page.evaluate(()=>{
+        const latest = shot.samples.at(-1);
+        const read = changes=>{
+          renderFrame({...frame,...changes});
+          return $('flow').textContent;
+        };
+        const status = {status:true,flow:0,sample_ms:null,interval:500};
+        const values = [read({...status,now:latest.timestamp+20}),read({...status,now:latest.timestamp+1600}),
+          read({status:false,flow:6,sample_ms:latest.timestamp})];
+        renderFrame(frame);
+        return values;
+      }),['5.0','0.0','5.0']);
       await shot('live');
       scale.drop();
       await el('#connect:not(.online)').waitFor({state:'attached'});
+      assert(await page.evaluate(()=>paceLog.at(-1).stopped));
       await el('#connect.online').waitFor({state:'attached'});
       await page.waitForFunction(()=>recorder.visible()?.samples.at(-1)?.segment===1);
+      assert.deepEqual(await page.evaluate(()=>aidLog),{requests:2,releases:1,tones:[740],vibrations:[80]});
       assert.equal(scale.commands.length,3);
       await click('#stop');
       await wait('#done');
       assert.match(await el('#liveState').textContent(),/Data gap/);
       await page.waitForFunction(async()=> (await historyDb.list()).length===1);
+      assert.deepEqual(await page.evaluate(()=>[aidLog.releases,aidLog.tones]),[2,[740,660,880]]);
       await click('#done');
       await click('#back');
       console.log('Recipe upload, start, live data, reconnect without replay and history passed');
       await pick(pourCount);
       await click('#prepare');
       await shot('espresso');
-      await click('#review');
-      assert.equal(scale.state.default_doses_dg.espresso,180);
-      await click('#saveProfile');
-      await wait('#start:enabled');
-      assert.equal(scale.state.default_doses_dg.espresso,160);
-      assert.equal(scale.commands.at(-1).mode,'default_dose');
+      assert.equal(await el('#review').count(),0);
+      assert.equal(await el('#goal').textContent(),'16 g coffee · 1:2 · 32 g target');
+      const beforeProfile = scale.commands.length;
       await click('#start');
       await page.waitForFunction(()=>recorder.visible()?.mode === 1 && recorder.visible()?.samples.length>3);
+      assert.deepEqual(scale.commands.slice(beforeProfile),['drs espresso','drs brew start 160 20']);
+      assert.equal(scale.state.default_doses_dg.espresso,180);
+      assert.deepEqual(await page.evaluate(()=>[recorder.visible().dose_g,recorder.visible().target_g]),[16,32]);
       assert.equal(await page.evaluate(()=>frame.first_drop_ms),0);
       assert.match(await el('#countdown').textContent(),/^1:/);
       assert.match(await el('#reference').textContent(),/30 s/);
@@ -149,13 +204,22 @@ async function test(data) {
       await click('#stop');
       await wait('#done');
       await click('#done');
+      await page.getByRole('button',{name:'Espresso',exact:true}).click();
+      assert.equal(await el('#goal').textContent(),'18 g coffee');
+      await click('#start');
+      await page.waitForFunction(()=>frame.mode === 1 && frame.phase === 2 && frame.target);
+      assert.equal(scale.commands.at(-1),'drs brew start');
+      assert.deepEqual(await page.evaluate(()=>[frame.dose_g,frame.target]),[18,36]);
+      await click('#stop');
+      await wait('#done');
+      await click('#done');
       await page.getByRole('button',{name:'Pour-over',exact:true}).click();
       const beforePick = scale.commands.length;
       const picker = el('#pourRecipe');
       assert.equal(await picker.inputValue(),'');
       await picker.selectOption({label:'My cover \u00b7 Mine'});
       assert.equal(await el('#pourRecipe option').count(),pourCount+2);
-      await wait('.preparation .art.iris .brewer');
+      await wait('.preparation .art.teal .brewer');
       await picker.selectOption({label:'Switch on Ice'});
       assert.equal(await el('.ice').textContent(),'150 g ice after brewing \u00b7 140 g hot water');
       await picker.selectOption({label:'Pulsar Low Bed'});
@@ -199,6 +263,9 @@ async function test(data) {
       if(await el('#done').isVisible()) await click('#done');
       await page.getByRole('button',{name:'Recipes',exact:true}).click();
       const count = scale.commands.length;
+      await click('[data-scope=recent]');
+      assert.deepEqual(await el('#picker option').allTextContents(),['Flash Brew','Robot Classic','Switch Hybrid']);
+      await click('[data-scope=all]');
       scale.state.ready = false;
       await pick(0);
       await click('#prepare');
@@ -206,7 +273,11 @@ async function test(data) {
       await wait('#notice:not(:empty)');
       assert.equal(scale.commands.length,count);
       assert.deepEqual(errors,[]);
-      console.log('Espresso dose review, target, brew, history controls, free pour, Ghost and busy rejection passed');
+      console.log('One-shot espresso, manual defaults, history controls, free pour, Ghost and busy rejection passed');
+      scale.state.ready = true;
+      await page.reload();
+      await require('./test_reliability.cjs')({page,shot,scale});
+      assert.deepEqual(errors,[]);
       await require('./test_wifi_recovery.cjs')(browser,data);
     } catch (error) {
       console.error(errors,scale.commands,(await el('body').innerText()).slice(0,1000));

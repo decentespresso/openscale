@@ -19,7 +19,7 @@ Each write has a five-byte header: version 1, opcode, nonzero transaction byte,
 | --- | --- | --- |
 | 1 | Hello, start a new session | none |
 | 2 | Heartbeat | none |
-| 3 | Brew start with automatic tare | 0 pour, 1 espresso |
+| 3 | Brew start with automatic tare | 0 pour, 1 manual espresso, or 1 followed by uint16 dose in decigrams (10..1000 in fives) and ratio in tenths (10..40) for one espresso shot |
 | 4 | Stop DRS recording | none |
 | 5 | Tare | none |
 | 6 | Save dose | method byte, uint16 decigrams (10..1000 in fives) |
@@ -29,7 +29,7 @@ Each write has a five-byte header: version 1, opcode, nonzero transaction byte,
 | 11 | Chunk | 1..15 bytes, or up to 65 with fast transfer and whole frames |
 | 12 | Commit | none |
 | 13 | Cancel upload | none |
-| 14 | Select preset | 1-based choice, uint32 recipe fingerprint (fast transfer only) |
+| 14 | Select preset | Wire choice, uint32 recipe fingerprint (fast transfer only) |
 
 ACK: 1, 128, transaction, sequence (uint16), status, echoed opcode.
 Status 0 succeeds, 1 disabled, 2 busy, 3 invalid, 4 expired, 5 storage
@@ -100,6 +100,12 @@ ASCII name, dose in decigrams, step count, then each step's target in
 decigrams, seconds, pace seconds and zero-terminated ASCII cue. Mix each
 number as one value, not separate bytes. Timing follows from the steps.
 The fingerprint detects preset differences, not identity or authorization.
+
+Guide choices are stable wire IDs, not menu positions. Free is 0, Hoffmann
+1-Cup is 1, Kasuya 4:6 is 2 and Howell V60 is 3. Custom and Ghost remain
+4 and 5. Kurasu Wave, Switch Hybrid and Chemex 3-Cup use 6, 7 and 8.
+The dashboard still sends the last three as full recipes for compatibility
+with older builds; matching presets do not overwrite the custom slot.
 A rejection does not trigger an automatic upload or start.
 
 For other guides use the same compact UTF-8 JSON as the version 2 brew-config route
@@ -129,7 +135,7 @@ Data layout (offsets exclude notification headers):
 | 0 | uint32 boot ID, device millis, shot ID, origin millis, sample millis |
 | 20 | uint32 timer start and first drop relative to origin, then remaining step ms |
 | 32 | int32 weight in hundredths of a gram, int16 flow in hundredths of g/s |
-| 38 | uint16 dose, target and next target in decigrams, int16 pace in decigrams |
+| 38 | uint16 shot dose, target and next target in decigrams, int16 pace in decigrams |
 | 46 | uint16 timer seconds, pour dose and espresso dose (decigrams) |
 | 52 | bytes: failed notifications and failed buffer allocations when flag bit 4 is set |
 | 54 | bytes: shot phase, start phase, guide phase, 1-based step, guide choice, flags, saved ratio in tenths, pace state |
@@ -139,7 +145,7 @@ Data layout (offsets exclude notification headers):
 
 Sample, timer start and first drop use 0xffffffff when absent. Shot,
 start, guide and pace ordinals follow the DRS enums in parameter.h.
-Flags, low bit first: espresso, extraction, timer running, target enabled,
+Flags, low bit first: espresso, extraction, timer running, saved target enabled,
 scale diagnostics present, missed step, reached, overshot. Ignore offsets
 52 and 53 when bit 4 is clear. These previously reserved bytes do not
 change the frame size, ACKs or Decent FFF4 packets. Use boot ID plus shot

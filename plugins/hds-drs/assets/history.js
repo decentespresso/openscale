@@ -75,7 +75,7 @@ function makeDrsHistory() {
     };
   }
 
-  async function save(shot, traceId, name = '') {
+  async function save(shot, traceId, name = '', recipeId) {
     if (typeof traceId !== 'string' || !traceId || traceId.length > 128) {
       throw new Error('Invalid shot trace ID');
     }
@@ -85,6 +85,7 @@ function makeDrsHistory() {
     const summary = {
       traceId,
       name: shotName(name),
+      ...(recipeId !== undefined && { recipeId }),
       savedAt: Date.now(),
       mode: shot.mode,
       weight: shot.result.weight_g,

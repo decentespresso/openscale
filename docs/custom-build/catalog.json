@@ -302,8 +302,8 @@
     {
       "id": "hds-drs",
       "name": "SofronioDRS",
-      "description": "Adds extraction, shot comparison, pour-over targets and flow practice in the dashboard, plus OLED guidance on main and v3.1.18.",
-      "tooltip": "Record and compare brews at /apps/hds-drs/. On main and v3.1.18, choose one of three built-in recipes, save one custom recipe, or load a Ghost for OLED guidance.",
+      "description": "Adds extraction, shot comparison, pour-over targets and flow practice, with standalone brewing on main.",
+      "tooltip": "Record and compare brews at /apps/hds-drs/. Main offers six scale presets, recipe scaling and WiFi or BLE guidance. The v3.1.18 build has three presets and WiFi guidance.",
       "version": "0.1.0",
       "firmware_refs": [
         "main",
@@ -350,6 +350,8 @@
         "apps/hds-drs/wifi/collection.js",
         "apps/hds-drs/wifi/controls.js",
         "apps/hds-drs/wifi/device-transfer.js",
+        "apps/hds-drs/wifi/discovery.js",
+        "apps/hds-drs/wifi/drs-targets.js",
         "apps/hds-drs/wifi/espresso.js",
         "apps/hds-drs/wifi/favicon.svg",
         "apps/hds-drs/wifi/icons.svg",
@@ -359,6 +361,7 @@
         "apps/hds-drs/wifi/motion.css",
         "apps/hds-drs/wifi/motion.js",
         "apps/hds-drs/wifi/profiles.js",
+        "apps/hds-drs/wifi/scaling.js",
         "apps/hds-drs/wifi/wifi.css",
         "apps/hds-drs/wifi/wifi.js"
       ],

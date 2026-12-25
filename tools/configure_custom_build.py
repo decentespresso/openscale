@@ -654,7 +654,7 @@ def resolveConfiguration(configPath):
         if pluginId == "hds-drs" and any(target.parts[2:] == ("wifi", "index.html") for _, target in pluginAssets):
             classic = firmwareRef != "main"
             shared = {"recording.js", "history.js", "trace-file.js", "recipes.js", "ghost.js",
-                      "drs-targets.js", "flow-practice.js"}
+                      "flow-practice.js"}
             for source, target in pluginAssets:
                 modern = target.parts[2:3] == ("wifi",)
                 if modern and not classic:
@@ -694,13 +694,24 @@ def stageDrsScripts(assets, stageDir):
     if "wifi.js" not in scripts:
         return False
     order = ("recording", "history", "trace-file", "recipes", "ghost", "drs-targets", "flow-practice",
-             "device-transfer", "wifi", "controls", "profiles", "motion", "collection", "library", "espresso",
+             "device-transfer", "wifi", "controls", "profiles", "motion", "collection", "library", "scaling", "discovery", "espresso",
              "instrument", "brew")
     if set(scripts) != {name + ".js" for name in order}:
         raise ValueError("unexpected SofronioDRS WiFi dashboard scripts")
     bundle = stageDir / root / "dashboard.js"
     bundle.parent.mkdir(parents=True, exist_ok=True)
-    bundle.write_bytes(b"\n;\n".join(scripts[name + ".js"].read_bytes() for name in order))
+
+    def compactScript(source):
+        lines = source.read_bytes().splitlines(keepends=True)
+        inTemplate = False
+        for i, line in enumerate(lines):
+            if not inTemplate and not (i and lines[i - 1].rstrip().endswith(b"\\")):
+                lines[i] = line.lstrip(b" ")
+            if line.count(b"`") % 2:
+                inTemplate = not inTemplate
+        return b"".join(lines)
+
+    bundle.write_bytes(b"\n;\n".join(compactScript(scripts[name + ".js"]) for name in order))
     return True
 
 
