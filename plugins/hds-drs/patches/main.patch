@@ -3227,7 +3227,7 @@ index a992787260c18fd22449bed5b065c54003ff8d7c..a94dbadbe553db3f5bf29b72c0cd4071
        totalPages = (currentMenuSize + linesPerPage - 1) / linesPerPage;
        const int firstMenuIndex = (currentPage - 1) * linesPerPage;
 diff --git a/include/parameter.h b/include/parameter.h
-index 6ffa9137dc920c2458fe88632775e456accf85e9..45c132d751c0ba3b0a9b1fca7c0f5d0dd60800a2 100644
+index 6ffa9137dc920c2458fe88632775e456accf85e9..870971c6a40b8ba644151cb424cb609d58c23100 100644
 --- a/include/parameter.h
 +++ b/include/parameter.h
 @@ -192,6 +192,166 @@ inline bool websocketHasClients() {
@@ -3422,9 +3422,12 @@ index 6ffa9137dc920c2458fe88632775e456accf85e9..45c132d751c0ba3b0a9b1fca7c0f5d0d
  portMUX_TYPE wsPendingMux = portMUX_INITIALIZER_UNLOCKED;
  volatile uint32_t wsPendingMask = 0;
  volatile uint8_t pendingSamplesInUse = 0;
-@@ -315,6 +493,9 @@ unsigned long t_power_on_button = 0;  // Variable to store the timestamp when th
+@@ -314,7 +492,12 @@ int GPIO_power_on_with = -1;
+ unsigned long t_power_on_button = 0;  // Variable to store the timestamp when the button is pressed
  bool b_button_pressed = false;        // Boolean flag to indicate whether the button is currently pressed
  bool b_buttonChordSuppressUntilRelease = false;
++bool usbWakeChordPending = false;
++unsigned long usbWakePressedAt = 0;
  unsigned long menuChordPressedAt = 0;
 +#if HDS_ENABLE_HDS_DRS
 +bool drsMenuDirectEntry = false;
@@ -3968,7 +3971,7 @@ index 3afe261fe463d3298f0e8260e568b5b0117ea371..2ad9432e6ec39937a3f306e912883d14
  extends = env:esp32s3
  custom_sdkconfig = file://sdkconfig.energy-menu.defaults
 diff --git a/src/hds.ino b/src/hds.ino
-index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a161103f377 100644
+index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..a844f871140d8c144c7f0f948948836327d0dbc5 100644
 --- a/src/hds.ino
 +++ b/src/hds.ino
 @@ -4,6 +4,10 @@
@@ -3992,7 +3995,18 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
  
  #if HDS_ENABLE_GRINDER
  #ifndef GRINDER_MENU_CHORD_HOLD_MS
-@@ -376,6 +383,14 @@ unsigned long energyMainLoopWaitMs(unsigned long now) {
+@@ -93,8 +100,10 @@ bool buttonChecksSuppressedUntilRelease() {
+   if (!b_buttonChordSuppressUntilRelease) {
+     return false;
+   }
++  if (usbWakeChordPending && handleMenuChord()) return true;
+   if (!anyScaleButtonPressed()) {
+     resetReleasedScaleButtons();
++    usbWakeChordPending = false;
+     b_buttonChordSuppressUntilRelease = false;
+   }
+   return true;
+@@ -376,6 +385,14 @@ unsigned long energyMainLoopWaitMs(unsigned long now) {
        waitMs = EnergyRuntimePolicy::earlier(
          waitMs, EnergyRuntimePolicy::timeUntil(now, t_oled_refresh, scrollWait));
      }
@@ -4007,7 +4021,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
    }
    waitMs = EnergyRuntimePolicy::earlier(waitMs, 200);
    if (!b_softSleep) {
-@@ -540,6 +555,25 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
+@@ -540,6 +557,25 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
  #endif
    int pin = button->getPin();
    if (handleMenuInfoPageButton(pin, eventType)) return;
@@ -4033,7 +4047,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
    switch (eventType) {
      case AceButton::kEventPressed:
  #if HDS_ENABLE_ENERGY_MENU
-@@ -627,7 +661,18 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
+@@ -627,7 +663,18 @@ void aceButtonHandleEvent(AceButton *button, uint8_t eventType, uint8_t buttonSt
    }
  }
  
@@ -4053,7 +4067,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
    if (stopWatch.isRunning() == false) {
      if (stopWatch.elapsed() == 0) {
        stopWatch.start();
-@@ -646,6 +691,17 @@ void scaleTimer() {
+@@ -646,6 +693,17 @@ void scaleTimer() {
    }
  }
  
@@ -4071,7 +4085,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
  void enterUsbStandby() {
    b_powerOff = false;
    if (b_menu || b_calibration) return;
-@@ -759,7 +815,11 @@ void buttonSquare_Pressed() {
+@@ -759,7 +817,11 @@ void buttonSquare_Pressed() {
      Serial.print("i_button_cal_status:");
      Serial.println(i_button_cal_status);
    }
@@ -4084,7 +4098,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
      Serial.println("Going to sleep now by SquarePress");
      b_powerOff = true;
    }
-@@ -839,6 +899,9 @@ void buttonSquare_DoubleClicked() {
+@@ -839,6 +901,9 @@ void buttonSquare_DoubleClicked() {
  }
  
  bool appTextScreenAvailable() {
@@ -4094,7 +4108,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
  #if HDS_ENABLE_GRINDER
    if (grinderSettings.enabled && grinderRuntime.state >= GRINDER_STATE_ARMED) return false;
  #endif
-@@ -863,6 +926,16 @@ void buttonCircle_LongPressed() {
+@@ -863,6 +928,16 @@ void buttonCircle_LongPressed() {
      if (GPIO_power_on_with == BATTERY_CHARGING) {
        wakeFromChargingUi(BUTTON_CIRCLE);
      }
@@ -4111,7 +4125,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
    }
  }
  
-@@ -875,6 +948,14 @@ void buttonSquare_LongPressed() {
+@@ -875,17 +950,57 @@ void buttonSquare_LongPressed() {
      if (GPIO_power_on_with == BATTERY_CHARGING) {
        wakeFromChargingUi(BUTTON_SQUARE);
      }
@@ -4126,14 +4140,29 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
    }
  }
  
-@@ -886,6 +967,29 @@ bool handleMenuChord() {
+ bool handleMenuChord() {
+-  const bool bothPressed = digitalRead(BUTTON_CIRCLE) == LOW && digitalRead(BUTTON_SQUARE) == LOW;
++  constexpr unsigned long maxStandbyButtonGapMs = 1000;
++  const bool fromStandby = chargingUiActive() || usbWakeChordPending;
++  const bool circlePressed = digitalRead(BUTTON_CIRCLE) == LOW;
++  const bool squarePressed = digitalRead(BUTTON_SQUARE) == LOW;
++  const bool bothPressed = circlePressed && squarePressed;
++  if (fromStandby && !bothPressed) {
++    const bool held = circlePressed || squarePressed;
++    if (held && !usbWakeChordPending) usbWakePressedAt = millis();
++    usbWakeChordPending = held;
++  }
+ #if HDS_ENABLE_GRINDER
+-  const bool grinderMenuRequested = grinderSettings.enabled && GPIO_power_on_with != BATTERY_CHARGING;
++  const bool grinderMenuRequested = grinderSettings.enabled && !fromStandby;
+   const unsigned long holdMs = GRINDER_MENU_CHORD_HOLD_MS;
  #else
    const bool grinderMenuRequested = false;
    const unsigned long holdMs = 500;
 +#endif
 +#if HDS_ENABLE_HDS_DRS
-+  if (hdsDrsIsActive() && (!b_menu || currentMenu == drsMenu)) {
-+    if (b_calibration || b_softSleep || b_u8g2Sleep || chargingUiActive() ||
++  if (hdsDrsIsActive() && !fromStandby && (!b_menu || currentMenu == drsMenu)) {
++    if (b_calibration || b_softSleep || b_u8g2Sleep ||
 +        (!b_menu && bleHasLiveClient() && !b_btnFuncWhileConnected && !drsBleButtons())) {
 +      menuChordPressedAt = 0;
 +      return false;
@@ -4156,7 +4185,23 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
  #endif
    if (!bothPressed || b_menu || b_calibration ||
        (!grinderMenuRequested && !usbPowerKeepsAwake())) {
-@@ -915,6 +1019,9 @@ bool handleMenuChord() {
+@@ -894,6 +1009,7 @@ bool handleMenuChord() {
+   }
+   const unsigned long now = millis();
+   if (menuChordPressedAt == 0) {
++    if (usbWakeChordPending && now - usbWakePressedAt > maxStandbyButtonGapMs) return false;
+     menuChordPressedAt = now;
+     return true;
+   }
+@@ -901,6 +1017,7 @@ bool handleMenuChord() {
+     return true;
+   }
+   wakeFromChargingUi(BUTTON_SQUARE);
++  usbWakeChordPending = false;
+   b_menu = true;
+   invalidateMenuFrame();
+   b_buttonChordSuppressUntilRelease = true;
+@@ -915,6 +1032,9 @@ bool handleMenuChord() {
      currentMenuSize = getMenuSize(grinderMenu);
    }
    grinderPauseForMenu();
@@ -4166,7 +4211,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
  #endif
    currentIndex = 0;
    currentSelection = currentMenu[currentIndex];
-@@ -1060,6 +1167,10 @@ void setup() {
+@@ -1060,6 +1180,10 @@ void setup() {
      Serial.println("Integration settings init failed!");
      while (true) delay(1000);
    }
@@ -4177,7 +4222,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
  #endif
  
    b_quickBoot = storageGetBool(KEY_QUICK_BOOT, false);
-@@ -1073,7 +1184,7 @@ void setup() {
+@@ -1073,7 +1197,7 @@ void setup() {
    usbCallbacks.setTrackingUpdateInterval = setTrackingUpdateInterval;
    usbCallbacks.buttonSquare_Pressed = buttonSquare_Pressed;
    usbCallbacks.buttonCircle_Pressed = buttonCircle_Pressed;
@@ -4186,7 +4231,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
  #ifdef ESP32
    releaseWakePinsFromRtcMode();
  #endif
-@@ -1319,6 +1430,12 @@ void setup() {
+@@ -1319,6 +1443,12 @@ void setup() {
    b_autoSleep = storageGetBool(KEY_AUTO_SLEEP, true);
    b_tapTareEnabled = storageGetBool(KEY_TAP_TARE, false);
    b_tapTimerEnabled = storageGetBool(KEY_TAP_TIMER, false);
@@ -4199,7 +4244,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
    if (b_mode > 1) {
      b_mode = 0;
      storagePutInt(KEY_MODE, b_mode);
-@@ -1722,6 +1839,9 @@ bool pureScale(bool menuSample = false) {
+@@ -1722,6 +1852,9 @@ bool pureScale(bool menuSample = false) {
  #endif
    static unsigned long t_zeroDisplayMismatch = 0;
  
@@ -4209,7 +4254,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
    if (t_lastScaleData == 0) {
      t_lastScaleData = millis();
    }
-@@ -1738,6 +1858,9 @@ bool pureScale(bool menuSample = false) {
+@@ -1738,6 +1871,9 @@ bool pureScale(bool menuSample = false) {
          grinderRuntime.state != GRINDER_STATE_DISABLED) {
        grinderEnterError("ADC timeout");
      }
@@ -4219,7 +4264,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
  #endif
      b_adc_recovery_active = true;
      if (i_adc_recovery_count < 255) {
-@@ -1834,9 +1957,33 @@ bool pureScale(bool menuSample = false) {
+@@ -1834,9 +1970,33 @@ bool pureScale(bool menuSample = false) {
          t_last_status_display = current_time;
        }
      }
@@ -4253,7 +4298,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
    if (b_weight_quick_zero && millis() - t_quickZeroStart > QUICK_ZERO_HOLD_TIMEOUT) {
      Serial.println("Quick zero timeout. Releasing display zero hold.");
      b_weight_quick_zero = false;
-@@ -1853,6 +2000,14 @@ bool pureScale(bool menuSample = false) {
+@@ -1853,6 +2013,14 @@ bool pureScale(bool menuSample = false) {
      f_displayedValue = 0.0;
      resetDriftCompensation();
    }
@@ -4268,7 +4313,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
    return b_newDataReady;
  }
  
-@@ -1940,6 +2095,13 @@ void resetScaleOutputAfterAdcDiscontinuity() {
+@@ -1940,6 +2108,13 @@ void resetScaleOutputAfterAdcDiscontinuity() {
    resetStableOutput();
    resetDriftCompensation();
    f_displayedValue = 0.0;
@@ -4282,7 +4327,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
  #if HDS_ENABLE_GRINDER
    f_grinder_fast_weight = 0.0f;
  #endif
-@@ -2474,6 +2636,32 @@ void loop() {
+@@ -2474,6 +2649,32 @@ void loop() {
    }
  #endif
    processWsPendingCmds();
@@ -4315,7 +4360,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
    if (b_ota) {
      if (b_softSleep) wakeScaleFromSoftSleep("OTA wake");
      fuelGaugeRequestQuiesce();
-@@ -2702,7 +2890,11 @@ void loop() {
+@@ -2702,7 +2903,11 @@ void loop() {
                weightTickCount % max(1UL, weightUsbNotifyInterval / WEIGHT_BASE_INTERVAL_MS) == 0;
  #if HDS_FEATURE_WEBSOCKET
              const bool websocketDue = b_wifiEnabled &&
@@ -4327,7 +4372,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
  #endif
              if (textDue) sendUsbTextWeight();
              if (bleDue) sendBleWeight();
-@@ -2731,6 +2923,9 @@ void loop() {
+@@ -2731,6 +2936,9 @@ void loop() {
            }
          } else if (!scaleSignal.invalid && hasRemoteTareRequest()) {
            uint8_t remoteTareRequests = consumeRemoteTareRequests();
@@ -4337,7 +4382,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
            bool tareDone = tareScaleWhenAdcReady("remote tare", true);
            if (tareDone) {
              Serial.print("Tare by remote command");
-@@ -2776,12 +2971,132 @@ void chargingOLED(int perc, float voltage) {
+@@ -2776,12 +2984,132 @@ void chargingOLED(int perc, float voltage) {
  }
  
  
@@ -4471,7 +4516,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
    const bool promptChanged = showPrompt != appPromptScrollState.visible ||
      (showPrompt && promptFrame.displayGeneration != appPromptScrollState.generation);
    if (promptChanged) {
-@@ -2796,8 +3111,11 @@ void updateOled() {
+@@ -2796,8 +3124,11 @@ void updateOled() {
    const int promptX = appPromptTextX(appPromptScrollState, promptWidth, LCDWidth, frameNow);
    const bool scrollMoved = showPrompt && promptX !=
      appPromptTextX(appPromptScrollState, promptWidth, LCDWidth, t_oled_refresh);
@@ -4484,7 +4529,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
  
  #if HDS_ENABLE_ENERGY_MENU
      const bool oledRedraw = energyPolicy.featureEnabled(EnergyFeature::OledRedraw);
-@@ -2811,6 +3129,19 @@ void updateOled() {
+@@ -2811,6 +3142,19 @@ void updateOled() {
          signature = mixEnergyDisplayText(signature, promptFrame.text);
          signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(promptX));
        }
@@ -4504,7 +4549,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
        if (!energyRuntime.oledFrames.shouldRender(
              true, signature, frameNow, 1000)) {
          return;
-@@ -2821,6 +3152,10 @@ void updateOled() {
+@@ -2821,6 +3165,10 @@ void updateOled() {
      const auto weighingFrame = showStock
          ? prepareWeighingFrame(stockWeight, showPrompt ? 0 : stopWatch.elapsed(), b_timeOnTop)
          : WeighingFrame{};
@@ -4515,7 +4560,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
      u8g2.firstPage();
      do {
        if (b_screenFlipped)
-@@ -2829,11 +3164,18 @@ void updateOled() {
+@@ -2829,11 +3177,18 @@ void updateOled() {
          u8g2.setDisplayRotation(U8G2_R2);
        u8g2.setFontMode(1);
        u8g2.setDrawColor(1);
@@ -4539,7 +4584,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
              drawWeight(weighingFrame, LCDHeight - 30);
              u8g2.setFont(u8g2_font_6x10_tr);
              u8g2.drawStr(promptX, LCDHeight - 16, promptFrame.text);
-@@ -2842,17 +3184,17 @@ void updateOled() {
+@@ -2842,17 +3197,17 @@ void updateOled() {
              drawTime(weighingFrame);
            }
          }
@@ -4565,7 +4610,7 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
        drawShutdownFail();
        drawAbout();
        drawDebug();
-@@ -2861,6 +3203,178 @@ void updateOled() {
+@@ -2861,6 +3216,178 @@ void updateOled() {
    }
  }
  
@@ -4744,6 +4789,102 @@ index dcf76c579be370c7a329f4c8f6dd7e011bd12de8..6078c9db56feed9e8a898165efe01a16
  void drawShutdownFail() {
    if (b_shutdownFailBle && millis() - t_shutdownFailBle < 3000 && millis() - t_menuExitTime > 1000) {
      u8g2.setFont(FONT_S);
+diff --git a/tools/check_energy_button_regressions.py b/tools/check_energy_button_regressions.py
+index 5603d6d6b74b157093208c81a9de15f5aec6ed55..8932c22fa3865b6e69081e0db716529ebbcf71c3 100644
+--- a/tools/check_energy_button_regressions.py
++++ b/tools/check_energy_button_regressions.py
+@@ -39,6 +39,7 @@ unsigned long now = 0, releaseAt = 0;
+ int pins[] = {HIGH, HIGH, HIGH};
+ int presses[3] = {}, releases[3] = {}, doubles[3] = {}, longs[3] = {};
+ bool b_ota = false, b_buttonChordSuppressUntilRelease = false;
++bool usbWakeChordPending = false;
+ struct {
+   bool buttonGestureActive = false, lightSleepButtonTracePending = false;
+   unsigned long lastButtonActivityAt = 0, lastButtonPoll = 0, lastLightSleepButtonPollAt = 0;
+diff --git a/tools/check_usb_standby_regressions.py b/tools/check_usb_standby_regressions.py
+index 956df3563f42731cfb09538b4104d1a3455410c8..46d8101e8481432e18c1dcaf9bce225fe4ff7e9b 100644
+--- a/tools/check_usb_standby_regressions.py
++++ b/tools/check_usb_standby_regressions.py
+@@ -55,6 +55,8 @@ bool b_showChargingUI=false, b_is_charging=true, b_ble_enabled=true, b_chargingO
+ bool b_softSleep=false, b_u8g2Sleep=true, b_shutdownFailBle=false;
+ bool b_screenFlipped=false;
+ bool b_websocketLowPowerEnabled=false, b_buttonChordSuppressUntilRelease=false;
++bool usbWakeChordPending=false;
++unsigned long usbWakePressedAt=0;
+ bool b_menuCirclePressPending=false, b_menuSquarePressPending=false;
+ bool b_menuCircleLongHandled=false, b_menuSquareLongHandled=false;
+ bool b_debug=false, b_about=false, b_adc_recovery_active=false;
+@@ -188,6 +190,7 @@ void testWakeClicks(bool display, int quickBoot, int pin) {
+   clockMs=65500;
+   tap(pin, quickBoot ? 1000 : 60);
+   assert(GPIO_power_on_with==pin && !b_powerOff && sampledPresses==0);
++  assert(!usbWakeChordPending && !b_buttonChordSuppressUntilRelease);
+   assert(!u8g2.powerSave && !b_u8g2Sleep);
+   assert(buttonCircle.getLastButtonState()==HIGH && buttonSquare.getLastButtonState()==HIGH);
+   assert(config1.getDebounceDelay()==20);
+@@ -225,20 +228,48 @@ void testUsbCommands(bool display, int quickBoot) {
+   usbSet();
+   assert(remoteTares==1 && timerToggles==1);
+ }
+-void testMenuChord(bool display, int quickBoot) {
++void testMenuChord(bool display, int quickBoot, int firstPin, unsigned long leadMs) {
+   boot(display, quickBoot);
++  pins[firstPin]=LOW;
++  poll(leadMs);
++  assert(!b_menu && !b_powerOff);
++  if (leadMs>=1000 || (leadMs>=60 && quickBoot==0)) assert(!chargingUiActive());
+   pins[BUTTON_CIRCLE]=pins[BUTTON_SQUARE]=LOW;
+-  poll(510);
++  poll(500);
++  assert(!b_menu);
++  if (leadMs>1000) {
++    poll(600);
++    pins.fill(HIGH);
++    poll(50);
++    assert(!b_menu && !b_powerOff && !usbWakeChordPending && !menuChordPressedAt);
++    assert(!menuMoves && !menuSelects && !sampledPresses);
++    return;
++  }
++  poll(1);
+   assert(b_menu && !chargingUiActive() && !u8g2.powerSave && !b_powerOff);
+   assert(currentMenu==mainMenu && currentSelection==mainMenu[0]);
++  pins[firstPin]=HIGH;
++  poll(60);
+   pins.fill(HIGH);
+   poll(50);
++  assert(!usbWakeChordPending && !b_buttonChordSuppressUntilRelease);
+   assert(menuMoves==0 && menuSelects==0 && sampledPresses==0);
+   tap(BUTTON_CIRCLE);
+   assert(menuMoves==1 && menuSelects==0 && !b_powerOff);
+   tap(BUTTON_SQUARE);
+   assert(menuMoves==1 && menuSelects==1 && !b_powerOff);
+ }
++void testInterruptedChord(bool display, int quickBoot) {
++  boot(display, quickBoot);
++  pins[BUTTON_CIRCLE]=LOW;
++  poll(300);
++  tap(BUTTON_SQUARE,450);
++  tap(BUTTON_SQUARE,100);
++  pins[BUTTON_CIRCLE]=HIGH;
++  poll(50);
++  assert(!b_menu && !b_powerOff && !usbWakeChordPending && !menuChordPressedAt);
++  assert(!sampledPresses && !menuMoves && !menuSelects);
++}
+ void showPrompt() {
+   const uint8_t message[]={1,'A','d','d',' ','G','i','n'};
+   storeAppPromptLocked(appPromptCommand(appPromptConnection(1,clockMs),message,sizeof(message),clockMs));
+@@ -271,7 +302,10 @@ int main() {
+     for (int quickBoot : {0,500}) {
+       for (int pin : {BUTTON_CIRCLE,BUTTON_SQUARE}) testWakeClicks(display,quickBoot,pin);
+       testUsbCommands(display,quickBoot);
+-      testMenuChord(display,quickBoot);
++      testInterruptedChord(display,quickBoot);
++      for (int firstPin : {BUTTON_CIRCLE,BUTTON_SQUARE}) {
++        for (auto leadMs : {0,60,250,600,950,999,1000,1001,2000}) testMenuChord(display,quickBoot,firstPin,leadMs);
++      }
+       testAppTextWake(display,quickBoot);
+     }
+   }
 diff --git a/tools/test_calibration_entry.py b/tools/test_calibration_entry.py
 index 27d6920301c6ecdea7bba3c02c0399c603b82bc2..c1ac2ab76a60e9962f75d351c4178c49ea3e04bf 100644
 --- a/tools/test_calibration_entry.py
@@ -7177,10 +7318,10 @@ index 0000000000000000000000000000000000000000..aeef4917f0a7e5ee80b5de660859d9e2
 +    main()
 diff --git a/tools/test_hds_drs_menu_chord.py b/tools/test_hds_drs_menu_chord.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..7c034da3b2d146b725304ba60838dbfe9f0360e5
+index 0000000000000000000000000000000000000000..dce54766ebce908a267bbb69f83bd75ed6ad0083
 --- /dev/null
 +++ b/tools/test_hds_drs_menu_chord.py
-@@ -0,0 +1,431 @@
+@@ -0,0 +1,464 @@
 +import argparse
 +import os
 +from pathlib import Path
@@ -7210,6 +7351,9 @@ index 0000000000000000000000000000000000000000..7c034da3b2d146b725304ba60838dbfe
 +bool b_softSleep = false, b_u8g2Sleep = false;
 +bool b_btnFuncWhileConnected = true, b_websocketLowPowerEnabled = false;
 +bool b_buttonChordSuppressUntilRelease = false, drsMenuDirectEntry = false;
++bool usbWakeChordPending = false;
++unsigned long usbWakePressedAt = 0;
++bool handleMenuChord();
 +bool b_menuCirclePressPending = false, b_menuSquarePressPending = false;
 +bool b_menuCircleLongHandled = false, b_menuSquareLongHandled = false;
 +bool drsActive = true, bleConnected = false, usbPower = false;
@@ -7224,7 +7368,12 @@ index 0000000000000000000000000000000000000000..7c034da3b2d146b725304ba60838dbfe
 +bool bleHasLiveClient() { return bleConnected; }
 +bool chargingUiActive() { return GPIO_power_on_with == BATTERY_CHARGING; }
 +struct PressData { bool active = false; } circle_press_data, square_press_data;
-+void wakeFromChargingUi(uint8_t pin) { GPIO_power_on_with = pin; }
++void wakeFromChargingUi(uint8_t pin) {
++  if (!chargingUiActive()) return;
++  GPIO_power_on_with = pin;
++  b_buttonChordSuppressUntilRelease = true;
++  b_u8g2Sleep = false;
++}
 +void wakeScaleFromSoftSleep(const char *) { b_softSleep = false; }
 +void power_off(int) {}
 +void recordEnergyActivity() {}
@@ -7418,6 +7567,31 @@ index 0000000000000000000000000000000000000000..7c034da3b2d146b725304ba60838dbfe
 +  both();
 +  both();
 +  drsGuideCustomRecipe = {};
++  usbPower = true;
++  for (const bool displayOff : {false, true}) {
++    for (const int leadMs : {0, 999, 1000, 1001}) {
++      GPIO_power_on_with = BATTERY_CHARGING;
++      b_u8g2Sleep = displayOff;
++      if (leadMs) {
++        pins[BUTTON_SQUARE] = LOW;
++        assert(!handleMenuChord());
++        now += 900;
++        aceButtonHandleEvent(&buttonSquare, AceButton::kEventLongPressed, LOW);
++        now += leadMs - 900;
++        assert(!chargingUiActive() && !b_menu);
++      }
++      if (leadMs > 1000) {
++        both();
++        assert(!b_menu && drsActive && !usbWakeChordPending);
++        continue;
++      }
++      holdChord();
++      assert(!chargingUiActive() && !b_u8g2Sleep && !drsMenuDirectEntry);
++      assert(currentMenu == mainMenu && currentSelection == mainMenu[0]);
++      tap(BUTTON_SQUARE);
++      assert(!b_menu && drsActive);
++    }
++  }
 +  for (const bool usingUsb : {false, true}) {
 +    usbPower = usingUsb;
 +    holdChord();
@@ -8825,6 +8999,20 @@ index a41867a740212403d2a244fddf6161e36a46bff1..547210f1fb62397f01af2a785e274ae3
      "menuConnections": "menuConnectionsBack",
      "menuDisplay": "menuDisplayBack",
      "menuGrinder": "menuGrinderBack",
+diff --git a/tools/test_usb_power_awake_runtime.py b/tools/test_usb_power_awake_runtime.py
+index 0daefc73aaf8b7aed9f892b9adc7bcd033cf5191..c74ccec05a5b63d853086cd53a16af44000ae068 100644
+--- a/tools/test_usb_power_awake_runtime.py
++++ b/tools/test_usb_power_awake_runtime.py
+@@ -56,6 +56,9 @@ bool b_softSleep = false, b_u8g2Sleep = false, b_chargingOLED = true;
+ bool b_shutdownFailBle = false, b_showChargingUI = false, b_is_charging = false;
+ bool b_menu = false, b_calibration = false, b_ble_enabled = true;
+ bool b_buttonChordSuppressUntilRelease = false, b_grinderMenuDirectEntry = false;
++bool usbWakeChordPending = false;
++unsigned long usbWakePressedAt = 0;
++bool handleMenuChord();
+ struct { bool active = false; } circle_press_data, square_press_data;
+ struct { bool enabled = false; } grinderSettings;
+ enum { GRINDER_STATE_CONNECTED, GRINDER_STATE_ARMED, GRINDER_STATE_GRINDING,
 diff --git a/tools/test_usb_text_actions_contract.py b/tools/test_usb_text_actions_contract.py
 index b79dedf0692a39ba9a50a0e5def1ecb2d0d639ad..a41c7d80bcd96d074319d76db884f9f25a472f9e 100644
 --- a/tools/test_usb_text_actions_contract.py
