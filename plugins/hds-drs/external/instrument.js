@@ -177,7 +177,7 @@ function renderFrame(f) {
   $('reference').hidden = !ghost && !plan;
   $('reference').classList.toggle('both', !!(ghost || plan?.flow.length));
   $('reference').textContent = ghost ? 'Ghost' : recipe ? 'Plan' : 'Est. pace ' + current.paceSeconds + ' s';
-  updateGraph(samples, done);
+  updateGraph(samples, done, f.interval);
 }
 
 function pourRate(f, step, weight) {
@@ -249,26 +249,39 @@ function displaySeries(samples) {
   return series;
 }
 
-let lastTip;
-function updateGraph(samples, done) {
+let graphMotion;
+
+function graphPosition(now) {
+  const { from, to, start, duration } = graphMotion;
+  if (!duration || now >= start + duration) return to;
+  return from + (to - from) * Math.max(0, now - start) / duration;
+}
+
+function updateGraph(samples, done, interval = 100) {
   const tip = samples.at(-1);
-  if (!done && tip && lastTip === tip) return;
-  lastTip = tip;
+  const key = shot?.[drsCaptureKey];
+  const last = graphMotion?.key === key && graphMotion?.tip;
+  if (!done && tip && last && last.timestamp === tip.timestamp &&
+      last.timer_elapsed_ms === tip.timer_elapsed_ms) return;
   cancelAnimationFrame(drawId);
   const start = performance.now();
-  const animate = !done && tip && tip.segment === samples.at(-2)?.segment &&
+  const to = samples.length - 1;
+  const animate = !done && to > 0 && drsSamplesContinuous(samples[to - 1], tip) &&
     !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const resume = animate && last && last.timestamp === samples[to - 1].timestamp;
+  const from = resume ? Math.max(to - 2, graphPosition(start)) : to - 1;
+  graphMotion = { key, tip, from, to, start, duration: animate ? interval : 0 };
   const draw = now => {
-    const fraction = animate ? Math.min(1, Math.max(0, now - start) / 100) : 1;
-    drawGraph(fraction);
-    if (live && fraction < 1) drawId = requestAnimationFrame(draw);
+    drawGraph(now);
+    if (live && graphPosition(now) < to) drawId = requestAnimationFrame(draw);
   };
   drawId = requestAnimationFrame(draw);
 }
 
-function drawGraph(fraction = 1) {
+function drawGraph(now = performance.now()) {
   if (!live) return;
-  plot($('graph'), shot?.id === plottedId ? shot.samples : [], current.reference?.shot.samples, current.graph, fraction);
+  plot($('graph'), shot?.id === plottedId ? shot.samples : [], current.reference?.shot.samples, current.graph,
+    graphMotion && graphPosition(now));
 }
 
 function graphRange(series, ghost, { recipe, plan, targetG }, fraction = 1) {
@@ -312,7 +325,7 @@ function movingTip(points, fraction) {
     weight_g: at('weight_g'), flow_g_s: at('flow_g_s') };
 }
 
-function plot(canvas, samples, ghost, graph, fraction = 1) {
+function plot(canvas, samples, ghost, graph, position = samples.length - 1) {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   const ratio = window.devicePixelRatio || 1;
   if (canvas.width !== Math.round(w * ratio)) canvas.width = Math.round(w * ratio);
@@ -324,7 +337,10 @@ function plot(canvas, samples, ghost, graph, fraction = 1) {
   const style = getComputedStyle(canvas);
   const color = key => style.getPropertyValue('--' + key).trim();
   const { recipe, plan } = graph;
-  const series = displaySeries(samples);
+  const points = displaySeries(samples);
+  const end = Math.ceil(position);
+  const series = end < points.length - 1 ? points.slice(0, end + 1) : points;
+  const fraction = 1 + position - end;
   const tip = movingTip(series, fraction);
   const reference = ghost ? displaySeries(ghost) : [];
   const { duration, low, high, rate } = graphRange(series, reference, graph, fraction);
