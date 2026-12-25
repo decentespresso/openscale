@@ -20,7 +20,10 @@ To build and flash the scale from your computer, make sure you have the `pio` co
 After this, one can simply use `$pio run -t upload` and platformio will build and flash the firmware to the connected Esp32s3 chip.
 
 
-# Planned for 3.2.0 (unreleased)
+# New in 3.2.0
+
+See the [v3.2.0 release notes and downloads](https://github.com/decentespresso/openscale/releases/tag/v3.2.0)
+for the standard firmware and matching filesystem.
 
 - The scale checks fresh weight readings before taring or sending data. Calibration and saved settings are better protected when storage reads or writes fail.
 - [Grind by Weight](plugins/grind-by-weight/README.md) adds an adjustable maximum grind rate. For Bluetooth control, install [Tasmota Auto Doser v2.0.1](https://github.com/decentespresso/tasmota-auto-doser/releases/tag/v2.0.1) on the plug, not the scale. Test with a lamp before connecting the grinder.
@@ -107,12 +110,12 @@ Standard 3.2.0 includes SofronioDRS and Grind by Weight. Neither is active on
 a new scale. Updating preserves a saved selection. Custom builds can select
 each separately and can also add Pressensor. Only one can run at a time.
 
-Custom builds from `v3.1.16`, `v3.1.17`, `v3.1.18`, and `main` can include both Pressensor
+Custom builds from `v3.1.16`, `v3.1.17`, `v3.1.18`, `v3.2.0`, and `main` can include both Pressensor
 and Grind by Weight. Their Enabled controls switch between them in the HDS menu
 without losing saved sensor, plug, or tuning settings. Only one integration
 can be active at a time, and switching is blocked while grinder shutdown is
 unconfirmed. App Text has its own setting and does not select a mode.
-Grind by Weight uses Bluetooth on `v3.1.18` and `main`, and WiFi on `v3.1.16` and `v3.1.17`.
+Grind by Weight uses Bluetooth on `v3.1.18`, `v3.2.0` and `main`, and WiFi on `v3.1.16` and `v3.1.17`.
 Older firmware refs still cannot include both plugins.
 
 ## Weighing, WiFi, And Web Apps
@@ -136,12 +139,12 @@ Older firmware refs still cannot include both plugins.
 
 The [custom build configurator](https://decentespresso.github.io/openscale/custom-build/)
 builds approved feature and plugin combinations. The release catalog
-selects `3.1.18 (stable)` by default, retaining `3.1.17 (stable)`, `3.1.16 (stable)`,
+selects `3.2.0 (stable)` by default, retaining `3.1.18 (stable)`, `3.1.17 (stable)`, `3.1.16 (stable)`,
 `3.1.15 (stable)`, `3.1.14 (stable)`, and `main (development)`.
 Development builds require confirmation and are for testing. Download a build
 for USB installation or assign it to linked scales for signed WiFi installation.
 
-Custom builds from the `v3.1.18` release tag use `3.1.18-custom`; builds
+Custom builds from the `v3.2.0` release tag use `3.2.0-custom`; builds
 from this version of `main` use `3.2.0-main-custom`. Older tags keep their
 own version numbers. Firmware 3.1.15 does not include App Text or the
 combined Pressensor and Grind by Weight integration.

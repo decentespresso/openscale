@@ -83,14 +83,14 @@ test("labels stable, preview, and development firmware refs", () => {
 });
 
 
-test("offers stable releases and main with 3.1.18 selected by default", async () => {
+test("offers stable releases and main with 3.2.0 selected by default", async () => {
   const shipped = JSON.parse(await readFile(
     new URL("../../../docs/custom-build/catalog.json", import.meta.url), "utf8",
   ));
-  const refs = ["v3.1.18", "v3.1.17", "v3.1.16", "v3.1.15", "v3.1.14", "main"];
+  const refs = ["v3.2.0", "v3.1.18", "v3.1.17", "v3.1.16", "v3.1.15", "v3.1.14", "main"];
   assert.deepEqual(shipped.firmware_refs, refs);
   assert.deepEqual(selectableFirmwareRefs(shipped), refs);
-  assert.equal(firmwareRefLabel(defaultSelection(shipped).firmware_ref), "3.1.18 (stable)");
+  assert.equal(firmwareRefLabel(defaultSelection(shipped).firmware_ref), "3.2.0 (stable)");
   assert.equal(defaultSelection({...shipped, firmware_refs: ["main"]}).firmware_ref, "main");
   for (const ref of refs) {
     assert.equal(parseSelection(`?ref=${ref}&features=&plugins=`, shipped).firmware_ref, ref);
@@ -100,7 +100,7 @@ test("offers stable releases and main with 3.1.18 selected by default", async ()
   }
 });
 
-test("grinder runs without WiFi on main and 3.1.18 and retains legacy WiFi", async () => {
+test("grinder uses BLE on main and tags since 3.1.18 and retains legacy WiFi", async () => {
   const shipped = JSON.parse(await readFile(
     new URL("../../../docs/custom-build/catalog.json", import.meta.url), "utf8",
   ));
@@ -112,6 +112,7 @@ test("grinder runs without WiFi on main and 3.1.18 and retains legacy WiFi", asy
   assert.deepEqual(resolveSelection(shipped, paired).plugins, paired.plugins);
   assert.deepEqual(resolveSelection(shipped, paired).features, ["grinder"]);
   assert.deepEqual(resolveSelection(shipped, {...paired, firmware_ref: "v3.1.18"}).features, ["grinder"]);
+  assert.deepEqual(resolveSelection(shipped, {...paired, firmware_ref: "v3.2.0"}).features, ["grinder"]);
   assert.equal(optionReason(shipped, selection, "plugin", "pressensor"), "");
   assert.equal(optionReason(shipped, {...selection, plugins: ["pressensor"]}, "plugin", "grind-by-weight"), "");
   assert.doesNotThrow(() => resolveSelection(shipped, {...paired, firmware_ref: "v3.1.17"}));
@@ -128,6 +129,7 @@ test("SofronioDRS coexists with the integrations supported by each firmware ref"
   };
   assert.deepEqual(resolveSelection(shipped, selected).plugins, selected.plugins);
   assert.deepEqual(resolveSelection(shipped, {...selected, firmware_ref: "v3.1.18"}).plugins, selected.plugins);
+  assert.deepEqual(resolveSelection(shipped, {...selected, firmware_ref: "v3.2.0"}).plugins, selected.plugins);
   assert.deepEqual(resolveSelection(shipped, {...selected, firmware_ref: "main"}).plugins, selected.plugins);
 });
 
