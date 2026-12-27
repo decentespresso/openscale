@@ -46,7 +46,9 @@ def pullRequestPlan(paths, catalog=None):
     layouts = bool(paths & LAYOUT_INPUTS) or any(path.startswith("include/app_prompt") for path in paths)
     custom = set()
     for path in paths - FILESYSTEM_INPUTS:
-        if path.startswith(("include/energy_", "src/energy_", "tools/check_energy_")) or path in {
+        if path in {"freertos_startup.lf", "tools/freertos_placement.py"}:
+            stock = energy = True
+        elif path.startswith(("include/energy_", "src/energy_", "tools/check_energy_")) or path in {
             "sdkconfig.energy-menu.defaults", "tools/check_usb_standby_regressions.py",
         }:
             energy = True

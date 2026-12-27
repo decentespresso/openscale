@@ -25,6 +25,8 @@ def testPullRequests():
         ("include/ble.h", ["minimal"]),
         ("include/usbcomm.h", ["minimal"]),
         ("platformio.ini", ["minimal"]),
+        ("freertos_startup.lf", ["stock", "energy"]),
+        ("tools/freertos_placement.py", ["stock", "energy"]),
         ("include/websocket.h", ["stock"]),
         ("include/pull_ota.h", ["stock"]),
         ("include/custom_build_ota.h", ["stock"]),

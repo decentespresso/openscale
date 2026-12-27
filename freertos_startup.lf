@@ -1,0 +1,14 @@
+[mapping:openscale_freertos_startup]
+archive: libfreertos.a
+entries:
+    tasks:vTaskStartScheduler (default)
+    port:xPortStartScheduler (default)
+    port_common:vApplicationGetIdleTaskMemory (default)
+    port_common:vApplicationGetTimerTaskMemory (default)
+    port_systick:vSystimerSetup (default)
+    port_systick:vPortSetupTimer (default)
+    timers:xTimerCreateTimerTask (default)
+    tasks:xTaskCreatePinnedToCore (default)
+    tasks:xTaskCreateStaticPinnedToCore (default)
+    tasks:prvAddNewTaskToReadyList (default)
+    port:pxPortInitialiseStack (default)

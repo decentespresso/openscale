@@ -34,6 +34,7 @@ commit. A patch for a stable tag does not test the PR's shared firmware.
 | Change | Firmware or filesystem check |
 | --- | --- |
 | Core firmware, BLE, USB or toolchain | `esp32s3-custom` with no features or plugins |
+| FreeRTOS placement rules or build hook | Both stock and Energy Menu SDKs |
 | Wi-Fi, webserver, WebSocket, mDNS or OTA | Normal release configuration (`esp32s3`) |
 | Energy Menu files or SDK defaults | `esp32s3-energy-menu` and energy regressions |
 | Grinder implementation or selector | Wi-Fi-free grinder custom build |
@@ -85,6 +86,20 @@ version pinned in `nightly.yml`. Release preflight runs `--all` without
 - `HDS_FEATURE_LITTLEFS` controls runtime filesystem mounting and web assets. Pull OTA retains its staged `littlefs.bin` transaction independently of that runtime feature.
 - `check_platform_freshness.py` compares the explicit pioarduino pin with the latest stable release as an advisory pre-build check. It never fails offline builds; set `HDS_SKIP_PLATFORM_CHECK=1` only when the check should be skipped deliberately.
 - `.gitattributes` enforces LF line endings repo-wide.
+
+### FreeRTOS Code Placement
+
+`freertos_startup.lf` places only scheduler startup, timer setup and task
+creation code in flash. Creating a task can also happen after boot, for
+example when starting OTA. Switching tasks, handling ticks and passing
+messages stay in IRAM. Task stacks and queue data do not move.
+
+HybridCompile caches the generated linker script with the SDK.
+`tools/freertos_placement.py` includes the fragment digest in the SDK cache
+key and checks function locations in the final ELF before image generation.
+If the check fails, rebuild in a fresh isolated core. On an SDK update,
+review the mappings against ESP-IDF's FreeRTOS linker fragments and compare
+`_heap_start` in matched link maps, not just PlatformIO's static RAM figure.
 
 ### Windows Energy-Menu Builds
 
