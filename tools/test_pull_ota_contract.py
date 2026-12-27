@@ -78,7 +78,8 @@ def main():
     assert_contains(PULL_OTA_HEADER, '"Install version"')
     assert_contains(PULL_OTA_HEADER, "pullOtaPickRelease")
     assert_contains(PULL_OTA_HEADER, "pullOtaDrawReleaseChoice")
-    assert_contains(PULL_OTA_HEADER, "pullOtaParseManifest(body, catalog)")
+    assert_contains(PULL_OTA_HEADER, "pullOtaFetchCatalog(catalog)")
+    assert_not_contains(PULL_OTA_HEADER, "releaseNotesUrl")
     assert_contains(PULL_OTA_HEADER, "pullOtaBuildSelectableReleases(catalog, selection)")
     assert_contains(PULL_OTA_HEADER, "pullOtaPickRelease(catalog, selection, &selectedCatalogIndex)")
     assert_contains(PULL_OTA_HEADER, "std::move(catalog.releases[selectedCatalogIndex])")
@@ -136,7 +137,9 @@ def main():
     assert_contains(PULL_OTA_HEADER, "ESP.getFlashChipSize() < manifest.flashSize")
     assert_contains(PULL_OTA_HEADER, "ESP.getFreeSketchSpace()")
     assert_contains(PULL_OTA_HEADER, "LittleFS.totalBytes()")
-    assert_contains(PULL_OTA_HEADER, 'pullOtaFail("Signature failed")')
+    assert_contains(PULL_OTA_HEADER, 'if (!pullOtaFetchSignedManifest(body)) return "Signature failed";')
+    assert_contains(PULL_OTA_HEADER, 'if (const char *error = pullOtaFetchCatalog(catalog))')
+    assert_contains(PULL_OTA_HEADER, 'pullOtaFail(error);')
     assert_not_contains(PULL_OTA_HEADER, "HDS_OTA_ALLOW_TEST_" + "DOWNGRADES")
     assert_not_contains(PULL_OTA_HEADER, "HDS_OTA_TEST_MIN_" + "VERSION")
     assert_not_contains(PULL_OTA_HEADER, "pullOtaSet" + "Status")
@@ -191,19 +194,21 @@ def main():
     targeted = run[targeted_start:run.index("if (!pullOtaHasNewerRelease(catalog, selection)) {")]
     if "pullOtaPickRelease" in targeted or "pullOtaConfirmInstall" in targeted:
         raise AssertionError("an unattended install must not open the picker or the confirm prompt")
-    if 'pullOtaInstall(manifest, rollbackManifest, "", rollbackCombinationHash);' not in targeted:
-        raise AssertionError("an unattended install must reuse pullOtaInstall")
+    shared_install = 'pullOtaInstall(manifest, rollbackManifest, "", rollbackCombinationHash);'
+    assert run.count(shared_install) == 1
+    assert run.index("manifest = std::move(catalog.releases[selectedCatalogIndex])") < run.index(
+        "if (!target.present && !pullOtaConfirmInstall(manifest)) return;") < run.index(shared_install)
     if run.index("pullOtaFindCurrentRelease(catalog, rollbackManifest)") > targeted_start:
         raise AssertionError("the rollback manifest must be resolved before an unattended install")
 
     interactive = run[run.index("if (!pullOtaHasNewerRelease(catalog, selection)) {"):]
-    assert "const String rollbackCombinationHash = pullOtaCurrentCombinationHash();" in run
+    assert "rollbackCombinationHash = pullOtaCurrentCombinationHash();" in run
     custom_start = run.index("if (rollbackCombinationHash.length() > 0) {")
     custom_branch = run[custom_start:run.index("} else {", custom_start)]
     assert "customBuildFetchManifest(rollbackCombinationHash, rollbackManifest)" in custom_branch
     assert "pullOtaFindCurrentRelease" not in custom_branch
     assert "pullOtaFetchCurrentReleaseManifest" not in custom_branch
-    assert 'pullOtaInstall(manifest, rollbackManifest, "", rollbackCombinationHash);' in interactive
+    assert shared_install in interactive
     assert run.index('if (!rollbackFound) rollbackManifest = PullOtaManifest();') < targeted_start
     install = contents[contents.index("bool pullOtaInstall("):contents.index("bool pullOtaVerifyPendingLittleFs(")]
     assert install.index('pullOtaFail("Recovery unsupported"') < install.index("pullOtaStorePendingLittleFs(")

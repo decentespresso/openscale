@@ -158,7 +158,6 @@ struct PullOtaManifest {
   String model = "";
   String version = "";
   String minFrom = "";
-  String releaseNotesUrl = "";
   String pcb = "";
   String chip = "";
   String environment = "";
@@ -415,7 +414,6 @@ bool pullOtaParseManifestObject(
   const char *model = root["model"] | "";
   const char *version = root["version"] | "";
   const char *minFrom = root["min_from"] | "";
-  const char *releaseNotesUrl = root["release_notes_url"] | "";
   const char *pcb = root["pcb"] | "";
   const char *chip = root["chip"] | "";
   const char *environment = root["environment"] | "";
@@ -445,7 +443,6 @@ bool pullOtaParseManifestObject(
   manifest.model = model;
   manifest.version = version;
   manifest.minFrom = minFrom;
-  manifest.releaseNotesUrl = releaseNotesUrl;
   manifest.pcb = pcb;
   manifest.chip = chip;
   manifest.environment = environment;
@@ -585,28 +582,6 @@ bool pullOtaSelectRelease(JsonArray releases, PullOtaManifest &manifest) {
 bool pullOtaSelectRelease(JsonObject root, PullOtaManifest &manifest) {
   PullOtaReleaseList list;
   if (!pullOtaSelectReleases(root, list) || list.count == 0) {
-    return false;
-  }
-  manifest = list.releases[0];
-  return true;
-}
-
-bool pullOtaParseManifest(const String &body, PullOtaReleaseList &list) {
-  JsonDocument doc;
-  DeserializationError error = deserializeJson(doc, body);
-  if (error) {
-    return false;
-  }
-  JsonObject root = doc.as<JsonObject>();
-  if (root.isNull()) {
-    return false;
-  }
-  return pullOtaSelectReleases(root, list);
-}
-
-bool pullOtaParseManifest(const String &body, PullOtaManifest &manifest) {
-  PullOtaReleaseList list;
-  if (!pullOtaParseManifest(body, list) || list.count == 0) {
     return false;
   }
   manifest = list.releases[0];
@@ -963,6 +938,20 @@ bool pullOtaFetchSignedManifest(const String &manifestUrl, String &body) {
 
 bool pullOtaFetchSignedManifest(String &body) {
   return pullOtaFetchSignedManifest(HDS_OTA_MANIFEST_URL, body);
+}
+
+const char *pullOtaFetchCatalog(PullOtaReleaseList &catalog) {
+  JsonDocument doc;
+  {
+    String body;
+    if (!pullOtaFetchSignedManifest(body)) return "Signature failed";
+    if (deserializeJson(doc, body)) return "Manifest invalid";
+  }
+  JsonObject root = doc.as<JsonObject>();
+  if (root.isNull() || !pullOtaSelectReleases(root, catalog)) {
+    return "Manifest invalid";
+  }
+  return nullptr;
 }
 
 String pullOtaReleaseManifestUrl(const String &version, bool prefixedTag) {
@@ -1640,60 +1629,51 @@ void pullOtaRunUpdate(const PullOtaTargetVersion &target) {
     pullOtaFail("Clock failed", "TLS blocked");
     return;
   }
-  PullOtaReleaseList catalog;
-  PullOtaReleaseSelection selection;
+  PullOtaManifest manifest;
   PullOtaManifest rollbackManifest;
-  bool rollbackFound = false;
+  String rollbackCombinationHash;
   {
-    String body;
-    if (!pullOtaFetchSignedManifest(body)) {
-      pullOtaFail("Signature failed");
+    PullOtaReleaseList catalog;
+    if (const char *error = pullOtaFetchCatalog(catalog)) {
+      pullOtaFail(error);
       return;
     }
-    if (!pullOtaParseManifest(body, catalog)) {
-      pullOtaFail("Manifest invalid");
+    PullOtaReleaseSelection selection;
+    pullOtaBuildSelectableReleases(catalog, selection);
+    if (selection.count == 0) {
+      if (target.present) {
+        pullOtaFail("Version not offered");
+        return;
+      }
+      pullOtaDraw("Newest stable", pullOtaCurrentVersion().c_str());
+      delay(2000);
       return;
     }
-  }
-  pullOtaBuildSelectableReleases(catalog, selection);
-  if (selection.count == 0) {
+    rollbackCombinationHash = pullOtaCurrentCombinationHash();
+    bool rollbackFound = false;
+    if (rollbackCombinationHash.length() > 0) {
+      rollbackFound = customBuildFetchManifest(rollbackCombinationHash, rollbackManifest);
+    } else {
+      rollbackFound = pullOtaFindCurrentRelease(catalog, rollbackManifest);
+      if (!rollbackFound) rollbackFound = pullOtaFetchCurrentReleaseManifest(rollbackManifest);
+    }
+    if (!rollbackFound) rollbackManifest = PullOtaManifest();
+    uint8_t selectedCatalogIndex = 0;
     if (target.present) {
-      pullOtaFail("Version not offered");
-      return;
+      if (!pullOtaFindTargetRelease(catalog, selection, target, &selectedCatalogIndex)) {
+        pullOtaFail("Version not offered");
+        return;
+      }
+    } else {
+      if (!pullOtaHasNewerRelease(catalog, selection)) {
+        pullOtaDraw("No newer stable", pullOtaCurrentVersion().c_str());
+        delay(1500);
+      }
+      if (!pullOtaPickRelease(catalog, selection, &selectedCatalogIndex)) return;
     }
-    pullOtaDraw("Newest stable", pullOtaCurrentVersion().c_str());
-    delay(2000);
-    return;
+    manifest = std::move(catalog.releases[selectedCatalogIndex]);
   }
-  const String rollbackCombinationHash = pullOtaCurrentCombinationHash();
-  if (rollbackCombinationHash.length() > 0) {
-    rollbackFound = customBuildFetchManifest(rollbackCombinationHash, rollbackManifest);
-  } else {
-    rollbackFound = pullOtaFindCurrentRelease(catalog, rollbackManifest);
-    if (!rollbackFound) rollbackFound = pullOtaFetchCurrentReleaseManifest(rollbackManifest);
-  }
-  if (!rollbackFound) rollbackManifest = PullOtaManifest();
-  uint8_t selectedCatalogIndex = 0;
-  if (target.present) {
-    if (!pullOtaFindTargetRelease(catalog, selection, target, &selectedCatalogIndex)) {
-      pullOtaFail("Version not offered");
-      return;
-    }
-    PullOtaManifest manifest = std::move(catalog.releases[selectedCatalogIndex]);
-    pullOtaInstall(manifest, rollbackManifest, "", rollbackCombinationHash);
-    return;
-  }
-  if (!pullOtaHasNewerRelease(catalog, selection)) {
-    pullOtaDraw("No newer stable", pullOtaCurrentVersion().c_str());
-    delay(1500);
-  }
-  if (!pullOtaPickRelease(catalog, selection, &selectedCatalogIndex)) {
-    return;
-  }
-  PullOtaManifest manifest = std::move(catalog.releases[selectedCatalogIndex]);
-  if (!pullOtaConfirmInstall(manifest)) {
-    return;
-  }
+  if (!target.present && !pullOtaConfirmInstall(manifest)) return;
   pullOtaInstall(manifest, rollbackManifest, "", rollbackCombinationHash);
 }
 
