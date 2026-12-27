@@ -95,6 +95,8 @@ async function openSource(browser, html, viewport, options = {}) {
       status = { ...status, state: 'succeeded', ssid: status.requested_ssid, connected: true,
         access_point: false, credentials_saved: true, ip: options.finalIp || '192.168.60.40', busy: false };
       if (variant === 'activation-interrupted') return route.abort('failed');
+      if (variant === 'activation-response-unavailable') return route.fulfill({ status: 503,
+        contentType: 'application/json', body: JSON.stringify({ error: 'response_unavailable' }) });
       return json({ operation_id: status.operation_id, device_id: deviceId, restarting: false });
     }
     if (request.method() === 'POST') {
@@ -169,6 +171,7 @@ async function openDestination(session, ip) {
 
 async function checkHandoffs(browser, html, label, viewport) {
   for (const options of [{}, { provisioning: true }, { mdns: false }, { variant: 'activation-interrupted' },
+    { variant: 'activation-response-unavailable' },
     { finalIp: '192.168.60.41' }, { finalIp: '192.168.60.41', useHostname: true },
     { useHostname: true }, { useHostname: true, mdnsName: 'kitchen-scale' },
     { variant: 'hostname-unavailable' }, { mdnsName: 'bad/name' }, { previousMarkup: true },
@@ -185,6 +188,9 @@ async function checkHandoffs(browser, html, label, viewport) {
       assert.equal(session.activations().length, 0);
       session.releaseTest();
       await session.page.locator('#wifi-open-scale').waitFor({ state: 'visible' });
+      if (options.variant === 'activation-response-unavailable') {
+        assert.match(await session.page.locator('#wifi-status').textContent(), /not (?:yet )?confirmed/);
+      }
       await session.page.screenshot({ path: path.join(root, '.pio.nosync', `wifi-handoff-ready-${label}-${viewport.width}.png`) });
       await openCheckDialog(session.page);
       const link = new URL(await session.page.locator('#wifi-open-scale').getAttribute('href'));
@@ -271,8 +277,8 @@ async function checkRejectedResults(browser, html, viewport) {
       await submit(session.page);
       await session.page.locator('#wifi-open-scale').waitFor({ state: 'visible' });
       const destination = await openDestination(session);
-      await destination.waitForFunction(() => document.body.textContent.includes('different scale') ||
-        document.body.textContent.includes('no longer current'));
+      await destination.waitForFunction(() => document.body?.textContent.includes('different scale') ||
+        document.body?.textContent.includes('no longer current'));
       assert.equal(await destination.locator('#wifi-status[data-tone="success"]').count(), 0);
       assert.equal(session.posts().length, 1);
       assert.deepEqual(session.errors, []);

@@ -7,6 +7,25 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
+JSON = r'''
+#include <cstring>
+#include <string>
+
+struct JsonDocument {
+  std::string value;
+  bool overflow = false;
+  bool shortWrite = false;
+  bool overflowed() const { return overflow; }
+};
+size_t measureJson(const JsonDocument &json) { return json.value.size(); }
+size_t serializeJson(const JsonDocument &json, char *bytes, size_t capacity) {
+  if (capacity != json.value.size()) return 0;
+  const size_t count = capacity - json.shortWrite;
+  memcpy(bytes, json.value.data(), count);
+  return count;
+}
+'''
+
 SERVER = r'''
 #include <algorithm>
 #include <cassert>
@@ -99,6 +118,31 @@ CASES = r'''
 #include "wifi_setup_response.h"
 #include "wifi_setup_page.h"
 
+WIFI_SEND_JSON
+
+void checkJson(int code) {
+  AsyncWebServerRequest req;
+  const auto body = std::string("{\"value\":\"") + std::string(2090, 'x') + "\"}";
+  wifiSendJson(&req, code, JsonDocument{body});
+  assert(req.response && !req.fallback);
+  auto &tcp = req.tcp;
+  tcp.stalled = false;
+  req.response->_respond(&req);
+  size_t acked = 0;
+  while (!req.response->_finished()) {
+    const auto count = tcp.sent.size() - acked;
+    assert(count && acked < body.size() + 256);
+    acked += count;
+    tcp.room += count;
+    req.response->_ack(&req, count, 0);
+  }
+  std::string expected = code == 202 ? "HTTP/1.1 202 Accepted\r\n" : "HTTP/1.1 200 OK\r\n";
+  expected += "Connection: close\r\nCache-Control: no-store\r\nAccept-Ranges: none\r\n";
+  expected += "Content-Length: " + std::to_string(body.size()) + "\r\n";
+  expected += "Content-Type: application/json\r\n\r\n" + body;
+  assert(tcp.sent == expected && acked == expected.size());
+}
+
 template<const auto &Asset>
 void transfer(const char *mime, bool noStore, int verb, uint8_t version) {
   AsyncWebServerRequest req;
@@ -133,6 +177,13 @@ void transfer(const char *mime, bool noStore, int verb, uint8_t version) {
 }
 
 int main() {
+  checkJson(200);
+  checkJson(202);
+  for (const auto &invalid : {JsonDocument{"{}", true}, JsonDocument{"{}", false, true}}) {
+    AsyncWebServerRequest failed;
+    wifiSendJson(&failed, 202, invalid);
+    assert(!failed.response && failed.fallback == 503);
+  }
   for (int verb : {HTTP_GET, HTTP_HEAD}) for (int version : {0, 1}) {
     transfer<HDS_WIFI_SETUP_SCRIPT>("application/javascript", false, verb, version);
     transfer<HDS_WIFI_SETUP_STYLE>("text/css", false, verb, version);
@@ -152,13 +203,16 @@ int main() {
 def main():
     compiler = shutil.which("g++") or shutil.which("clang++")
     assert compiler, "g++ or clang++ is required"
+    routes = (ROOT / "include/wifi_setup_routes.h").read_text(encoding="utf-8")
+    send = routes[routes.index("static void wifiSendJson("):routes.index("static bool parseWifiSetupCredentials(")]
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
+        (root / "ArduinoJson.h").write_text(JSON, encoding="utf-8")
         (root / "ESPAsyncWebServer.h").write_text(SERVER, encoding="utf-8")
         binary = root / ("response.exe" if os.name == "nt" else "response")
         subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
                         "-I", directory, "-I", str(ROOT / "include"), "-x", "c++", "-", "-o", str(binary)],
-                       input=CASES, text=True, check=True)
+                       input=CASES.replace("WIFI_SEND_JSON", send), text=True, check=True)
         subprocess.run([str(binary)], check=True)
     print("WiFi setup response bytes, flash source, short writes and stalls passed")
 

@@ -2,6 +2,7 @@
 #define WIFI_SETUP_ROUTES_H
 
 #include "wifi_setup.h"
+#include "wifi_setup_response.h"
 
 static String wifiSetupDeviceId() {
   char id[13];
@@ -40,12 +41,10 @@ static bool wifiRequestDeviceAllowed(AsyncWebServerRequest *request) {
   return false;
 }
 
-static void wifiSendJson(AsyncWebServerRequest *request, int code, JsonDocument &json) {
-  AsyncResponseStream *response = request->beginResponseStream("application/json");
-  response->setCode(code);
-  response->addHeader("Cache-Control", "no-store");
-  serializeJson(json, *response);
-  request->send(response);
+static void wifiSendJson(AsyncWebServerRequest *request, int code, const JsonDocument &json) {
+  auto *response = WifiSetupResponse::makeJson(code, json);
+  if (response) request->send(response);
+  else request->send(503, "application/json", "{\"error\":\"response_unavailable\"}");
 }
 
 static bool parseWifiSetupCredentials(JsonVariant &json, WifiCredentials &credentials,
