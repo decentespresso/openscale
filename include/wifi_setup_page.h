@@ -354,7 +354,7 @@ static const char HDS_WIFI_SETUP_SCRIPT[] PROGMEM = R"js(
       message(`Connection test succeeded for ${data.requested_ssid}. The scale is switching to that network. Open the scale link to continue.`, 'success');
     } catch (error) {
       if (deviceMismatch) return false;
-      if (!connectionInterrupted(error)) {
+      if (!connectionInterrupted(error) && error.message !== 'response_unavailable') {
         finishOperation(data);
         message('The final WiFi switch could not start. Its result is not confirmed. Reload this page before testing again.', 'error');
         return false;

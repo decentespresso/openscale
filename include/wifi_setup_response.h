@@ -1,21 +1,25 @@
 #pragma once
 
+#include <ArduinoJson.h>
 #include <ESPAsyncWebServer.h>
 #include <algorithm>
 #include <cstring>
 #include <iterator>
+#include <memory>
 #include <new>
+#include <utility>
 
 class WifiSetupResponse final : public AsyncWebServerResponse {
+  std::unique_ptr<char[]> ownedBody;
   const char *const data;
   const char *const mime;
   const bool noStore;
   bool flushPending = false;
   String head;
 
-  WifiSetupResponse(const char *type, const char *content, size_t length, bool preventCache)
+  WifiSetupResponse(int code, const char *type, const char *content, size_t length, bool preventCache)
       : data(content), mime(type), noStore(preventCache) {
-    _code = 200;
+    _code = code;
     _contentType = type;
     _contentLength = length;
     addHeader("Connection", "close");
@@ -46,9 +50,19 @@ class WifiSetupResponse final : public AsyncWebServerResponse {
 public:
   template<const auto &Asset>
   static void sendAsset(AsyncWebServerRequest *request, const char *type, bool noStore = false) {
-    auto *response = new (std::nothrow) WifiSetupResponse(type, Asset, std::size(Asset) - 1, noStore);
+    auto *response = new (std::nothrow) WifiSetupResponse(200, type, Asset, std::size(Asset) - 1, noStore);
     if (response) request->send(response);
     else request->send(503, "text/plain", "low memory, retry");
+  }
+
+  static WifiSetupResponse *makeJson(int code, const JsonDocument &json) {
+    if (json.overflowed()) return nullptr;
+    const size_t length = measureJson(json);
+    std::unique_ptr<char[]> bytes(new (std::nothrow) char[length]);
+    if (!bytes || serializeJson(json, bytes.get(), length) != length) return nullptr;
+    auto *response = new (std::nothrow) WifiSetupResponse(code, "application/json", bytes.get(), length, true);
+    if (response) response->ownedBody = std::move(bytes);
+    return response;
   }
 
   bool _sourceValid() const override {
