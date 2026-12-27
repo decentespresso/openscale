@@ -18,6 +18,7 @@
 #include <WiFi.h>
 #include <string.h>
 #include "wifi_setup_page.h"
+#include "wifi_setup_response.h"
 #include "wifi_setup_routes.h"
 
 static AsyncWebServer server(80);
@@ -57,10 +58,10 @@ void startWebServer() {
   if (!handlersRegistered) {
     registerWifiSetupRoutes(server);
     server.on("/setup/wifi.js", HTTP_GET, [](AsyncWebServerRequest *request) {
-      request->send(200, "application/javascript", HDS_WIFI_SETUP_SCRIPT);
+      WifiSetupResponse::sendAsset<HDS_WIFI_SETUP_SCRIPT>(request, "application/javascript");
     });
     server.on("/setup/wifi.css", HTTP_GET, [](AsyncWebServerRequest *request) {
-      request->send(200, "text/css", HDS_WIFI_SETUP_STYLE);
+      WifiSetupResponse::sendAsset<HDS_WIFI_SETUP_STYLE>(request, "text/css");
     });
 
     AsyncCallbackJsonWebHandler *nameHandler = new AsyncCallbackJsonWebHandler(
@@ -127,9 +128,7 @@ void startWebServer() {
         });
 #endif
     server.on("/", HTTP_GET, [](AsyncWebServerRequest *request) {
-      AsyncWebServerResponse *response = request->beginResponse(200, "text/html", HDS_WIFI_SETUP_PAGE);
-      response->addHeader("Cache-Control", "no-store");
-      request->send(response);
+      WifiSetupResponse::sendAsset<HDS_WIFI_SETUP_PAGE>(request, "text/html", true);
     });
 
     server.addMiddleware([](AsyncWebServerRequest *request, ArMiddlewareNext next) {

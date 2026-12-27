@@ -31,7 +31,9 @@ def main():
     assert web.index('server.serveStatic("/", LittleFS, "/")') < web.index('server.on("/", HTTP_GET')
     assert "return webFilesystemReady.load() && !filesystemRecoveryActive.load();" in web
     assert "#if !HDS_FEATURE_LITTLEFS" not in web
-    assert 'response->addHeader("Cache-Control", "no-store")' in web
+    response = (ROOT / "include/wifi_setup_response.h").read_text(encoding="utf-8")
+    assert 'WifiSetupResponse::sendAsset<HDS_WIFI_SETUP_PAGE>(request, "text/html", true)' in web
+    assert 'if (noStore) addHeader("Cache-Control", "no-store")' in response
     assert "while (true)" not in function_body(ota, "bool pullOtaRecoveryError() {")
     assert "pullOtaPartitionShaMatches(recoveryFirmware, esp_ota_get_running_partition())" in loader
     assert "!loaded.restore && !loaded.forwardRecovery" in loader
