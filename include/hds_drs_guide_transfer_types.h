@@ -2,6 +2,7 @@
 #define HDS_DRS_GUIDE_TRANSFER_TYPES_H
 
 #include "hds_drs_guide.h"
+#include <variant>
 
 constexpr uint8_t drsGuideCustomChoice = 4;
 constexpr uint8_t drsGuideGhostChoice = 5;
@@ -41,12 +42,14 @@ struct DrsGuideTransferStatus {
   DrsGuidePlanStep planSteps[drsGuideMaxSteps];
 };
 
-struct DrsGuideTransferPayload {
-  DrsGuideMode mode;
-  DrsGuideRecipe recipe;
-  DrsGuideGhost ghost;
-  uint8_t doseMethod;
+struct DrsGuideFree {};
+struct DrsGuideCustom {};
+struct DrsGuideDefaultDose {
+  uint8_t method;
   uint16_t doseDg;
 };
+
+using DrsGuideTransferPayload = std::variant<DrsGuideFree, DrsGuideRecipe, DrsGuideGhost,
+                                             DrsGuideCustom, DrsGuideDefaultDose>;
 
 #endif

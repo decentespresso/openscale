@@ -120,7 +120,7 @@ inline DrsWire::Error drsApplyUpload() {
     if (!payload) return Busy;
     if (deserializeJson(doc, reader, DeserializationOption::NestingLimit(6)) || reader.left ||
         !hdsDrsGuideParseTransfer(doc.as<JsonVariantConst>(), *payload) ||
-        payload->mode == DrsGuideMode::DefaultDose) return Invalid;
+        std::holds_alternative<DrsGuideDefaultDose>(*payload)) return Invalid;
   }
   return drsCommitGuide([&]() { return hdsDrsGuideApplyTransfer(*payload); });
 }

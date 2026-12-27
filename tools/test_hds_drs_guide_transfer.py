@@ -284,12 +284,15 @@ struct JsonVariant {
   uint8_t doseMethod = 0;
   uint16_t doseDg = 0;
 };
+static_assert(sizeof(DrsGuideTransferPayload) <= sizeof(DrsGuideGhost) + 8);
 bool hdsDrsGuideParseTransfer(JsonVariant input, DrsGuideTransferPayload &payload) {
-  payload.mode = input.mode;
-  payload.recipe = input.recipe;
-  payload.ghost = {"Reference", 0, 2, {0, 80}};
-  payload.doseMethod = input.doseMethod;
-  payload.doseDg = input.doseDg;
+  switch (input.mode) {
+    case DrsGuideMode::Free: payload.emplace<DrsGuideFree>(); break;
+    case DrsGuideMode::Custom: payload.emplace<DrsGuideCustom>(); break;
+    case DrsGuideMode::Recipe: payload = input.recipe; break;
+    case DrsGuideMode::Ghost: payload = DrsGuideGhost{"Reference", 0, 2, {0, 80}}; break;
+    case DrsGuideMode::DefaultDose: payload = DrsGuideDefaultDose{input.doseMethod, input.doseDg}; break;
+  }
   return input.valid;
 }
 
