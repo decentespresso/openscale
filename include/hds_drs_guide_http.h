@@ -92,15 +92,13 @@ inline bool hdsDrsGuideParseTransfer(JsonVariantConst input, DrsGuideTransferPay
   if (!hdsDrsGuideJsonInt(object["version"], drsGuideConfigVersion, drsGuideConfigVersion, version)) return false;
   const auto mode = object["mode"].as<JsonString>();
   if (mode == JsonString("recipe")) {
-    payload.mode = DrsGuideMode::Recipe;
-    return object.size() == 3 && hdsDrsGuideParseRecipe(object["recipe"], payload.recipe);
+    return object.size() == 3 && hdsDrsGuideParseRecipe(object["recipe"], payload.emplace<DrsGuideRecipe>());
   }
   if (mode == JsonString("ghost")) {
-    payload.mode = DrsGuideMode::Ghost;
-    return object.size() == 3 && hdsDrsGuideParseGhost(object["ghost"], payload.ghost);
+    return object.size() == 3 && hdsDrsGuideParseGhost(object["ghost"], payload.emplace<DrsGuideGhost>());
   }
   if (mode == JsonString("custom")) {
-    payload.mode = DrsGuideMode::Custom;
+    payload.emplace<DrsGuideCustom>();
     return object.size() == 2;
   }
   if (mode == JsonString("default_dose")) {
@@ -109,12 +107,10 @@ inline bool hdsDrsGuideParseTransfer(JsonVariantConst input, DrsGuideTransferPay
     int32_t dose;
     if (object.size() != 4 || !(espresso || method == JsonString("pour")) ||
         !hdsDrsGuideJsonInt(object["dose_dg"], 10, 1000, dose) || dose % 5) return false;
-    payload.mode = DrsGuideMode::DefaultDose;
-    payload.doseMethod = espresso;
-    payload.doseDg = static_cast<uint16_t>(dose);
+    payload = DrsGuideDefaultDose{espresso, static_cast<uint16_t>(dose)};
     return true;
   }
-  payload.mode = DrsGuideMode::Free;
+  payload.emplace<DrsGuideFree>();
   return mode == JsonString("free") && object.size() == 2;
 }
 

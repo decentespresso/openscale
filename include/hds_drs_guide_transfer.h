@@ -222,7 +222,7 @@ inline bool hdsDrsGuideQueueTransfer(DrsGuideTransferPayload *payload, uint32_t 
   portENTER_CRITICAL(&drsGuideTransferMux);
   const bool accepted = !drsApiBle && payload && drsGuideTransferShared.ready && !drsGuidePendingPayload;
   if (accepted) {
-    const bool dose = payload->mode == DrsGuideMode::DefaultDose;
+    const bool dose = std::holds_alternative<DrsGuideDefaultDose>(*payload);
     auto &activeId = dose ? drsGuideTransferShared.doseUpdateId : drsGuideTransferShared.id;
     auto &phase = dose ? drsGuideTransferShared.doseUpdatePhase : drsGuideTransferShared.phase;
     id = randomId ? randomId : 1;
@@ -249,39 +249,41 @@ inline bool hdsDrsGuideRecipeMatches(const DrsGuideRecipe &left, const DrsGuideR
 }
 
 inline bool hdsDrsGuideApplyTransfer(const DrsGuideTransferPayload &payload) {
-  switch (payload.mode) {
-    case DrsGuideMode::Recipe: {
-      for (uint8_t i = 0; i < drsGuidePresetCount; ++i) {
-        if (hdsDrsGuideRecipeMatches(payload.recipe, drsGuidePresets[i])) {
-          hdsDrsGuideChoose(drsGuidePresetChoices[i]);
-          return true;
-        }
+  if (const auto *recipe = std::get_if<DrsGuideRecipe>(&payload)) {
+    for (uint8_t i = 0; i < drsGuidePresetCount; ++i) {
+      if (hdsDrsGuideRecipeMatches(*recipe, drsGuidePresets[i])) {
+        hdsDrsGuideChoose(drsGuidePresetChoices[i]);
+        return true;
       }
-      if (!hdsDrsGuideRecipeMatches(payload.recipe, drsGuideCustomRecipe)) {
-        Preferences preferences;
-        if (!preferences.begin(drsStorageNamespace, false) ||
-            preferences.putBytes(drsGuideCustomRecipeKey, &payload.recipe, sizeof(payload.recipe)) != sizeof(payload.recipe)) {
-          return false;
-        }
-        drsGuideCustomRecipe = payload.recipe;
-      }
-      hdsDrsGuideChoose(drsGuideCustomChoice);
-      return true;
     }
-    case DrsGuideMode::Custom:
-      if (!drsGuideCustomRecipe.count) return false;
-      hdsDrsGuideChoose(drsGuideCustomChoice);
-      return true;
-    case DrsGuideMode::Ghost:
-      drsGuideGhost = payload.ghost;
-      hdsDrsGuideChoose(drsGuideGhostChoice);
-      return true;
-    case DrsGuideMode::Free:
-      hdsDrsGuideChoose(0);
-      return true;
-    case DrsGuideMode::DefaultDose:
-      return payload.doseMethod == drsBrewMode && (drsBrewMode || !drsGuideBrewChoice) &&
-        hdsDrsSetModeDose(payload.doseMethod, payload.doseDg / 10.0f);
+    if (!hdsDrsGuideRecipeMatches(*recipe, drsGuideCustomRecipe)) {
+      Preferences preferences;
+      if (!preferences.begin(drsStorageNamespace, false) ||
+          preferences.putBytes(drsGuideCustomRecipeKey, recipe, sizeof(*recipe)) != sizeof(*recipe)) {
+        return false;
+      }
+      drsGuideCustomRecipe = *recipe;
+    }
+    hdsDrsGuideChoose(drsGuideCustomChoice);
+    return true;
+  }
+  if (std::holds_alternative<DrsGuideCustom>(payload)) {
+    if (!drsGuideCustomRecipe.count) return false;
+    hdsDrsGuideChoose(drsGuideCustomChoice);
+    return true;
+  }
+  if (const auto *ghost = std::get_if<DrsGuideGhost>(&payload)) {
+    drsGuideGhost = *ghost;
+    hdsDrsGuideChoose(drsGuideGhostChoice);
+    return true;
+  }
+  if (std::holds_alternative<DrsGuideFree>(payload)) {
+    hdsDrsGuideChoose(0);
+    return true;
+  }
+  if (const auto *dose = std::get_if<DrsGuideDefaultDose>(&payload)) {
+    return dose->method == drsBrewMode && (drsBrewMode || !drsGuideBrewChoice) &&
+      hdsDrsSetModeDose(dose->method, dose->doseDg / 10.0f);
   }
   return false;
 }
@@ -295,7 +297,7 @@ inline void hdsDrsGuideServiceTransfer() {
   portEXIT_CRITICAL(&drsGuideTransferMux);
   if (!payload) return;
 
-  const bool dose = payload->mode == DrsGuideMode::DefaultDose;
+  const bool dose = std::holds_alternative<DrsGuideDefaultDose>(*payload);
   bool applied = false;
   if (available && wifiReserveExternalOperation()) {
     applied = hdsDrsGuideApplyTransfer(*payload);
