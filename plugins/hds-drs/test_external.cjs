@@ -453,8 +453,11 @@ async function test(page, url, output) {
   assert.equal(await el('#covers img[src]').count(),3);
   assert(await page.evaluate(() => [...document.images].slice(0,2).every(img => img.naturalWidth > 900)));
   await shot('library');
-  await el('.recipe').first().press('ArrowRight');
+  await page.getByRole('button',{name:/^Hoffmann 1-Cup/}).press('ArrowRight');
   assert.equal(await el('#totals b').first().textContent(), '20 g');
+  assert(await page.getByRole('button',{name:/^Kasuya 4:6/}).evaluate(node=>node===document.activeElement));
+  await page.keyboard.press('Tab');
+  assert.equal(await el(':focus').getAttribute('aria-label'),'Favorite: Kasuya 4:6');
   await click('#prev');
   await page.setViewportSize({width:320,height:568});
   await page.waitForFunction(() => document.querySelector('.recipe[aria-current=true]').getBoundingClientRect().width > 230);
@@ -473,11 +476,11 @@ async function test(page, url, output) {
   await page.evaluate(() => {
     window.flowStep = [0,10].map((flow_g_s,i) => ({timer_elapsed_ms:i*100,weight_g:i,flow_g_s,segment:0}));
   });
-  for (const ms of [0,200,400,800]) {
+  for (const ms of [0,200,400,800,1200,1600]) {
     await el('#smoothing').selectOption(String(ms));
     rates.push(await page.evaluate(() => displaySeries(window.flowStep)[1].flow_g_s));
   }
-  assert(rates[0] === 10 && rates[1] < rates[0] && rates[2] < rates[1] && rates[3] < rates[2] && rates[3] > 0);
+  assert(rates[0] === 10 && rates.every((v,i) => v > 0 && (!i || v < rates[i-1])));
   assert.deepEqual(await page.evaluate(() => {
     const point = (i, weight_g, segment = 0) => ({timer_elapsed_ms:i*100,weight_g,flow_g_s:0,segment});
     const dip = Array.from({length:31}, (_,i) => point(i, i ? 249.7 : 250));
@@ -493,7 +496,7 @@ async function test(page, url, output) {
   }), {held:true,recovered:true,sustained:[250,249.7],large:[250,249.8,249.69],gap:[250,249.9,249.8],raw:249.7});
   await page.reload();
   await click('#settings');
-  assert.equal(await el('#smoothing').inputValue(), '800');
+  assert.equal(await el('#smoothing').inputValue(), '1600');
   await click('#connectScale');
   await page.setViewportSize({width:1440,height:900});
   await page.evaluate(() => window.api = 2);

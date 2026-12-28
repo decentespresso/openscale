@@ -60,13 +60,18 @@ function toggleFavorite(button) {
   rememberDiscovery();
 }
 
+function heartButton() {
+  const button = document.createElement('button');
+  button.className = 'heart';
+  button.innerHTML = icon('heart');
+  return button;
+}
+
 function recipeFavorite(recipe) {
   $('favorite')?.remove();
   if (!recipe) return;
-  const button = document.createElement('button');
+  const button = heartButton();
   button.id = 'favorite';
-  button.className = 'heart';
-  button.innerHTML = icon('heart');
   setHeart(button,recipe);
   button.onclick = () => toggleFavorite(button);
   workspace.querySelector('.title .tools').insertBefore(button,$('edit'));

@@ -71,7 +71,7 @@ async function carouselTest({page,el,click,check}) {
   assert(Math.abs(held - middle - 180) < 2);
   await page.mouse.up();
   await settled(0);
-  await el(active).press('ArrowLeft');
+  await el(active+' .openCover').press('ArrowLeft');
   await settled(defaultCount-1);
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');

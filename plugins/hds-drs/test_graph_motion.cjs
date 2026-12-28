@@ -73,24 +73,30 @@ console.log('DRS graph cadence, status refresh, early arrival, gaps, final and r
 
 for (const folder of ['assets/wifi','external']) {
   const read = path => readFileSync(join(__dirname,path),'utf8');
-  const rate = runInNewContext([
+  const view = runInNewContext([
     read('assets/recording.js'), read('assets/ghost.js'), read(folder+'/instrument.js'),
-    `current = {};
-     shot = drsCapture({id:1},false);
-     (ms,weight,flow,step=1,segment=0)=>{
-       const f = {step,now:ms,sample_ms:ms,remaining:10000-(step===1?ms:ms-7100),flow};
-       shot.samples.push({timestamp:ms,timer_elapsed_ms:ms,weight_g:weight,segment});
-       return smoothPour(f,{seconds:10},shot.samples);
-     }`
-  ].join('\n'),{valveTime:()=>0});
-  for (let ms=0;ms<=7000;ms+=100) {
-    const pouring = ms < 4000 && ms%1000 < 500;
-    const weight = ms < 4000 ? Math.floor(ms/1000)*6 + Math.min(6,(ms%1000)*.012) : 24;
-    const shown = rate(ms,weight+(ms===3000?10:0),pouring?12:0);
-    if (ms>=2000 && ms<4000) assert(Math.abs(shown-6)<.5,ms+': '+shown);
-    if (ms>=6500) assert(shown<.05);
+    '({setSmoothing,displaySeries,practicePlan,graphRange})'
+  ].join('\n'),{live:false,onScale:folder==='assets/wifi'});
+  const signal = [0,100,300,400,500].map(ms => Object.freeze({
+    timer_elapsed_ms:ms,weight_g:ms/100,flow_g_s:ms && ms<500 ? 10 : 0,segment:Number(ms===500)
+  }));
+  for (const value of [400,1600,1800,0]) {
+    view.setSmoothing(value);
+    const series = view.displaySeries(signal);
+    const tau = value===1800 ? 1600 : value;
+    const expected = tau ? 10*(1-Math.exp(-400/tau)) : 10;
+    assert(Math.abs(series[3].flow_g_s-expected)<1e-6);
+    assert.equal(series[4].flow_g_s,0);
+    assert.equal(signal[3].flow_g_s,10);
   }
-  assert.equal(rate(7100,25,5,2,0),5);
-  assert.equal(rate(7200,26,2,2,1),2);
+  for (const rate of [2,10,20]) {
+    for (const elapsed of [0,10000,30000,65000]) {
+      const plan = view.practicePlan(rate,elapsed);
+      const range = view.graphRange([],[],{plan});
+      assert(range.duration>elapsed && range.high>=plan.weight.at(-1)[1] && range.rate>rate);
+      assert.equal(plan.weight.at(-1)[1]*10000/range.duration,rate*10);
+      assert(plan.flow.every(point=>point[1]===rate));
+    }
+  }
 }
-console.log('Guided flow smooths uneven pours and isolated bumps, then settles to zero');
+console.log('Flow smoothing, signal gaps and extending Practice references passed');
