@@ -137,8 +137,10 @@ sends the plan without starting it. **Start brew** sends the plan, tares
 the setup and waits for water. Sending a recipe other than the six presets
 replaces the scale's single **Custom** recipe.
 
-<img src="guide/recipes.png" width="320" alt="Bluetooth recipe browser with Hoffmann 1-Cup selected and the Prepare button">
-<img src="guide/pour-dashboard.png" width="320" alt="Hoffmann 1-Cup at 0:54: 80 g poured, 20 g to go and flow on pace at 3.3 g/s">
+<p>
+  <img src="guide/recipes.png" width="320" alt="Bluetooth recipe browser with Hoffmann 1-Cup selected and the Prepare button">
+  <img src="guide/pour-dashboard.png" width="320" alt="Hoffmann 1-Cup at 0:54: 80 g poured, 20 g to go and flow on pace at 3.3 g/s">
+</p>
 
 *Try this example without a scale: open the Bluetooth dashboard and choose
 **Connect > Simulator**. WiFi uses illustrated covers instead of photos.*
