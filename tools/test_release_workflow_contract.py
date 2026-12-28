@@ -6,7 +6,9 @@ import sys
 import tempfile
 import configparser
 import re
+import runpy
 import textwrap
+import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,6 +92,42 @@ def testReleaseProgramPreservation(workflow):
         for name, data in (("firmware.bin", b"FW: 3.1.16"), ("bootloader.bin", b"bootloader"),
                            ("partitions.bin", b"partitions"), ("littlefs.bin", b"filesystem")):
             assert (build / name).read_bytes() == data, name
+
+
+def testDynamicTls(config):
+    if "post:tools/ota_tls.py" not in config["env:esp32s3"]["extra_scripts"].splitlines():
+        raise AssertionError("The Arduino link must enable and verify dynamic TLS buffers")
+    verify = runpy.run_path(str(ROOT / "tools" / "ota_tls.py"))["verifyTlsMap"]
+    calls = {
+        "setup", "free", "read", "write", "send_alert_message",
+        "handshake_client_step", "handshake_server_step", "write_client_hello",
+    }
+    originals = {f"mbedtls_ssl_{name}" for name in calls}
+    wrappers = {f"__wrap_{name}" for name in originals}
+    linked = {"mbedtls_ssl_handshake"} | (originals - {"mbedtls_ssl_setup"}) | wrappers
+
+    def linkMap(names):
+        return [
+            "Discarded input sections",
+            *(f"  0x42000000  {name}" for name in wrappers),
+            "Linker script and memory map",
+            "  0x42000020  app_main",
+            *(f"  0x42000300  {name}" for name in names),
+            "OUTPUT(firmware.elf elf32-xtensa-le)",
+        ]
+
+    verify(linkMap(set()))
+    verify(linkMap(linked))
+    case = unittest.TestCase()
+    with case.assertRaisesRegex(ValueError, "incomplete"):
+        verify(linkMap(linked)[:-1])
+    with case.assertRaisesRegex(ValueError, "incomplete"):
+        verify(line for line in linkMap(linked) if "app_main" not in line)
+    with case.assertRaisesRegex(ValueError, "__wrap_mbedtls_ssl_setup"):
+        verify(linkMap(originals))
+    for missing in wrappers:
+        with case.assertRaisesRegex(ValueError, missing):
+            verify(linkMap(linked - {missing}))
 
 
 def main():
@@ -301,13 +339,16 @@ def main():
         raise AssertionError("PlatformIO Core must be pinned exactly")
     config = configparser.ConfigParser(interpolation=None)
     config.read(PLATFORMIO_CONFIG, encoding="utf-8")
+    testDynamicTls(config)
     tlsSettings = {
+        "CONFIG_MBEDTLS_SSL_PROTO_DTLS=n",
+        "CONFIG_MBEDTLS_DYNAMIC_BUFFER=y",
         "CONFIG_MBEDTLS_ASYMMETRIC_CONTENT_LEN=y",
         "CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=16384",
         "CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=4096",
     }
     if not tlsSettings.issubset(config["env:esp32s3"]["custom_sdkconfig"].splitlines()):
-        raise AssertionError("OTA TLS must retain 16 KiB receive and 4 KiB transmit records")
+        raise AssertionError("OTA TLS requires dynamic 16 KiB receive and 4 KiB transmit buffers with DTLS off")
     if "${env:esp32s3.custom_sdkconfig}" not in config["env:esp32s3-pm-capable"]["custom_sdkconfig"].splitlines():
         raise AssertionError("PM-capable builds must inherit the stock TLS settings")
     dependencies = tuple(
