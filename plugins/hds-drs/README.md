@@ -81,12 +81,17 @@ recipe's planned rate. It shares the tolerance set in
 zero flow counts as too slow. A missing sample is not a zero: the bar
 keeps its target but the marker and sound pause until readings resume.
 
-For timed pours, **Flow** estimates the weight trend over the last two
-seconds. It takes the median of rates between readings at least half a
-second apart, so a single bump has less influence. Until then it uses
-the scale's shorter estimate. The number and pace cues use the selected
-smoothing, with a faster return to zero. A new step, valve hold or gap
-resets the estimate. The original readings are saved unchanged.
+In timed pours and Practice, the blue curve, **Flow** and the pace cues
+use the same readings. The scale estimates flow from up to 700 ms of
+weight data. **Settings > Dashboard flow smoothing** adds an exponential
+filter (0.4 s by default, adjustable in 0.2 s steps up to 1.6 s).
+Select **Off** to see the scale's estimate directly. A gap resets the filter.
+The original readings are saved unchanged.
+
+In **Pour-over > Practice**, the dashed blue line marks your chosen flow.
+The dashed green line shows the weight at that rate since the timer
+started. At 10 g/s it reaches 100 g at 10 seconds. The pace bar and sounds
+use your Practice tolerance in g/s, not the recipe percentage.
 
 Scale controls stay visible but disabled until the dashboard receives
 the connected scale's settings. BLE also supports the espresso ratio and
@@ -94,19 +99,21 @@ target switch. Sound and flow smoothing remain available offline.
 
 On either dashboard, open **Settings > Sound & brew cues** or tap the bell during
 a brew. Step sounds and vibration start off. Enable either and use **Test step cue**
-to check your device. A short high note marks a pour, a lower note marks
-a wait, and two notes mark drawdown or the end of recording. Vibration
+to check your device. A short high note marks a pour. A lower note sounds
+as soon as the recipe shows **Reached**, even with time left on the clock.
+An ordinary wait immediately afterward stays silent. Timed instructions
+such as a swirl still get their cue. Two notes mark drawdown or the end of recording. Vibration
 uses short, long and double pulses. The browser remembers these settings.
 For sound, start the brew from the dashboard or open Brew cues in this tab
 first. Not all devices support vibration.
 
-**Pour pace** is a separate, optional sound for timed recipe pours. Use
+**Pour pace** is a separate, optional sound for timed recipe pours and Practice. Use
 **Too slow** to hear the rising chimes (pour faster) or **Too fast** for
 the falling chimes (ease off). Volume and tolerance are adjustable.
-**Target** is the water to add in this step divided by its planned
+In recipes, **Target** is the water to add in this step divided by its planned
 pour time, excluding rests and valve holds. A 60 g pour over 10 seconds
 stays at 6 g/s even after a slow start. The dashboard waits
-0.8 seconds outside the tolerance (default ±10%) before sounding and
+0.4 seconds outside the tolerance (default ±10% for recipes) before sounding and
 repeats at most once every 2.5 seconds. It goes quiet on pace, at the
 target, during rests, or when there is no fresh measurement.
 
@@ -133,10 +140,11 @@ and 3,096 more static RAM bytes than the same build with WiFi, web server,
 WebSocket and LittleFS but no plugin. The firmware image grew by 57,328
 bytes. The plugin budgets are 64 KiB of flash and 3.5 KiB of static RAM.
 
-With illustrated covers, the main DRS-only filesystem test used 112
-non-erased 4 KiB blocks (448 KiB), including the launcher and gzip copies.
-That fills the plugin estimate. The default apps alone used 100 blocks
-(400 KiB); both together used 210 (840 KiB). Recheck after changes.
+The host LittleFS test for the main DRS dashboard used 114 of 384
+4 KiB blocks (456 KiB), including the launcher and gzip copies. The
+512 KiB plugin estimate leaves 56 KiB of headroom. The default apps
+alone used 107 blocks (428 KiB); the stock image used 219 (876 KiB).
+Recheck after changes.
 These estimates do not change the partition layout or measure runtime heap.
 
 After editing shared dashboard sources in `external/`, run
@@ -196,7 +204,8 @@ selection intact. Only a compatible, complete pour-over Ghost offers
 **Recipes** includes six scale presets, 45 more pour-overs, six
 manual espresso profiles and up to 32 personal recipes. Search by recipe,
 brewer or author. Switch from the carousel to a grid or a compact list.
-Use the heart in the recipe toolbar, grid or list to mark a favorite.
+Use the heart next to the recipe name in the carousel, or in the recipe
+toolbar, grid or list, to mark a favorite.
 **Recent** lists recipes from saved brews, newest first. Choose your
 brewers under **My gear** and use the pencil
 to edit them. Favorites, gear, view and filters stay in this browser on

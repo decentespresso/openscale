@@ -65,10 +65,9 @@ async function checkPace(page) {
     try {
       brewAids.run(true);
       sample(0,8);
-      sample(500,8);
-      sample(799,8);
-      sample(800,8);
-      for (let t=1300;t<=3300;t+=500) sample(t,8);
+      sample(399,8);
+      sample(400,8);
+      for (let t=900;t<=2900;t+=500) sample(t,8);
       sample(3400,9);
       sample(3900,9);
       sample(4400,9);
@@ -87,7 +86,7 @@ async function checkPace(page) {
       return {alerts,played:paceLog};
     } finally { performance.now = now; }
   });
-  assert.deepEqual(result.alerts,[800,3300,7800]);
+  assert.deepEqual(result.alerts,[400,2900,7400]);
   assert.deepEqual(result.played.map(p=>p.notes),[[50,79],[50,79],[79,50]]);
   assert(result.played.every(p=>p.stopped && p.volume===1));
   assert.deepEqual(await page.evaluate(()=>{
@@ -133,30 +132,6 @@ async function checkPace(page) {
   assert.deepEqual(views.resumed,[true,true,'On pace','Target 5.0 g/s']);
   assert.equal(views.reached[0],false);
   assert.deepEqual(views.tones,[[50,79]]);
-  const rates = await page.evaluate(()=>{
-    const step = {seconds:10,target_dg:600};
-    const measure = (points,remaining)=>{
-      const f = {guide:4,phase:2,trun:1,now:3000,sample_ms:3000,target:60,remaining,flow:0};
-      return [guidedFlow(f,step,points),pourRate({...f,step:1,weight:points.at(-1).weight_g},{steps:[step]})];
-    };
-    const pulses = (interval,gap=false)=>{
-      return Array.from({length:3000/interval+1},(_,i)=>{
-        const t = i*interval;
-        const mass = Math.floor(t/1000)*6 + Math.min(6,(t%1000)*.012);
-        return {timestamp:t,timer_elapsed_ms:t,weight_g:mass,segment:gap && t===3000 ? 1 : 0};
-      });
-    };
-    const uneven = [[800,4],[1200,8],[1700,8.2],[2070,12.2],[2550,11.9],[3000,17]]
-      .map(([timestamp,weight_g])=>({timestamp,timer_elapsed_ms:timestamp,weight_g,segment:0}));
-    const bumps = [100,200,500].flatMap(interval=>[0,interval,2000].map(age=>{
-      const points = pulses(interval).map(p=>({...p,weight_g:p.timestamp*.006}));
-      points.at(-1-age/interval).weight_g += 10;
-      return measure(points,7000)[0].toFixed(1);
-    }));
-    return [measure(pulses(100),7000),measure(pulses(500),7000),measure(pulses(500),9500),
-      measure(pulses(100,true),7000),measure(uneven,7000)[0].toFixed(1),bumps];
-  });
-  assert.deepEqual(rates,[[6,6],[6,6],[0,6],[0,6],'4.8',Array(9).fill('6.0')]);
 }
 
 async function checkGuidePreview(page) {
@@ -193,6 +168,134 @@ async function checkGuidePreview(page) {
   assert(result.after.pace && result.after.progress>0);
   assert.equal(result.after.labels[2],'0:24');
   assert.equal(result.after.labels[5],'0:01.0');
+}
+
+async function checkTargetCue(page) {
+  const views = await page.evaluate(()=>{
+    const recipe = defaults.find(r=>r.name==='Hoffmann 1-Cup');
+    current = {mode:'Recipes',recipe,plan:recipePlan(recipe)};
+    connected = true;
+    shot = drsCapture({id:42},false);
+    const base = {id:42,mode:0,phase:2,guide:4,step:1,target:50,trun:1,origin_ms:0,timer_start_ms:0,flow:5};
+    mountGauge(base);
+    showInstrument(true);
+    brewAids.unlock();
+    let tones = aidLog.tones.length, pulses = aidLog.vibrations.length;
+    const read = (ms,weight,changes={})=>{
+      renderFrame({...base,weight,now:ms,sample_ms:ms,remaining:60000-ms,...changes});
+      return [$('paceStatus').textContent,aidLog.tones.slice(tones),aidLog.vibrations.slice(pulses)];
+    };
+    read(5000,25,{remaining:5000});
+    const overshot = read(8200,50.2,{remaining:1800,over:true});
+    const swirl = read(10000,50.2,{step:2,guide:5,target:0,remaining:35000});
+    tones = aidLog.tones.length;
+    pulses = aidLog.vibrations.length;
+    Object.assign(base,{step:3,target:100,flow:6.7});
+    const before = read(57000,99.9);
+    const reached = read(57100,100);
+    const dip = read(57200,99.9);
+    const repeat = read(57300,100.2,{over:true,status:true});
+    const wait = read(60000,100.2,{step:4,guide:5,target:0,remaining:10000});
+    const pour = read(70000,100.2,{step:5,target:150,remaining:10000});
+    const flagged = read(78000,149.9,{step:5,target:150,remaining:2000,reached:true});
+    return {overshot,swirl,before,reached,dip,repeat,wait,pour,flagged};
+  });
+  assert.deepEqual(views.overshot,['Reached',[740,440],[80,150]]);
+  assert.deepEqual(views.swirl.slice(1),[[740,440,440],[80,150,150]]);
+  assert.deepEqual(views.before.slice(1),[[740],[80]]);
+  assert.deepEqual(views.reached,['Reached',[740,440],[80,150]]);
+  assert.deepEqual(views.dip,views.reached);
+  assert.deepEqual(views.repeat,views.reached);
+  assert.deepEqual(views.wait.slice(1),views.reached.slice(1));
+  assert.deepEqual(views.pour.slice(1),[[740,440,740],[80,150,80]]);
+  assert.deepEqual(views.flagged,['Reached',[740,440,740,440],[80,150,80,150]]);
+}
+
+async function checkRecipeFlow(page) {
+  const views = await page.evaluate(()=>{
+    const recipe = defaults.find(r=>r.name==='Chemex 3-Cup');
+    current = {mode:'Recipes',recipe,plan:recipePlan(recipe)};
+    practice = null;
+    shot = drsCapture({id:42},false);
+    const f = {id:42,mode:0,phase:2,guide:4,step:1,target:100,trun:1,origin_ms:0,timer_start_ms:0,interval:100};
+    mountGauge(f);
+    showInstrument(true);
+    return [400,1600].map(tau=>{
+      setSmoothing(tau);
+      shot.samples = [];
+      for (let ms=0;ms<=1500;ms+=100) {
+        const weight = ms/150, flow = ms<1200 ? 6.67 : 9.5;
+        shot.samples = [...shot.samples,{timestamp:ms,timer_elapsed_ms:ms,weight_g:weight,flow_g_s:flow,segment:0}];
+        renderFrame({...f,now:ms,sample_ms:ms,remaining:15000-ms,weight,flow});
+      }
+      const blue = displaySeries(shot.samples).at(-1).flow_g_s;
+      return [blue.toFixed(1),$('flow').textContent,$('paceStatus').textContent];
+    });
+  });
+  assert.deepEqual(views,[['8.5','8.5','Too fast'],['7.3','7.3','On pace']]);
+  await page.evaluate(()=>setSmoothing(400));
+}
+
+async function checkPracticePace(page) {
+  const result = await page.evaluate(()=>{
+    const now = performance.now;
+    let ms = 0, grams = 0;
+    performance.now = ()=>ms;
+    try {
+      connected = true;
+      targets = {...targets,flow:{enabled:true,target:10,tolerance:2}};
+      current = {mode:'Practice'};
+      practice = makeDrsFlowPractice(targets.flow);
+      shot = drsCapture({id:42},false);
+      plottedId = shot.id;
+      const base = {id:42,mode:0,phase:2,step:0,trun:1,origin_ms:0,timer_start_ms:0,interval:100};
+      mountGauge(base);
+      showInstrument(true);
+      brewAids.unlock();
+      const read = ()=>[$('paceStatus').textContent,$('flow').textContent,paceLog.length];
+      const pour = (seconds,rate)=>{
+        for (let i=0;i<seconds*10;i++) {
+          ms += 100;
+          grams += rate/10;
+          const sample = {timestamp:ms,timer_elapsed_ms:ms,weight_g:grams,flow_g_s:rate,segment:0};
+          shot.samples = [...shot.samples,sample];
+          renderFrame({...base,now:ms,sample_ms:ms,weight:grams,flow:rate});
+          const blue = displaySeries(shot.samples).at(-1).flow_g_s;
+          if ($('flow').textContent!==blue.toFixed(1)) throw Error('Meter and chart disagree');
+          const expected = blue<8 ? 'slow' : blue>12 ? 'fast' : 'right';
+          if ($('livePace').dataset.pace!==expected) throw Error('Pace and chart disagree');
+        }
+        return read();
+      };
+      for (ms=0;ms<=1500;ms+=100)
+        renderFrame({...base,now:ms,id:0,phase:0,trun:0,start:2,flow:0,weight:0});
+      const waiting = [!$('reference').hidden,$('reference').textContent,paceLog.length,current.graph.plan];
+      ms = 0;
+      const steady = pour(4,10);
+      const wide = pour(4,11.5);
+      const stopped = pour(2,0);
+      const inBand = pour(4,10);
+      const fast = pour(2,15);
+      const missing = {...base,now:ms+500,weight:grams,sample_ms:null,flow:0};
+      renderFrame(missing);
+      const gap = read();
+      const trace = displaySeries(shot.samples).map(p=>p.flow_g_s);
+      shot = {...shot,samples:shot.samples.map(p=>({...p}))};
+      renderFrame({...missing,phase:3,trun:0,seconds:16,result:{average_flow_g_s:9.75,peak_flow_g_s:15}});
+      return {waiting,steady,wide,stopped,inBand,fast,gap,notes:paceLog.map(p=>p.notes),
+        same:displaySeries(shot.samples).every((p,i)=>p.flow_g_s===trace[i]),
+        raw:shot.samples.at(-1).flow_g_s,hidden:$('livePace').hidden};
+    } finally { performance.now = now; }
+  });
+  assert.deepEqual(result.waiting,[true,'Ideal',0,{durationMs:30000,weight:[[0,0],[30000,300]],flow:[[0,10],[30000,10]]}]);
+  assert.deepEqual(result.steady,['On pace','10.0',0]);
+  assert.deepEqual(result.wide,['On pace','11.5',0]);
+  assert.deepEqual(result.stopped,['Too slow','0.1',1]);
+  assert.deepEqual(result.inBand,['On pace','10.0',1]);
+  assert.deepEqual(result.fast,['Too fast','15.0',2]);
+  assert.equal(result.gap[0],'No data');
+  assert.deepEqual(result.notes,[[50,79],[79,50]]);
+  assert(result.same && result.hidden && result.raw===15);
 }
 
 async function configure({page,el,click,shot}) {
@@ -251,6 +354,9 @@ async function configure({page,el,click,shot}) {
   await el('#picker').waitFor();
   if (wifi) await el('#connect.online').waitFor();
   await checkGuidePreview(page);
+  await checkRecipeFlow(page);
+  await checkTargetCue(page);
+  await checkPracticePace(page);
   await page.reload();
   await el('#picker').waitFor();
   if (await page.evaluate(()=>onScale)) await el('#connect.online').waitFor();

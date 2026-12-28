@@ -8,15 +8,40 @@ module.exports = async function discoveryTest({page, el, click, shot, check}) {
   const names = () => el('.resultName strong').allTextContents();
   const wifi = await page.evaluate(() => onScale);
   assert.equal(await el('#carousel').getAttribute('aria-pressed'),'true');
+  const heart = el('.deck .heart');
+  await el('#picker').selectOption({label:'Hoffmann 1-Cup'});
+  await click('#nextRecipe');
+  assert.equal(await heart.getAttribute('aria-label'),'Favorite: Kasuya 4:6');
+  await click('#prev');
   await search('James Hoffmann');
   assert.deepEqual(await el('#picker option').allTextContents(),['Hoffmann 1-Cup']);
-  assert.equal(await el('.deck .heart').count(),0);
-  await click('#prepare');
+  assert.equal(await heart.count(),1);
+  assert.equal(await heart.getAttribute('aria-label'),'Favorite: Hoffmann 1-Cup');
+  for (const width of [1440,390,320]) {
+    await page.setViewportSize({width,height:width===320 ? 568 : 900});
+    if (!wifi) await el('.recipe .hasPhoto').waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    assert(await heart.evaluate(button=>{
+      const card = button.closest('.recipe');
+      const box = card.getBoundingClientRect();
+      const name = card.querySelector('strong').getBoundingClientRect();
+      const heart = button.getBoundingClientRect();
+      return name.right < heart.left && heart.top < name.bottom && name.top < heart.bottom &&
+        heart.right < box.right && heart.bottom < box.bottom && heart.width >= 44 && heart.height >= 44;
+    }), 'Carousel heart at '+width);
+  }
+  await heart.click();
+  assert.equal(await heart.getAttribute('aria-pressed'),'true');
+  await el('.openCover').press('Enter');
   assert.equal(await el('#back + #favorite + #edit').count(),1);
   assert.equal(await el('#favorite').getAttribute('aria-label'),'Favorite: Hoffmann 1-Cup');
-  await click('#favorite');
   assert.equal(await el('#favorite').getAttribute('aria-pressed'),'true');
+  await click('#favorite');
+  assert.equal(await el('#favorite').getAttribute('aria-pressed'),'false');
+  await click('#favorite');
   await click('#back');
+  assert.equal(await heart.getAttribute('aria-pressed'),'true');
+  await page.setViewportSize(initial);
   await search('  hario  Kurasu switch ');
   assert.deepEqual(await el('#picker option').allTextContents(),['Switch on Ice']);
   await click('#grid');
@@ -47,6 +72,14 @@ module.exports = async function discoveryTest({page, el, click, shot, check}) {
     assert.equal(await el('#shelf').evaluate(n=>getComputedStyle(n).gridTemplateColumns.split(' ').length),columns);
     assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth &&
       [...document.querySelectorAll('.openRecipe,.amounts,.browseBar')].every(n=>n.scrollWidth<=n.clientWidth+1)));
+    assert(await el('.result').evaluateAll(cards=>cards.every(card=>{
+      const rect = selector=>card.querySelector(selector)?.getBoundingClientRect();
+      const art = rect('.art'), name = rect('.resultName'), amounts = rect('.amounts');
+      const heart = rect('.heart'), plot = rect('.plot');
+      return heart.bottom < name.top && name.left > art.left && name.right < art.right &&
+        name.bottom < amounts.top && amounts.bottom < art.bottom && amounts.right < art.right &&
+        (!plot || plot.bottom <= name.top && plot.right <= heart.left);
+    })), 'Grid overlay at '+width);
     if (width === 390) await shot('grid-phone');
   }
   await scope('favorites');
@@ -83,8 +116,10 @@ module.exports = async function discoveryTest({page, el, click, shot, check}) {
   await scope('favorites');
   await el('.heart').first().click();
   assert.deepEqual(await names(),['Switch on Ice']);
-  await click('.heart');
+  await click('#carousel');
+  await heart.press('Space');
   assert.equal(await el('.noResults h2').textContent(),'No favorites yet');
+  assert(await el('#resetSearch').evaluate(node=>node===document.activeElement));
   await scope('all');
   await click('#carousel');
   await page.evaluate(()=>localStorage.setItem(discoveryKey,JSON.stringify({

@@ -122,8 +122,8 @@ function syncScaleSettings(initial = false) {
 }
 
 function settings() {
-  const options = [...smoothingLevels].map(([ms,name]) =>
-    `<option value="${ms}" ${ms === smoothingMs ? 'selected' : ''}>${name} · ${ms ? ms+' ms' : 'Scale value'}</option>`).join('');
+  const options = smoothingLevels.map(ms =>
+    `<option value="${ms}" ${ms === smoothingMs ? 'selected' : ''}>${ms ? ms/1000+' s' : 'Off'}${ms === 400 ? ' · Default' : ''}</option>`).join('');
   const dose = (key,name) => `<form id="${key}Form">${number(key,name+' dose (g)','',1,100,0.5)}<button>Save</button></form>`;
   modal('Settings', `<div class="stack">${action('cueSettings','bell','Sound &amp; brew cues',true)}
     <label>Dashboard flow smoothing<select id="smoothing">${options}</select></label>

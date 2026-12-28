@@ -243,10 +243,12 @@ function showCarousel(recipes, openRecipe) {
     group('Manual espresso',isEspresso) + group('My recipes',r => !defaults.includes(r));
   $('shelf').innerHTML = `<div class="deck" role="region" aria-roledescription="carousel" aria-label="Recipes">
       <div id="covers">${recipes.map((r, i) =>
-        `<button class="recipe" data-i="${i}">
+        `<div class="recipe" role="group" data-i="${i}">
+          <button class="openCover" aria-labelledby="coverName${i} coverInfo${i}"></button>
           ${recipeArt(r, false, i)}
-          <span class="caption"><small>${recipeCaption(r)}</small>
-          <strong>${esc(r.name)}</strong></span></button>`).join('')}</div>
+          <span class="caption"><small id="coverInfo${i}">${recipeCaption(r)}</small>
+            <span class="coverTitle"><strong id="coverName${i}">${esc(r.name)}</strong></span>
+          </span></div>`).join('')}</div>
       <div class="paging">${action('prev','arrow-left','Previous recipe')}
         <select id="picker" aria-label="Choose recipe">${options}</select>
         <span id="position" aria-live="polite"></span>${action('nextRecipe','arrow-right','Next recipe')}</div>
