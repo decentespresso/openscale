@@ -44,7 +44,9 @@ jobs:
   public-key-header-platforms:
     strategy:
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["macos-latest"]') }}
+        os: >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.commit == ''
+          && '["macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
