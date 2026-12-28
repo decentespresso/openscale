@@ -112,7 +112,7 @@ function renderFrame(f) {
   const closing = valve && f.remaining > (step.seconds - valve) * 1000;
   if (connected && live) {
     if (done || f.guide === 6) brewAids.cue('end');
-    else if (f.phase === 2 && f.step) brewAids.cue(closing ? 'valve' : f.step, closing || f.guide === 5);
+    else if (!guided && f.phase === 2 && f.step) brewAids.cue(f.step, f.guide === 5);
     brewAids.run(!done);
   }
   const samples = f.id && shot?.id === f.id ? shot.samples : [];
@@ -124,13 +124,11 @@ function renderFrame(f) {
   const free = drsWeightTarget(targets.pour, f.dose_g || f.pour);
   const target = ghost ? comparison : done && recipe ? water(recipe) : f.mode || recipe || f.guide ? f.target || null :
     waterTarget ?? free?.target_g;
-  const tip = !done && f.sample_ms != null && latest?.timestamp === f.sample_ms ?
+  const recent = latest && drsElapsed(f.now,latest.timestamp) <= 3 * (f.interval ?? 100);
+  const tip = !done && latest && (latest.timestamp === f.sample_ms || f.status && recent) ?
     displaySeries(samples).at(-1) : null;
   const weight = tip?.weight_g ?? f.weight;
-  const timed = guided && step?.seconds && f.guide === 4 && f.trun && !closing;
-  if (!timed) current.pour = null;
-  const flow = done ? f.result.average_flow_g_s : timed ? smoothPour(f,step,samples) :
-    guided ? f.flow : tip?.flow_g_s ?? f.flow;
+  const flow = done ? f.result.average_flow_g_s : tip?.flow_g_s ?? f.flow;
   const difference = practice ? flow - targets.flow.target : target == null ? null : weight - target;
   const score = practice?.update(samples);
   const sign = n => (n > 0 ? '+' : '') + n.toFixed(1);
@@ -146,7 +144,8 @@ function renderFrame(f) {
   $('delta').classList.toggle('inRange', difference != null && Math.abs(difference) <=
     (practice ? targets.flow.tolerance : recipe || f.mode ? 2 : targets.pour.below));
   $('instrument').classList.toggle('guided',guided);
-  $('livePace').hidden = !guided;
+  $('livePace').hidden = !guided && (!practice || done);
+  if (practice && !done) showPracticePace(f,flow,recent);
   if (guided && draining) {
     $('stepLabel').textContent = 'All steps complete';
     if ($('cue').textContent !== 'Drawdown') $('cue').textContent = 'Drawdown';
@@ -181,50 +180,13 @@ function renderFrame(f) {
   $('done').hidden = !done;
   if (done) showRecovery();
   const targetG = ghost || practice || f.guide ? null : target;
-  const plan = recipe ? current.plan : f.mode ? espressoPace(f, targetG, current.paceSeconds) : null;
+  const plan = practice ? practicePlan(targets.flow.target, elapsed) :
+    recipe ? current.plan : f.mode ? espressoPace(f, targetG, current.paceSeconds) : null;
   current.graph = { recipe, plan, targetG };
   $('reference').hidden = !ghost && !plan;
   $('reference').classList.toggle('both', !!(ghost || plan?.flow.length));
-  $('reference').textContent = ghost ? 'Ghost' : recipe ? 'Plan' : 'Est. pace ' + current.paceSeconds + ' s';
+  $('reference').textContent = practice ? 'Ideal' : ghost ? 'Ghost' : recipe ? 'Plan' : 'Est. pace ' + current.paceSeconds + ' s';
   updateGraph(samples, done, f.interval);
-}
-
-function smoothPour(f,step,samples) {
-  const last = samples.at(-1);
-  const prior = current.pour;
-  const key = shot?.[drsCaptureKey];
-  const same = last && prior && prior.key === key && prior.step === f.step && prior.segment === last.segment;
-  if (!last || f.sample_ms !== last.timestamp) {
-    return same && drsElapsed(f.now,prior.at) <= (f.interval ?? 100)*3 ? prior.flow : f.flow;
-  }
-  const dt = same && drsElapsed(last.timestamp,prior.at);
-  if (same && !dt) return prior.flow;
-  const rate = guidedFlow(f,step,samples);
-  const tau = rate ? smoothingMs : smoothingMs/2;
-  const flow = dt && tau ? rate + (prior.flow-rate)*Math.exp(-dt/tau) : rate;
-  current.pour = { key, step:f.step, segment:last.segment, at:last.timestamp, flow };
-  return flow;
-}
-
-function guidedFlow(f,step,samples) {
-  const last = samples.at(-1);
-  const age = drsElapsed(f.now,last.timestamp);
-  const elapsed = (step.seconds - valveTime(step)) * 1000 - f.remaining - age;
-  const rates = [];
-  for (let i = samples.length - 2; i >= Math.max(0,samples.length - 24); --i) {
-    const point = samples[i];
-    const span = drsElapsed(last.timestamp,point.timestamp);
-    if (span > 2000 || span > elapsed || !drsSamplesContinuous(point,samples[i+1])) break;
-    for (let j = samples.length - 1; j > i; --j) {
-      const dt = drsElapsed(samples[j].timestamp,point.timestamp);
-      if (dt < 500) break;
-      rates.push((samples[j].weight_g - point.weight_g) * 1000 / dt);
-    }
-  }
-  if (!rates.length) return f.flow;
-  rates.sort((a,b)=>a-b);
-  const mid = rates.length / 2;
-  return Math.max(0,(rates[Math.floor(mid)] + rates[Math.ceil(mid)-1]) / 2);
 }
 
 function pourRate(f, recipe) {
@@ -239,6 +201,11 @@ function pourRate(f, recipe) {
   return (step.target_dg - (previous?.target_dg ?? 0)) / 10 / duration;
 }
 
+function practicePlan(rate, elapsed = 0) {
+  const durationMs = Math.max(30000, Math.ceil((elapsed + 1000) / 10000) * 10000);
+  return { durationMs, weight: [[0, 0], [durationMs, rate * durationMs / 1000]], flow: [[0, rate], [durationMs, rate]] };
+}
+
 function espressoPace(f, targetG, seconds) {
   if (!targetG || !seconds) return null;
   const start = f.first_drop_ms == null || f.timer_start_ms == null ? 0 : Math.max(0, f.first_drop_ms - f.timer_start_ms);
@@ -247,13 +214,13 @@ function espressoPace(f, targetG, seconds) {
 }
 
 const smoothingKey = 'sofronio.flow-smoothing-ms';
-const smoothingLevels = new Map([[0,'Off'], [200,'Light'], [400,'Normal'], [800,'Strong']]);
+const smoothingLevels = Array.from({length:9}, (_,i) => i * 200);
 let smoothingMs = 400;
 let displayCache = new WeakMap();
 let liveDisplay;
 
 function setSmoothing(value) {
-  if (!smoothingLevels.has(value)) return;
+  if (!smoothingLevels.includes(value)) return;
   smoothingMs = value;
   displayCache = new WeakMap();
   liveDisplay = null;
@@ -337,7 +304,7 @@ function drawGraph(now = performance.now()) {
 
 function graphRange(series, ghost, { recipe, plan, targetG }, fraction = 1) {
   let duration = Math.max(30000, plan?.durationMs || 0);
-  const goal = recipe ? water(recipe) : targetG;
+  const goal = recipe ? water(recipe) : targetG ?? plan?.weight.at(-1)?.[1];
   const base = goal ? goal * (recipe && plan ? 1.08 : 1.25) : 40;
   let min = 0, max = base;
   let peak = recipe ? 12 : 4;
@@ -566,7 +533,7 @@ function makePourChimes(report) {
       if (!preview) stop();
       direction = preview ? null : key;
       since = now;
-    } else if (now-since >= 800 && now-lastTone >= 2500 && audio?.state === 'running') {
+    } else if (now-since >= 400 && now-lastTone >= 2500 && audio?.state === 'running') {
       play(audio,key,volume);
       lastTone = now;
     }
@@ -597,6 +564,9 @@ function makeBrewAids() {
     $('liveCues')?.classList.toggle('enabled',on('sound') || on('vibration') || on('pace'));
     if (!dialog?.open) return;
     $('paceOptions').hidden = !on('pace');
+    const training = live ? practice : mode === 'Practice';
+    $('cue-tolerance').parentElement.hidden = !!training;
+    $('paceState').textContent = !available.pace ? 'Unavailable' : training ? '±' + targets.flow.tolerance + ' g/s' : '';
     for (const name of Object.keys(levels)) {
       const value = (name === 'tolerance' ? '±' : '') + levels[name] + '%';
       $(name+'Value').textContent = value;
@@ -761,11 +731,10 @@ function makeBrewAids() {
   return {
     open, run, unlock,
     get tolerance() { return levels.tolerance/100; },
-    pace(target,flow,quiet=false) {
-      const limit = target * this.tolerance;
+    pace(target,flow,limit=target*this.tolerance) {
       const state = !target ? 'hold' : flow < target-limit ? 'slow' : flow > target+limit ? 'fast' : 'right';
       if (on('pace') && visible && running && levels.volume) {
-        const alert = !quiet && (state === 'slow' || state === 'fast');
+        const alert = state === 'slow' || state === 'fast';
         chimes.update(audio,alert ? state : null,levels.volume);
       }
       return state;

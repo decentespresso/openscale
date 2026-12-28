@@ -160,9 +160,10 @@ deadlines, not the final water mass. The external dashboard compares that
 mass to the recipe total within 2 g. Timer seconds are the difference of
 two whole-second clock readings, not a millisecond sample timestamp.
 OLED, WiFi and BLE share the scale's 700 ms flow regression window.
-Settings > Dashboard flow smoothing controls an additional display filter
-on this browser only: Off (scale value), Light (200 ms), Normal (400 ms,
-default) or Strong (800 ms). Times are exponential smoothing time constants.
+Settings > Dashboard flow smoothing controls an additional browser filter:
+Off (scale value) or 0.2 to 1.6 seconds in 0.2-second increments, default
+0.4 seconds. The blue curve, flow number and pace alerts use the same
+exponentially smoothed value. Alerts require 0.4 seconds outside tolerance.
 The display holds dips of at most 0.3 g for less than 3 s. Larger or
 sustained decreases reveal the original samples. Neither filter changes
 recordings, exports, practice scores, scale commands or the final result.

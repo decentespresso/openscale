@@ -1,7 +1,7 @@
 .brand svg { width:38px; height:40px; margin-right:8px; color:var(--green); stroke-width:2.6 }
 .brand span { color:var(--green) }
 #connect.online svg,#liveState::before { animation:pulse 2.4s ease-in-out infinite }
-button:active:not(:disabled,.recipe) { transform:scale(.97) }
+button:active:not(:disabled,.openCover) { transform:scale(.97) }
 dialog[open] { animation:arrive .24s ease-out }
 dialog::backdrop { backdrop-filter:blur(4px) }
 #workspace > :is(.setup,.preparation,#editForm,#discovery) { animation:arrive .35s cubic-bezier(.16,.76,.32,1) }
@@ -120,9 +120,23 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 #shelf.grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:20px }
 .result { position:relative; min-width:0 }
 .openRecipe { width:100%; text-align:left; height:100%; padding:0; overflow:hidden; color:var(--ink) }
-.grid .openRecipe { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr auto; align-items:start; gap:10px }
-.result .art { position:relative; aspect-ratio:3/2; border-radius:6px 6px 0 0; align-items:center }
-.result .plot { width:68%; height:53%; margin:0 0 auto 4% }
+.grid .result { container-type:inline-size }
+.grid .openRecipe {
+  --plotHeight:clamp(72px,39cqi,126px);
+  position:relative; flex-direction:column; align-items:start; justify-content:end; gap:8px;
+  padding:calc(var(--plotHeight) + 10px) 14px 14px;
+}
+.grid .plot { width:min(68%,100% - 64px); height:var(--plotHeight); margin:0 0 auto 4% }
+.grid .art::after {
+  content:""; position:absolute; inset:0;
+  background:linear-gradient(transparent calc(var(--plotHeight) - 25px),#06101491 var(--plotHeight),#061014ad);
+}
+.grid .hasPhoto::after { background:linear-gradient(transparent,#071013b8 var(--plotHeight),#071013eb) }
+.grid .art:not(.hasPhoto)::after { mask-image:linear-gradient(90deg,black 62%,transparent) }
+.grid .resultName,.grid .amounts { position:relative; max-width:100% }
+.grid .resultName strong { color:#fff8e4; text-wrap:balance }
+.grid .resultName > span { color:#edfff8 }
+.grid .amounts { color:var(--accent) }
 .result .plot .axis,.result .untimed .trace { display:none }
 .result .untimed .brewer { width:100% }
 .resultName { display:grid; gap:3px; overflow-wrap:anywhere; min-width:0 }
@@ -131,12 +145,10 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 .amounts { gap:6px 18px; color:var(--green); flex-wrap:wrap }
 .amounts span { gap:5px; white-space:nowrap }
 .amounts svg { width:16px; height:16px }
-.grid .resultName,.grid .amounts { padding-inline:14px }
-.grid .amounts { padding-bottom:14px }
 .list .result { display:flex; align-items:center; border-bottom:1px solid var(--line); gap:20px }
 .list .openRecipe { flex:1; justify-content:start; background:none; border:0; padding-block:10px; gap:16px }
-.list .art { width:90px; flex:none; border-radius:6px }
-.list .plot { width:60%; height:68% }
+.list .art { position:relative; width:90px; aspect-ratio:3/2; flex:none; border-radius:6px }
+.list .plot { width:60%; height:68%; margin:0 0 auto 4% }
 .list .trace { display:none }
 .list .plot .brewer { width:100% }
 .list .amounts { margin-left:auto }
@@ -145,18 +157,21 @@ dialog::backdrop { backdrop-filter:blur(4px) }
   width:44px; height:44px; min-height:44px; padding:0; color:var(--muted);
   border:0; background:none; border-radius:50%;
 }
-#shelf:not(.list) button.heart {
-  position:absolute; top:8px; right:8px; color:white; background:#0d191dc9; box-shadow:0 1px 5px #0002;
-}
+#shelf:not(.list) button.heart { color:white; background:#0d191dc9; box-shadow:0 1px 5px #0002 }
+#shelf.grid button.heart { position:absolute; top:8px; right:8px }
+#shelf.carousel button.heart { pointer-events:auto }
 #favorite[aria-pressed=true],#shelf button.heart[aria-pressed=true],#shelf button.heart:hover { color:var(--green); background:var(--soft) }
 .heart[aria-pressed=true] svg { fill:currentColor }
 .noResults { display:grid; gap:16px; justify-items:center; padding:54px 0; text-align:center }
-@container (max-width:900px) {
+@container (max-width:250px) {
   .grid .resultName strong { font-size:17px }
   .grid .resultName > span,.grid .amounts { font-size:13px }
-  .grid .resultName,.grid .amounts { padding-inline:9px }
-  .grid .amounts { gap:10px; padding-bottom:10px }
+  .grid .openRecipe { padding-inline:9px; padding-bottom:10px; gap:6px }
+  .grid .amounts { gap:10px }
   .grid .amounts span { gap:3px }
+  .grid .plot { width:calc(96% - 54px) }
+  .grid .art:not(.hasPhoto)::after { mask-image:linear-gradient(125deg,black 75%,transparent) }
+  #shelf.grid button.heart { top:3px; right:3px }
 }
 @media(max-width:1130px) {
   #browserBody:has(#refine[open]) .grid { grid-template-columns:repeat(3,minmax(0,1fr)) }
@@ -168,7 +183,6 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 }
 @media(max-width:680px) {
   #shelf.grid,#browserBody:has(#refine[open]) .grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
-  #shelf.grid .heart { top:3px; right:3px; scale:.86 }
   .list .openRecipe { display:grid; grid-template-columns:78px minmax(0,1fr); gap:4px 10px }
   .list .art { width:100%; grid-row:1/3; aspect-ratio:1.15 }
   .list .amounts { margin:0; gap:12px }
@@ -176,7 +190,6 @@ dialog::backdrop { backdrop-filter:blur(4px) }
   .list .result { gap:2px }
   .list .resultName strong { font-size:17px }
   .list .resultName > span,.list .amounts { font-size:13px }
-  .grid .plot { width:64% }
 }
 @media(max-width:370px) {
   .grid .amounts { font-size:12px; flex-wrap:wrap; gap:4px 6px }
@@ -188,11 +201,15 @@ dialog::backdrop { backdrop-filter:blur(4px) }
   --scale:calc(1 - var(--depth) * .24 + max(0,var(--depth) - .5) * .06);
   --fade:clamp(0,3 - 2 * var(--depth),1);
   width:var(--card); height:100%; padding:0; border:0; display:block; position:absolute; top:0; left:50%;
-  isolation:isolate; overflow:hidden; background:var(--line); text-align:left; color:white;
+  isolation:isolate; overflow:hidden; background:var(--line); text-align:left; color:white; border-radius:7px;
   transform:translateX(calc(-50% + var(--offset) * var(--stride) * 100% - var(--wing) * var(--overlap))) scale(var(--scale));
   opacity:var(--fade); transition:box-shadow .2s;
 }
-.recipe:hover:not(:disabled) { color:white }
+.openCover { position:absolute; inset:0; background:none; border:0; padding:0 }
+.recipe:has(.openCover:focus-visible) { outline:3px solid var(--blue); outline-offset:3px }
+.recipe .art { pointer-events:none }
+.coverTitle { display:flex; align-items:center; gap:12px }
+.coverTitle strong { min-width:0 }
 .recipe[data-slot=center] { z-index:3; box-shadow:0 12px 32px #0005; background:var(--green) }
 .recipe[data-slot=center]::before {
   content:""; position:absolute; z-index:-1; inset:50% auto auto 50%; width:150%; aspect-ratio:1;
@@ -282,7 +299,7 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 .detail:is(.mint,.rose,.teal,.amber) .plot { width:88%; height:72%; margin:0 auto }
 .detail:is(.mint,.rose,.teal,.amber) .scene { height:134% }
 .detail:is(.rose,.teal,.amber) .scene svg:last-child { bottom:25%; height:28% }
-.art:not(.hasPhoto) + .caption { color:#fff8e4; grid-template-columns:minmax(0,1fr) }
+.art:not(.hasPhoto) + .caption { color:#fff8e4 }
 .recipe[data-slot=center] .art:not(.hasPhoto) + .caption > * { max-width:76% }
 .art:not(.hasPhoto) + .caption small { color:#ffce86 }
 .art.rose:not(.hasPhoto) + .caption small { color:#ffab8c }
@@ -342,7 +359,7 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 .choices label:has(:focus-visible) { outline:2px solid var(--blue); outline-offset:1px; border-radius:7px }
 .caption {
   --align:clamp(0%,var(--offset) * 100%,100%);
-  position:absolute; bottom:8%; left:6%; width:88%; display:grid; gap:5px; pointer-events:none;
+  position:absolute; bottom:8%; left:6%; width:88%; display:grid; grid-template-columns:minmax(0,1fr); gap:5px; pointer-events:none;
   transform:translateX(var(--align));
 }
 .caption > * {
@@ -355,8 +372,8 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 .recipe[data-slot=center] .caption small { max-width:100% }
 .recipe[data-slot=center] .caption .axis { display:inline; color:inherit; font:inherit }
 .caption .axis b { font:inherit; white-space:nowrap }
-.caption strong {
-  font:770 36px/1.1 system-ui,sans-serif; overflow-wrap:anywhere; text-wrap:balance;
+.caption strong { font:770 36px/1.1 system-ui,sans-serif; overflow-wrap:anywhere; text-wrap:balance }
+.caption .coverTitle {
   transform:translateX(calc(-1 * var(--align))) scale(calc(1 - min(1,var(--depth)) * .2));
 }
 .paging,.selection,#totals,.weigh,.weigh span { display:flex; align-items:center; justify-content:center }
@@ -503,7 +520,7 @@ dialog::backdrop { backdrop-filter:blur(4px) }
     grid-template-columns:minmax(0,1fr) 28%; grid-template-rows:auto minmax(0,1fr) auto; column-gap:4%;
   }
   .instrumentGrid:has(#sequence:empty) #guidance {
-    grid-column:2; grid-row:1/4; flex-direction:column; justify-content:center;
+    grid-column:2; grid-row:1/-1; flex-direction:column; justify-content:center;
     background:none; padding:0; gap:32px;
   }
   .instrumentGrid:has(#sequence:empty) #vessel { flex:0 1 auto; width:min(90%,32dvh) }
@@ -620,6 +637,7 @@ dialog::backdrop { backdrop-filter:blur(4px) }
   .art:not(.hasPhoto) + .caption strong { font-size:29px }
 }
 @container (max-width:298px) {
+  .coverTitle { gap:6px }
   .art:not(.hasPhoto) + .caption strong { font-size:20px }
 }
 @container (max-width:270px) {
@@ -631,7 +649,11 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 }
 #stepLabel,#upcoming > :not(:where(#next)) { display:none }
 #instrument.guided { height:auto; min-height:100dvh; grid-template-rows:auto 1fr auto }
-.guided.stale #livePace { visibility:hidden }
+.stale #livePace { visibility:hidden }
+.meters:has(#livePace:not([hidden])) { grid-template-rows:auto auto auto minmax(0,1fr) auto }
+@media(min-width:941px) {
+  .instrumentGrid:has(#sequence:empty) .meters:has(#livePace:not([hidden])) { grid-template-rows:auto auto minmax(0,1fr) auto }
+}
 #upcoming,.guided .meters,.guided .stage,.guided .stage > .spread { display:contents }
 .guided .instrumentGrid {
   display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto auto minmax(84px,1fr) auto; gap:12px 4%;
