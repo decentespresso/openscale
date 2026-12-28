@@ -1,10 +1,22 @@
 #include <cassert>
 #include <cstring>
+#include <limits>
 #include "app_prompt_state.h"
 
 struct TestMux { bool locked = false; };
 TestMux appPromptMux;
-volatile AppPromptState appPromptState;
+size_t textAccesses = 0;
+struct TrackedPrompt : AppPromptState {
+  struct {
+    char bytes[APP_PROMPT_MAX_BYTES + 1] = {};
+    volatile char &operator[](size_t index) volatile {
+      assert(appPromptMux.locked);
+      ++textAccesses;
+      return bytes[index];
+    }
+  } text;
+};
+volatile TrackedPrompt appPromptState;
 volatile bool appTextEnabled = false;
 constexpr const char *KEY_APP_TEXT = "app_text";
 bool saveFails = false, savedOptIn = false;
@@ -227,6 +239,76 @@ void testLongWrites() {
   assert(snapshotAppPrompt().displayGeneration == accepted.displayGeneration);
 }
 
+void checkIdleSession() {
+  textAccesses = 0;
+  processAppPromptSession();
+  const auto idle = snapshotAppPrompt();
+  assert(!idle.active && idle.text[0] == 0);
+  assert(textAccesses == 0);
+}
+
+void testSessionWork() {
+  setAppTextEnabled(false);
+  setAppPromptConnection(APP_PROMPT_NO_CONNECTION);
+  checkIdleSession();
+  setAppPromptConnection(7);
+  checkIdleSession();
+
+  resetPrompt();
+  testNow += APP_PROMPT_TIMEOUT_MS - 1;
+  textAccesses = 0;
+  processAppPromptSession();
+  assert(textAccesses == 0);
+  const auto live = snapshotAppPrompt();
+  assert(live.active && std::strcmp(live.text, "Gin") == 0);
+  assert(textAccesses == sizeof(live.text));
+  ++testNow;
+  processAppPromptSession();
+  const auto expired = snapshotAppPrompt();
+  assert(!expired.active && expired.displayGeneration == live.displayGeneration + 1);
+  assert(expired.connectionHandle == 7 && expired.heartbeatAt == live.heartbeatAt);
+  portENTER_CRITICAL(&appPromptMux);
+  for (size_t i = 0; i < sizeof(live.text); ++i) assert(appPromptState.text[i] == 0);
+  portEXIT_CRITICAL(&appPromptMux);
+  checkIdleSession();
+
+  resetPrompt();
+  assert(cancelAppPrompt());
+  checkIdleSession();
+  assert(snapshotAppPrompt().cancelled);
+  b_ble_enabled = false;
+  processAppPromptSession();
+  const auto disconnected = snapshotAppPrompt();
+  assert(disconnected.connectionHandle == APP_PROMPT_NO_CONNECTION && !disconnected.cancelled);
+  ++testNow;
+  checkIdleSession();
+  assert(snapshotAppPrompt().heartbeatAt == testNow);
+  b_ble_enabled = true;
+
+  resetPrompt();
+  b_ota = true;
+  processAppPromptSession();
+  assert(snapshotAppPrompt().connectionHandle == APP_PROMPT_NO_CONNECTION);
+  checkIdleSession();
+  b_ota = false;
+}
+
+void testSessionWrap() {
+  setAppTextEnabled(true);
+  testNow = std::numeric_limits<unsigned long>::max() - 5000;
+  setAppPromptConnection(7);
+  BLECharacteristic characteristic;
+  characteristic.setValue(show, sizeof(show));
+  AppPromptCallbacks callbacks;
+  static_cast<BLECharacteristicCallbacks &>(callbacks).onWrite(&characteristic);
+  testNow += APP_PROMPT_TIMEOUT_MS - 1;
+  processAppPromptSession();
+  assert(snapshotAppPrompt().active);
+  ++testNow;
+  processAppPromptSession();
+  assert(!snapshotAppPrompt().active);
+}
+
 int main() {
   testLoopInterleaving();
   testCancelInterleaving();
@@ -236,4 +318,6 @@ int main() {
   testOptInSaveFailure();
   testDisplayGeneration();
   testLongWrites();
+  testSessionWork();
+  testSessionWrap();
 }

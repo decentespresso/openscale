@@ -743,7 +743,12 @@ static void checkUntrustedResealState() {
   }
 }
 
+#include "idle_wait.h"
+
 int main() {
+  activeCheck = "light sleep";
+  checkGaugeWaitLimits();
+  checkSparseGaugeService();
   activeCheck = "probe";
   checkProbeScheduling();
   activeCheck = "acceptance";

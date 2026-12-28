@@ -23,6 +23,7 @@ def main():
 #define LOW 0
 
 constexpr unsigned long DEFAULT_SIGNAL_TIMEOUT_MS = 300;
+constexpr unsigned long ADS1232_DEFAULT_CONVERSION_MS = 100, ADS1232_REFRESH_TIMEOUT_MARGIN_MS = 1000;
 enum GrinderDosingState {
   GRINDER_STATE_DISABLED, GRINDER_STATE_FINDING_PLUG, GRINDER_STATE_CONNECTED,
   GRINDER_STATE_ARMED, GRINDER_STATE_GRINDING, GRINDER_STATE_STOPPING,
@@ -58,10 +59,13 @@ struct ADS1232DebugInfo {
   int samplesInUse = 2, validSamples = 2;
   unsigned long lastConversionTimestamp = 0;
   long rawValue = 1;
+  uint32_t conversionSequence = 0;
 };
 struct {
   ADS1232DebugInfo info;
   ADS1232DebugInfo getDebugInfo() { return info; }
+  int getSamplesInUse() { return info.samplesInUse; }
+  bool update() { assert(false); return false; }
   void setSamplesInUse(int count) { assert(count == info.samplesInUse); info.validSamples = 0; }
 } scale;
 struct {
@@ -77,10 +81,12 @@ int tareAttempts = 0, completedTares = 0, onAttempts = 0;
 unsigned long millis() { return now; }
 bool hasRemoteTareRequest() { return remoteTare; }
 void consumeRemoteTareRequests() { remoteTare = false; }
-struct { unsigned long lastSampleAt; bool invalid; } scaleSignal;
+struct { unsigned long lastSampleAt; uint32_t lastConversionSequence; bool invalid, tareConfirmed; } scaleSignal;
 struct Press { bool active; } circle_press_data, square_press_data;
 bool tapDetectionGated = false, stuckLow = false;
 bool b_adc_recovery_active = false;
+bool b_softSleep = false;
+void delay(unsigned long) { assert(false); }
 void resetAdcRecoveryState() { b_adc_recovery_active = false; }
 int digitalRead(int) { return stuckLow ? LOW : 1; }
 void grinderSetStatus(const char*) {}
@@ -180,6 +186,7 @@ void sample(uint32_t at, float weight = 0.6f) {
   now = at;
   checkScaleSignalBeforeTare();
   scale.info.lastConversionTimestamp = at;
+  ++scale.info.conversionSequence;
   if (scale.info.validSamples < scale.info.samplesInUse) ++scale.info.validSamples;
   if (!acceptScaleReading(weight)) return;
   f_current_raw_value = weight;

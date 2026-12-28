@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from firmware_host import section
 from test_usb_text_actions_contract import block_after
 
 
@@ -17,6 +18,9 @@ def main():
 #include "calibration_validation.h"
 struct ADS1232DebugInfo {
   long smoothedValue = 0;
+  long rawValue = 0;
+  int samplesInUse = 16;
+  unsigned long lastConversionTimestamp = 0;
   int readIndex = 0;
   uint8_t validSamples = 16;
   bool signalTimeout = false, dataOutOfRange = false;
@@ -33,14 +37,23 @@ struct {
   bool update() {
     if (now < nextSampleAt || next >= readings.size()) return false;
     info.smoothedValue = readings[next++];
+    info.rawValue = info.smoothedValue;
+    info.lastConversionTimestamp = now;
     info.readIndex = next % 16;
     nextSampleAt = now + 100;
     return true;
   }
   ADS1232DebugInfo getDebugInfo() { return info; }
-  bool getSignalTimeoutFlag() { return false; }
+  bool failTare = false;
+  void tare() { info.signalTimeout = failTare; }
+  bool getSignalTimeoutFlag() { return info.signalTimeout; }
 } scale;
 unsigned long millis() { return now; }
+constexpr unsigned long DEFAULT_SIGNAL_TIMEOUT_MS = 300;
+constexpr int LOW = 0, SCALE_DOUT = 11;
+bool stuckLow = false;
+int digitalRead(int) { return stuckLow ? LOW : 1; }
+#include "scale_sample.h"
 void delay(unsigned long duration) { now += duration; }
 void yield() {}
 void serviceFuelGauge() {}
@@ -53,6 +66,24 @@ void calibrationStoreRawCapture(CalibrationRawCapture &capture,
 bool calibrationCaptureRaw(CalibrationRawCapture &capture,
                            CalibrationRejectReason unstableReason,
                            CalibrationRejectReason &failureReason) { @CAPTURE@ }
+CalibrationRawCapture calibrationZeroCapture;
+bool b_calibrationZeroCaptured = false;
+CalibrationRejectReason rejected = CAL_REJECT_NONE;
+void consumeScaleTareStatus() {}
+void calibrationFail(CalibrationRejectReason reason, float previous, ...) {
+  assert(previous == f_calibration_value);
+  rejected = reason;
+}
+void acceptZero() {
+  float previousCalibrationValue = f_calibration_value;
+  @TARE@
+}
+template<typename T> int getMenuSize(T &menu) { @SIZE@ }
+void selectMass(int i_cal_weight) {
+  @WEIGHTS@
+  @MASS@
+  assert(known_mass > 0);
+}
 void resetScale(std::vector<long> readings) {
   now = 0;
   scale.readings = std::move(readings);
@@ -81,9 +112,31 @@ int main() {
   assert(!calibrationCaptureRaw(capture, CAL_REJECT_UNSTABLE_LOAD, reason));
   assert(reason == CAL_REJECT_UNSTABLE_LOAD && now == CALIBRATION_CAPTURE_TIMEOUT_MS);
 
+  for (auto unstable : {CAL_REJECT_UNSTABLE_ZERO, CAL_REJECT_UNSTABLE_LOAD}) {
+    resetScale(std::vector<long>(30, 0));
+    stuckLow = true;
+    assert(!calibrationCaptureRaw(capture, unstable, reason));
+    assert(reason == CAL_REJECT_ADC_RANGE && capture.dataOutOfRange);
+    stuckLow = false;
+    resetScale(std::vector<long>(30, 0));
+    assert(calibrationCaptureRaw(capture, unstable, reason) && capture.raw == 0);
+  }
+
   resetScale(std::vector<long>(30, 1000000));
   assert(calibrationCaptureRaw(capture, CAL_REJECT_UNSTABLE_ZERO, reason));
   assert(capture.raw == 1000000 && now >= 100 + CALIBRATION_STABLE_HOLD_MS);
+  scale.failTare = true;
+  acceptZero();
+  assert(rejected == CAL_REJECT_ADC_TIMEOUT && !b_calibrationZeroCaptured);
+  scale.failTare = false;
+  rejected = CAL_REJECT_NONE;
+  acceptZero();
+  assert(b_calibrationZeroCaptured && rejected == CAL_REJECT_NONE);
+  for (int index : {-1, 0, 1, 5, 6}) {
+    rejected = CAL_REJECT_NONE;
+    selectMass(index);
+    assert(rejected == (index >= 1 && index <= 5 ? CAL_REJECT_NONE : CAL_REJECT_UNKNOWN_MASS));
+  }
 }
 '''
     replacements = {
@@ -91,6 +144,10 @@ int main() {
         "SPREAD": block_after(menu, "long calibrationRawSpread("),
         "STORE": block_after(menu, "void calibrationStoreRawCapture("),
         "CAPTURE": block_after(menu, "bool calibrationCaptureRaw("),
+        "TARE": section("include/menu.h", "scale.tare();", "i_lastCalibrationZeroRaw ="),
+        "WEIGHTS": section("include/menu.h", "const float weight_values[]", ";") + ";",
+        "MASS": section("include/menu.h", "if (i_cal_weight <= 0", "char buffer[50]"),
+        "SIZE": block_after(menu, "template<typename T> int getMenuSize("),
     }
     for marker, body in replacements.items():
         harness = harness.replace(f"@{marker}@", body)

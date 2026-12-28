@@ -12,14 +12,14 @@ pio run -e esp32s3 -t upload --upload-port <port>
 pio run -e esp32s3 -t uploadfs --upload-port <port>
 ```
 
-Firmware-only flashing does not update `plugins/default-web-apps/assets/`. Flash LittleFS when the on-device web UI matters.
+Firmware-only flashing does not update the on-device web apps. Install the matching LittleFS image for the standard dashboard and SofronioDRS.
 
 ## Environment Selection
 
 For local verification, build only the environments affected by the change:
 
 - Use `esp32s3` for changes limited to core firmware, weighing, or ADS communication, including an ADS1232 dependency-pin update.
-- Stock `esp32s3` includes BLE Grind by Weight. Add `esp32s3-no-grinder` only to validate compiling that integration out.
+- Stock `esp32s3` includes BLE Grind by Weight and SofronioDRS. `esp32s3-no-grinder` compiles the grinder out; `esp32s3-hds-drs` inherits that profile for targeted DRS validation.
 - Add `esp32s3-custom` only for custom-build composition, patches, generated inputs, or shared feature-selection changes.
 
 Do not add an environment merely because it exists. Changes limited to ADS1232 behavior or its dependency pin do not require the no-grinder or custom environments; those environments do not alter the weighing or ADS communication path.
@@ -36,6 +36,7 @@ commit. A patch for a stable tag does not test the PR's shared firmware.
 | Core firmware, BLE, USB or toolchain | `esp32s3-custom` with no features or plugins |
 | Wi-Fi, webserver, WebSocket, mDNS or OTA | Normal release configuration (`esp32s3`) |
 | Energy Menu files or SDK defaults | `esp32s3-energy-menu` and energy regressions |
+| Built-in DRS headers | Stock firmware and DRS dashboard tests |
 | Grinder implementation or selector | Wi-Fi-free grinder custom build |
 | Custom builder or selection logic | Minimal custom build |
 | Plugin patch or manifest | Affected plugin environments; see `AI_PLUGIN_NOTES.md` |
@@ -68,13 +69,14 @@ version pinned in `nightly.yml`. Release preflight runs `--all` without
 - CI records the PlatformIO version and `pio pkg list -e <environment>` in `dependencies.txt` for release and nightly dependency inventories.
 - Every PlatformIO build validates the repository OTA public keys and regenerates `.pio.nosync/generated/include/ota_public_key.h`.
 - Firmware builds require OpenSSL through `OPENSSL`, `PATH`, or Git for Windows with `git.exe` on `PATH`; clean targets do not.
-- `plugins/default-web-apps/assets/` is the default LittleFS data directory.
+- `tools/stage_stock_assets.py` stages the default apps, SofronioDRS WiFi dashboard and launcher registry in `.pio.nosync/stock-data` for standard filesystem builds. Custom profiles use their own selection and `.pio.nosync/custom-data`. Neither profile should write gzip files into the source assets.
 - `gzip_web_assets.py` generates deterministic `.gz` siblings before LittleFS image builds.
 - `git_rev_macro.py` requires a Git checkout and injects `GIT_REV`. Explicit `HDS_FIRMWARE_VERSION` overrides retain the release/custom identity; ordinary builds retain the version in `include/config.h`.
 - `CONFIG_ASYNC_TCP_RUNNING_CORE=1` pins AsyncTCP to core 1, and `CONFIG_ASYNC_TCP_STACK_SIZE=8192` gives the AsyncTCP task an 8 KiB stack.
 - `ELEGANTOTA_USE_ASYNC_WEBSERVER=1` is set; `ElegantOTA.loop()` runs in `loop()`.
 - PlatformIO applies the browser checksum and restart-message backport to the pinned [ElegantOTA 3.1.7 portal](https://github.com/ayushsharma82/ElegantOTA/tree/3.1.7) in each environment's project-local library directory. It verifies the upstream HTML before patching and does not modify the shared package cache.
 - `include/hds_features.h` keeps the normal `esp32s3` feature defaults. `esp32s3-custom` reads `custom-build.json` through `tools/configure_custom_build.py` and stages generated headers and filesystem data under `.pio.nosync`.
+- The generated `custom_ota_public_key.h` also carries the combination hash. Include it for Menu About in custom builds without Pull OTA, including the minimal build. This does not enable OTA or WiFi.
 - `tools/build_custom_firmware.py` resolves an allowed firmware ref to an exact commit, verifies the exact trusted builder commit, builds in a temporary checkout, applies plugin dependencies before dependents, and publishes firmware, LittleFS, dependency, and provenance artifacts only after the full build succeeds. It injects the trusted builder's custom configurator and version generator into the source checkout and rejects source revisions without the compatible `esp32s3-custom` hooks.
 - `tools/build_custom_firmware.py --verify-plugin-environment esp32s3-<plugin-id>` applies one selected target plugin and its dependencies in an isolated checkout, runs its matching contract scripts, and builds its dedicated validation environment without publishing artifacts.
 - Custom builds inject a version ending in `-custom`. A stable tag such as `v3.1.14` reports `3.1.14-custom`; `main` appends `-main-custom` to the version declared in `include/config.h`, distinguishing development builds in saved builds and the About menu.
@@ -123,8 +125,8 @@ the energy-menu build and `build\normal-core` for the normal build, setting
 The builder derives tagged versions from the tag rather than the source header. `v3.1.14` produces `3.1.14-custom`; `v3.1.14-preview.3` produces `3.1.14-preview.3-custom`. Custom preview builds have their own signed manifests and combination hashes. The non-custom preview.3 release has no signed rollback manifest; official preview.4 has signed firmware/LittleFS recovery assets.
 
 A complete stable release advances the base version in `include/config.h` before
-freezing its candidate. The `3.1.18` candidate requires `3.1.18-main-custom` for
-main custom builds; `3.1.18-custom` remains gated on the real release tag.
+freezing its candidate. The `3.2.0` candidate requires `3.2.0-main-custom` for
+main custom builds; `3.2.0-custom` remains gated on the real release tag.
 Tagging does not update the header. Keep workflow version injection and regenerate
 affected catalogs after the base-version edit. See the completion requirements in
 `docs/AI_RELEASE_NOTES.md`; do not leave the old main version as the finished

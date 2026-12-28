@@ -24,7 +24,11 @@ def main():
     assert "if (renderMenuInfoPage()) return;" in showMenu
     assert not re.search(r"\b(?:firstPage|nextPage)\s*\(", helper)
     assert "setBitmapMode" not in helper
-    assert "drawMenuButtonIndicators" not in sketch
+    weighing = block_after(sketch, "void updateOled() {")
+    drsPage = block_after(block_after(weighing, "do {"), "if (showDrs) {")
+    assert sketch.count("drawMenuButtonIndicators") == 1
+    assert drsPage.strip().endswith("drawMenuButtonIndicators(buttonIndicatorWidth);")
+    assert "drsDrawConfirmation();" in drsPage and "drawDrsOledPage(" in drsPage
     source = r'''
 #include <array>
 #include <cassert>

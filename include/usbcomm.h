@@ -1,10 +1,17 @@
 #ifndef USBCOMM_H
 #define USBCOMM_H
+#include <limits.h>
+#include <stdlib.h>
 
 #include "ADS1232_ADC.h"
 #include "decent_protocol.h"
+#if HDS_ENABLE_HDS_DRS
+#include "hds_drs.h"
+#endif
 #include <math.h>
 #include <string.h>
+
+#include "scale_sample.h"
 
 extern ADS1232_ADC scale;
 
@@ -16,6 +23,14 @@ void handleAdsReset(uint8_t mode);
 #if defined(ACC_MPU6050) || defined(ACC_BMA400)
 void sendUsbGyro();
 #endif
+
+static inline bool parseUsbSettingFloat(const String &command, float &value) {
+  if (command.length() <= 3) return false;
+  const char *start = command.c_str() + 3;
+  char *end = nullptr;
+  value = strtof(start, &end);
+  return end != start && end == command.c_str() + command.length() && isfinite(value);
+}
 
 static inline uint16_t encodeScaledUInt16(float value, float scale) {
   float scaled = value * scale;
@@ -90,6 +105,9 @@ struct UsbDecentCommandSink {
   }
 
   void timerStart() {
+#if HDS_ENABLE_HDS_DRS
+    if (b_extraction) return hdsDrsTimerStart();
+#endif
     stopWatch.reset();
     stopWatch.start();
 #if HDS_ENABLE_ENERGY_MENU
@@ -98,6 +116,9 @@ struct UsbDecentCommandSink {
   }
 
   void timerStop() {
+#if HDS_ENABLE_HDS_DRS
+    if (b_extraction) return hdsDrsTimerStop();
+#endif
     stopWatch.stop();
 #if HDS_ENABLE_ENERGY_MENU
     recordEnergyActivity();
@@ -105,6 +126,9 @@ struct UsbDecentCommandSink {
   }
 
   void timerZero() {
+#if HDS_ENABLE_HDS_DRS
+    if (b_extraction) return hdsDrsTimerReset();
+#endif
     stopWatch.reset();
 #if HDS_ENABLE_ENERGY_MENU
     recordEnergyActivity();
@@ -151,6 +175,10 @@ struct UsbDecentCommandSink {
     }
   }
 
+  void startCalibration(uint8_t mode) {
+    startDecentCalibration(mode, transportName());
+  }
+
   void reset() {
     ::reset();
   }
@@ -191,7 +219,7 @@ class MyUsbCallbacks {
 public:
   void (*setStableOutputThreshold)(float);
   void (*setTrackingThreshold)(float);
-  void (*setTrackingUpdateInterval)(float);
+  void (*setTrackingUpdateInterval)(unsigned long);
   void (*buttonSquare_Pressed)();
   void (*buttonCircle_Pressed)();
   void (*toggleTimer)();
@@ -289,6 +317,7 @@ public:
   }
 
   void poll() {
+    if (usbRxLen == 0) return;
     processUsbRxBuffer(Serial.available() == 0);
   }
 
@@ -327,24 +356,35 @@ public:
 
 
   void handleStringCommand(String inputString) {
+    if (inputString.c_str() == nullptr ||
+        memchr(inputString.c_str(), '\0', inputString.length()) != nullptr) return;
     inputString.trim();
     Serial.printf("handling %s\n", inputString.c_str());
     if (inputString.startsWith("welcome ")) {
       storagePutWelcome(inputString.substring(8));
     }
 #if defined(ACC_MPU6050) || defined(ACC_BMA400)
-    if (inputString.startsWith("gyro")) {
+    if (inputString == "gyro") {
       Serial.print("\tGyro:");
       Serial.println(gyro_z());
     }
 #endif
 
     if (inputString.startsWith("cp ")) {
-      INPUTCOFFEEPOUROVER = inputString.substring(3).toFloat();
-      storagePutFloat(KEY_POUROVER, INPUTCOFFEEPOUROVER);
+      float grams;
+      if (!parseUsbSettingFloat(inputString, grams)) {
+        Serial.println("Invalid pourover value");
+        return;
+      }
+      const CalibrationRejectReason result = storageSaveVerifiedFloat(KEY_POUROVER, grams);
+      if (result != CAL_REJECT_NONE) {
+        Serial.println(calibrationRejectReasonText(result));
+        return;
+      }
+      INPUTCOFFEEPOUROVER = grams;
     }
 
-    if (inputString.startsWith("v")) {
+    if (inputString == "v") {
       Serial.print("Battery Voltage:");
       Serial.print(f_batteryVoltage);
 #ifndef ADS1115ADC
@@ -363,11 +403,20 @@ public:
 
 #ifndef ADS1115ADC
     if (fuelGaugeLegacyHardware() && inputString.startsWith("vf ")) {
+      float reference;
+      if (!parseUsbSettingFloat(inputString, reference)) {
+        Serial.println("Invalid battery voltage");
+        return;
+      }
       int adcValue = analogRead(BATTERY_PIN);
       float voltageAtPin = (adcValue / adcResolution) * referenceVoltage;
       float batteryVoltage = voltageAtPin * dividerRatio;
-      f_batteryCalibrationFactor = inputString.substring(3).toFloat() / batteryVoltage;
-      storagePutFloat(KEY_BAT_CAL, f_batteryCalibrationFactor);
+      const CalibrationRejectReason result =
+        storageSaveBatteryCalibration(reference, batteryVoltage, f_batteryCalibrationFactor);
+      if (result != CAL_REJECT_NONE) {
+        Serial.println(calibrationRejectReasonText(result));
+        return;
+      }
 
       Serial.print("Battery Voltage Factor set to: ");
       Serial.println(f_batteryCalibrationFactor);
@@ -380,7 +429,8 @@ public:
         Serial.println("Battery gauge unavailable");
       } else if (inputString == "bc") {
         Serial.printf("Battery capacity: %u mAh\n", fuelGaugeDesignCapacityMah());
-      } else if (!fuelGaugeParseCapacity(inputString.c_str() + 3, cap)) {
+      } else if (strlen(inputString.c_str()) != inputString.length() ||
+                 !fuelGaugeParseCapacity(inputString.c_str() + 3, cap)) {
         Serial.println("Invalid capacity (300-2000 mAh)");
       } else if (!storagePutInt(KEY_BAT_CAPACITY, cap)) {
         Serial.println("Battery capacity storage failed; unchanged");
@@ -396,8 +446,9 @@ public:
     }
 
     if (inputString.startsWith("cv ")) {
-      float newCalibrationValue = inputString.substring(3).toFloat();
-      if (isValidCalibrationValue(newCalibrationValue)) {
+      float newCalibrationValue = 0.0f;
+      if (parseUsbSettingFloat(inputString, newCalibrationValue) &&
+          isValidCalibrationValue(newCalibrationValue)) {
         const CalibrationRejectReason result = storageSaveCalibration(newCalibrationValue);
         if (result != CAL_REJECT_NONE) {
           calibrationSetStatus(result);
@@ -432,8 +483,16 @@ public:
     }
 
     if (inputString.startsWith("tui ")) {
+      const char *start = inputString.c_str() + 4;
+      char *end = nullptr;
+      const double interval = strtod(start, &end);
+      constexpr double maxExclusive = static_cast<double>(ULONG_MAX) + 1.0;
+      if (end == start || *end != '\0' || !(interval >= 0.0 && interval < maxExclusive)) {
+        Serial.println("Invalid tracking update interval");
+        return;
+      }
       if (setTrackingUpdateInterval != nullptr) {
-        setTrackingUpdateInterval(inputString.substring(4).toFloat());
+        setTrackingUpdateInterval(static_cast<unsigned long>(interval));
       }
     }
 
@@ -453,7 +512,7 @@ public:
       Serial.println(i_oled_contrast);
     }
 
-    if (inputString.startsWith("oledon")) {
+    if (inputString == "oledon") {
 #if HDS_ENABLE_ENERGY_MENU
       requestEnergyDisplay(true);
       applyEnergyDisplayCommand(true);
@@ -461,7 +520,7 @@ public:
       u8g2.setPowerSave(0);
 #endif
     }
-    if (inputString.startsWith("oledoff")) {
+    if (inputString == "oledoff") {
 #if HDS_ENABLE_ENERGY_MENU
       requestEnergyDisplay(false);
       applyEnergyDisplayCommand(false);
@@ -470,11 +529,11 @@ public:
 #endif
     }
 
-    if (inputString.startsWith("reset")) {
+    if (inputString == "reset") {
       reset();
     }
 
-    if (inputString.startsWith("cal0")) {
+    if (inputString == "cal0") {
       leaveMenu();
       i_cal_weight = 0;
       i_button_cal_status = 1;
@@ -482,7 +541,7 @@ public:
       i_calibration = 0;
     }
 
-    if (inputString.startsWith("cal1")) {
+    if (inputString == "cal1") {
       leaveMenu();
       i_cal_weight = 0;
       i_button_cal_status = 1;
@@ -490,7 +549,7 @@ public:
       i_calibration = 1;
     }
 
-    if (inputString.startsWith("tare")) {
+    if (inputString == "tare") {
       if ((b_menu || b_calibration || chargingUiActive()) && buttonCircle_Pressed != NULL) {
         buttonCircle_Pressed();
       } else {
@@ -498,7 +557,7 @@ public:
       }
     }
 
-    if (inputString.startsWith("set")) {
+    if (inputString == "set") {
       if ((b_menu || b_calibration || chargingUiActive()) && buttonSquare_Pressed != NULL) {
         buttonSquare_Pressed();
       } else if (toggleTimer != NULL) {
@@ -599,7 +658,7 @@ public:
     }
 
 #ifdef BUZZER
-    if (inputString.startsWith("beep")) {
+    if (inputString == "beep") {
       b_beep = !b_beep;
       storagePutInt(KEY_BEEP, b_beep);
     }
@@ -697,7 +756,7 @@ void buildAdsDebugPacket(byte data[41]) {
   data[24] = g_resetReasonCode;
   memset(&data[25], 0, 13);
 
-  data[38] = (info.dataOutOfRange ? 0x01 : 0x00) |
+  data[38] = (scaleLastConversionOutOfRange(info) ? 0x01 : 0x00) |
              (info.signalTimeout ? 0x02 : 0x00);
 
   data[39] = 0;
@@ -724,9 +783,11 @@ void sendUsbAdsResetResponse(uint8_t mode, uint8_t status) {
 }
 
 void handleAdsReset(uint8_t mode) {
-  Serial.print("ADS reset mode 0x0");
-  Serial.println(mode);
-
+  Serial.printf("ADS reset mode 0x%02X\n", mode);
+  if (b_softSleep) {
+    sendUsbAdsResetResponse(mode, 0x02);
+    return;
+  }
 #if HDS_ENABLE_GRINDER
   if (grinderSettings.enabled && grinderRuntime.state != GRINDER_STATE_ERROR &&
       grinderRuntime.state != GRINDER_STATE_DISABLED) {
@@ -748,22 +809,21 @@ void handleAdsReset(uint8_t mode) {
   }
 
   if (!adsAlive) {
+    rejectScaleSignal();
     Serial.println("ADS reset FAILED: DOUT timeout");
     sendUsbAdsResetResponse(mode, 0x01);
     return;
   }
 
-  Serial.println("ADS reset: DOUT went low, ADC alive");
-
   if (!refreshScaleDatasetAfterDiscontinuity("ADS reset")) {
-    Serial.println("ADS reset FAILED: dataset refresh timeout");
+    Serial.println("ADS reset FAILED: invalid dataset");
     sendUsbAdsResetResponse(mode, 0x02);
     return;
   }
 
   if (mode == 0x02) {
     if (!tareScaleWhenAdcReady("ADS reset tare")) {
-      Serial.println("ADS reset FAILED: tare refresh timeout");
+      Serial.println("ADS reset FAILED: tare");
       sendUsbAdsResetResponse(mode, 0x02);
       return;
     }

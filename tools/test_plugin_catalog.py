@@ -341,10 +341,13 @@ def main():
     assert serviceCatalog["firmware"]["v3.1.14-preview.3"]["custom_version"] == "3.1.14-preview.3-custom"
     assert customBuild.customFirmwareVersion("v3.1.14-preview.4", "") == "3.1.14-preview.4-custom"
     assert serviceCatalog["firmware"]["v3.1.14-preview.4"]["custom_version"] == "3.1.14-preview.4-custom"
-    assert customBuild.customFirmwareVersion(
-        "main", '#define HDS_FIRMWARE_VERSION "3.1.16"'
-    ) == "3.1.16-main-custom"
-    assert serviceCatalog["firmware"]["main"]["custom_version"] == "3.1.18-main-custom"
+    for base, tag in (("3.1.16", "3.1.15"), ("9.8.7", "4.5.6")):
+        header = f'#define HDS_FIRMWARE_VERSION "{base}"'
+        assert customBuild.customFirmwareVersion("main", header) == f"{base}-main-custom"
+        assert customBuild.customFirmwareVersion(f"v{tag}", header) == f"{tag}-custom"
+    config = (customBuild.ROOT / "include/config.h").read_text(encoding="utf-8")
+    base = customBuild.DEFAULT_FIRMWARE_VERSION_PATTERN.search(config).group(1)
+    assert serviceCatalog["firmware"]["main"]["custom_version"] == f"{base}-main-custom"
     assert customBuild.customFirmwareVersion(
         "v3.1.14-preview.1", '#define HDS_FIRMWARE_VERSION "3.1.14-preview.1"'
     ) == "3.1.14-preview.1-custom"
@@ -406,6 +409,7 @@ def main():
         bleGrinder = customBuild.resolveConfiguration(writeConfig(root, [], ["grind-by-weight"], "main"))
         customBuild.writeHeader(bleGrinder, root)
         generatedHeader = (root / "generated_features.h").read_text(encoding="ascii")
+        assert "#define HDS_ENABLE_HDS_DRS 0" in generatedHeader
         for macro, enabled in (("GRINDER", 1), ("WIFI", 0), ("MDNS", 0)):
             assert f"#define HDS_FEATURE_{macro} {enabled}" in generatedHeader
         integrations = ["grind-by-weight", "pressensor"]
@@ -419,8 +423,37 @@ def main():
             combined = customBuild.resolveConfiguration(writeConfig(root, ["energy-menu"], plugins, ref))
             assert {plugin["id"] for plugin in combined["plugins"]} == set(plugins)
             assert {"energy-menu", "grinder", "littlefs", "webserver", "websocket"}.issubset(combined["features"])
-            assert {pluginId for pluginId, _ in combined["patches"]} == {"pressensor", "hds-drs"}
+            legacyDrs = ref in ("v3.1.17", "v3.1.18")
+            expectedPatches = {"pressensor", "hds-drs"} if legacyDrs else {"pressensor"}
+            assert {pluginId for pluginId, _ in combined["patches"]} == expectedPatches
+            customBuild.writeHeader(combined, root)
+            generatedHeader = (root / "generated_features.h").read_text(encoding="ascii")
+            if legacyDrs:
+                assert "HDS_ENABLE_HDS_DRS" not in generatedHeader
+            else:
+                assert "#define HDS_ENABLE_HDS_DRS 1" in generatedHeader
             assert customBuild.platformioEnvironment(combined) == "esp32s3-energy-menu-custom"
+            dashboard = {target.name: source for source, target in combined["assets"]
+                         if target.parts[:2] == ("apps", "hds-drs")}
+            assert {"index.html", "history.js", "recording.js", "recipes.js"} <= dashboard.keys()
+            assert not {"bluetooth.js", "simulator.js"} & dashboard.keys()
+            assert not any(name.endswith((".webp", ".woff2")) for name in dashboard)
+            assert (dashboard["index.html"].parent.name == "wifi") == (ref == "main")
+            assert ("wifi.js" in dashboard) == (ref == "main")
+            assert ("app.js" in dashboard) == (ref != "main")
+            stage = root / "stage" / ref
+            customBuild.stageAssets(combined, stage)
+            scripts = {path.name for path in (stage / "apps" / "hds-drs").glob("*.js")}
+            if ref == "main":
+                assert scripts == {"dashboard.js"}
+                bundle = (stage / "apps" / "hds-drs" / "dashboard.js").read_text(encoding="utf-8")
+                assert bundle.index("function wifiTransport") < bundle.index("transport = wifiTransport(")
+                assert "function drsWeightTarget(" in bundle and "function makeDrsDoseControl(" not in bundle
+            else:
+                assert "app.js" in scripts and "dashboard.js" not in scripts
+                targets = (stage / "apps" / "hds-drs" / "drs-targets.js").read_text(encoding="utf-8")
+                assert "function makeDrsDoseControl(" in targets and "function makeDrsTargets(" in targets
+            assert not any(target.parts[:3] == ("apps", "hds-drs", "wifi") for _, target in combined["assets"])
         for ref in ("v3.1.15", "v3.1.14", "v3.1.14-preview.3", "v3.1.14-preview.4"):
             assertRejected(lambda ref=ref: customBuild.resolveConfiguration(
                 writeConfig(root, [], ["grind-by-weight", "pressensor"], ref)

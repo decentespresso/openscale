@@ -148,7 +148,11 @@ class EnergyLightSleepContractTests(unittest.TestCase):
         self.assertIn("setLockHeld(stockNoLightSleepLock", fail_closed)
         self.assertIn("setLockHeld(serialNoLightSleepLock", fail_closed)
         self.assertIn("configure(false)", fail_closed)
-        update_locks = body(POWER, "bool updateLocks()")
+        update_locks = body(POWER, "bool updateLocks(bool idleWait = false)")
+        self.assertIn("!idleWait", update_locks)
+        wait = body(FIRMWARE, "void waitForEnergyMainLoopWork()")
+        self.assertLess(wait.index("setIdleWait(true)"), wait.index("ulTaskNotifyTake"))
+        self.assertLess(wait.index("ulTaskNotifyTake"), wait.index("setIdleWait(false)"))
         self.assertIn("performanceCritical", update_locks)
         self.assertLess(
             update_locks.index("stockSleepAcquireOk"),
@@ -198,7 +202,8 @@ class EnergyLightSleepContractTests(unittest.TestCase):
         debounce = body(FIRMWARE, "void finishEnergyButtonWakeDebounce()")
         self.assertIn("if (energyPolicy.settings.lightSleepPlusActive()) return;", debounce)
         self.assertIn("ENERGY_BUTTON_RESPONSE_BOOST_MS = 50", FIRMWARE)
-        restore = body(FIRMWARE, "uint64_t serviceEnergyLightSleepWakeRestore()")
+        restore = body(FIRMWARE, "bool serviceEnergyLightSleepWakeRestore()")
+        self.assertLess(restore.index("restoreEnergyLightSleepWakePins"), restore.index("anyScaleButtonPressed()"))
         self.assertIn("esp_sleep_get_ext1_wakeup_status()", restore)
         self.assertIn("lastLightSleepButtonWakeAt", restore)
         self.assertIn("buttonGestureActive = true", restore)
@@ -220,9 +225,10 @@ class EnergyLightSleepContractTests(unittest.TestCase):
         self.assertNotIn("scale.", wake_isr)
         sleep_exit = body(
             ENERGY_IDLE_WAKE,
-            "static esp_err_t IRAM_ATTR energyMainLoopWakeAfterLightSleep(int64_t, void *context)",
+            "static esp_err_t IRAM_ATTR energyMainLoopWakeAfterLightSleep(int64_t sleptUs, void *context)",
         )
-        self.assertIn("wakePinsNeedRestore = true", sleep_exit)
+        self.assertIn("sleptUs <= 0", sleep_exit)
+        self.assertIn("wakePinsNeedRestore.store(1)", sleep_exit)
         self.assertIn("xTaskNotifyGive(state->mainTask)", sleep_exit)
         self.assertNotIn("rtc_gpio_", sleep_exit)
         self.assertNotIn("ESP_ERROR_CHECK", ENERGY_IDLE_WAKE)
@@ -249,7 +255,7 @@ class EnergyLightSleepContractTests(unittest.TestCase):
         pending = body(FIRMWARE, "bool energyMainLoopHasPendingWork()")
         wake_setup = body(FIRMWARE, "bool setEnergyIdleWakeEnabled(bool enabled)")
         self.assertNotIn("b_softSleep ||", can_block)
-        self.assertIn("!b_softSleep && digitalRead(SCALE_DOUT) == LOW", pending)
+        self.assertLess(pending.index("if (b_softSleep"), pending.index("digitalRead(SCALE_DOUT) == LOW"))
         self.assertIn("const bool scaleWakeEnabled = !b_softSleep", wake_setup)
         required_mask = body(
             ENERGY_IDLE_WAKE,
@@ -257,7 +263,8 @@ class EnergyLightSleepContractTests(unittest.TestCase):
         )
         self.assertIn("if (scaleWakeEnabled)", required_mask)
         wait = body(FIRMWARE, "unsigned long energyMainLoopWaitMs(unsigned long now)")
-        self.assertIn("!b_softSleep && energyIdle.scaleWakeFallback", wait)
+        self.assertIn("const bool weighing = !b_softSleep", wait)
+        self.assertIn("weighing && energyIdle.scaleWakeFallback", wait)
         self.assertIn("refreshEnergyIdleWakeForRuntimeState()", BLE + WEBSOCKET + FIRMWARE)
 
     def test_unsupported_wake_sources_use_bounded_fallbacks(self):
@@ -273,7 +280,7 @@ class EnergyLightSleepContractTests(unittest.TestCase):
         self.assertIn("scale.getConversionTime()", wait)
         self.assertIn("ADS1232_DEFAULT_CONVERSION_MS", wait)
         scale_fallback = wait[
-            wait.index("if (!b_softSleep && energyIdle.scaleWakeFallback)"):
+            wait.index("if (weighing && energyIdle.scaleWakeFallback"):
             wait.index("if (energyIdle.circleButtonWakeFallback")
         ]
         self.assertRegex(

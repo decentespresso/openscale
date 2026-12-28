@@ -1,16 +1,20 @@
 #ifndef PULL_OTA_CATALOG_H
 #define PULL_OTA_CATALOG_H
 
+#include <array>
 #include <stdint.h>
 
-template <typename Release, typename SameRelease, typename CompareVersions>
+template <typename Release, std::size_t Capacity, typename SameRelease, typename CompareVersions>
 bool pullOtaCatalogAdd(
-    Release *releases,
+    std::array<Release, Capacity> &releases,
     uint8_t &count,
-    uint8_t capacity,
     const Release &candidate,
     SameRelease sameRelease,
     CompareVersions compareVersions) {
+  static_assert(Capacity <= UINT8_MAX, "OTA release count must fit in uint8_t");
+  if (count > Capacity) {
+    return false;
+  }
   for (uint8_t index = 0; index < count; index++) {
     if (sameRelease(releases[index], candidate)) {
       return false;
@@ -20,10 +24,10 @@ bool pullOtaCatalogAdd(
   while (insertAt < count && compareVersions(releases[insertAt], candidate) > 0) {
     insertAt++;
   }
-  if (count == capacity && insertAt >= capacity) {
+  if (insertAt >= Capacity) {
     return false;
   }
-  if (count < capacity) {
+  if (count < Capacity) {
     count++;
   }
   for (int index = static_cast<int>(count) - 1; index > static_cast<int>(insertAt); index--) {

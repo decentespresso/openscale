@@ -11,7 +11,7 @@
 
 struct PullOtaVersionTriplet {
   uint16_t parts[3] = {0, 0, 0};
-  const char *suffix = nullptr;
+  char suffixMarker = '\0';
 };
 
 inline bool pullOtaParseVersionPrefix(const char *version, PullOtaVersionTriplet &parsed) {
@@ -41,20 +41,21 @@ inline bool pullOtaParseVersionPrefix(const char *version, PullOtaVersionTriplet
       version++;
     }
   }
-  parsed.suffix = version;
+  parsed.suffixMarker = *version;
   return true;
 }
 
 inline bool pullOtaVersionIsStable(const char *version) {
   PullOtaVersionTriplet parsed;
-  return pullOtaParseVersionPrefix(version, parsed) && *parsed.suffix == '\0';
+  return pullOtaParseVersionPrefix(version, parsed) && parsed.suffixMarker == '\0';
 }
 
 inline bool pullOtaVersionIsRelease(const char *version) {
   PullOtaVersionTriplet parsed;
   if (!pullOtaParseVersionPrefix(version, parsed)) return false;
-  const char *suffix = parsed.suffix;
-  if (*suffix == '\0') return true;
+  if (parsed.suffixMarker == '\0') return true;
+  if (parsed.suffixMarker != '-') return false;
+  const char *suffix = strchr(version, '-');
   if (strncmp(suffix, "-preview.", 9) == 0) suffix += 9;
   else if (strncmp(suffix, "-rc.", 4) == 0) suffix += 4;
   else return false;
@@ -65,7 +66,7 @@ inline bool pullOtaVersionIsRelease(const char *version) {
 
 inline bool pullOtaVersionHasComparablePrefix(const char *version, PullOtaVersionTriplet &parsed) {
   return pullOtaParseVersionPrefix(version, parsed) &&
-         (*parsed.suffix == '\0' || *parsed.suffix == '-');
+         (parsed.suffixMarker == '\0' || parsed.suffixMarker == '-');
 }
 
 inline bool pullOtaNormalizeVersionPrefix(
@@ -83,18 +84,26 @@ inline bool pullOtaNormalizeVersionPrefix(
   return length > 0 && static_cast<size_t>(length) < normalizedSize;
 }
 
-inline int pullOtaCompareVersionPrefixes(const char *left, const char *right) {
+inline bool pullOtaTryCompareVersionPrefixes(const char *left, const char *right, int &order) {
   PullOtaVersionTriplet leftParsed;
   PullOtaVersionTriplet rightParsed;
   if (!pullOtaVersionHasComparablePrefix(left, leftParsed) ||
       !pullOtaVersionHasComparablePrefix(right, rightParsed)) {
-    return 0;
+    return false;
   }
   for (uint8_t part = 0; part < 3; part++) {
-    if (leftParsed.parts[part] < rightParsed.parts[part]) return -1;
-    if (leftParsed.parts[part] > rightParsed.parts[part]) return 1;
+    if (leftParsed.parts[part] != rightParsed.parts[part]) {
+      order = leftParsed.parts[part] < rightParsed.parts[part] ? -1 : 1;
+      return true;
+    }
   }
-  return 0;
+  order = 0;
+  return true;
+}
+
+inline int pullOtaCompareVersionPrefixes(const char *left, const char *right) {
+  int order = 0;
+  return pullOtaTryCompareVersionPrefixes(left, right, order) ? order : 0;
 }
 
 #endif

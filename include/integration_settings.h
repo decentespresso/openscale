@@ -13,6 +13,11 @@ inline bool integrationAvailable(IntegrationMode mode) {
     false,
 #endif
 #if HDS_ENABLE_GRINDER
+    true,
+#else
+    false,
+#endif
+#if HDS_ENABLE_HDS_DRS
     true);
 #else
     false);
@@ -42,7 +47,8 @@ inline bool loadIntegrationSelection() {
   const bool legacyPressensor = !stored && legacyIntegrationEnabled("pressensor");
   const bool legacyGrinder = !stored && legacyIntegrationEnabled("grinder");
   const IntegrationMode mode = resolveIntegrationMode(stored, value, legacyPressensor, legacyGrinder,
-    integrationAvailable(IntegrationMode::Pressensor), integrationAvailable(IntegrationMode::Grinder));
+    integrationAvailable(IntegrationMode::Pressensor), integrationAvailable(IntegrationMode::Grinder),
+    integrationAvailable(IntegrationMode::Drs));
 #if HDS_ENABLE_GRINDER
   if (!stored && grinderSettings.enabled && grinderSettings.previousWifiOnBootSaved &&
       !storagePutBool(KEY_WIFI_BOOT, grinderSettings.previousWifiOnBoot)) return false;
