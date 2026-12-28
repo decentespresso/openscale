@@ -104,7 +104,8 @@ and wait for **Pour to start**.
 
 - **Before the first pour or drop:** Tap **Square** to cancel.
 - **While brewing:** Tap **Square** or choose **Stop recording** on the
-  dashboard to see the result.
+  dashboard to see the result. Disconnecting the dashboard does not stop
+  the brew.
 - **To discard:** Hold **Square** or both buttons. Choose **Keep brewing**
   or **Discard brew**. The timer keeps running until you decide.
 
@@ -125,10 +126,6 @@ Tap **Square** to switch, then exit the menu. Use one connection at a time.
 On iPhone, use the WiFi dashboard in Safari. Bluetooth in Safari needs
 a bridge such as [Beacio](https://apps.apple.com/gb/app/beacio/id6761301368),
 which hasn't been verified on an iPhone with this release.
-
-Use WiFi on a trusted network and BLE near people you trust. Anyone who
-connects can start a brew or change settings without a password. Disconnecting
-does not stop the scale.
 
 ### Choose a recipe and follow the chart
 

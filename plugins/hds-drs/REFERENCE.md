@@ -172,6 +172,8 @@ built-in simulator.
 
 ## Developer notes
 
+Neither dashboard requires a password to start a brew or change DRS settings.
+
 The WiFi dashboard uses the scale's `/snapshot` WebSocket and
 `/api/drs/brew-config`. It requests 100 ms updates (10 Hz) on connection.
 The rate is shared by WiFi clients and returns to the 500 ms default when
