@@ -57,14 +57,14 @@ jobs:
     with:
       commit: ${{ inputs.expected_commit }}
 
-  macos-preflight:
+  ota-preflight:
     needs: resolve
     uses: ./.github/workflows/ota-contracts.yml
     with:
       commit: ${{ inputs.expected_commit }}
 
   build-and-release:
-    needs: [resolve, preflight, custom-preflight, macos-preflight]
+    needs: [resolve, preflight, custom-preflight, ota-preflight]
     runs-on: ubuntu-latest
     env:
       UV_CONSTRAINT: ${{ github.workspace }}/constraints-pioarduino.txt

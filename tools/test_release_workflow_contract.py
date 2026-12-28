@@ -94,22 +94,24 @@ def testReleaseProgramPreservation(workflow):
 
 
 def testReleasePreflights(workflow, ota, releaseBuild):
-    assert_contains(releaseBuild, 'needs: [resolve, preflight, custom-preflight, macos-preflight]')
+    assert_contains(releaseBuild, 'needs: [resolve, preflight, custom-preflight, ota-preflight]')
     assert_not_contains(releaseBuild, '    if:')
+    assert_not_contains(workflow, 'macos-preflight')
     for job, name in (('preflight', 'nightly'), ('custom-preflight', 'custom-build'),
-                      ('macos-preflight', 'ota-contracts')):
+                      ('ota-preflight', 'ota-contracts')):
         call = workflow.split(f'\n  {job}:\n', 1)[1].split('\n\n', 1)[0]
         assert_contains(call, 'needs: resolve')
         assert_contains(call, f'uses: ./.github/workflows/{name}.yml')
         assert_contains(call, 'commit: ${{ inputs.expected_commit }}')
         assert_not_contains(call, 'secrets:')
+        assert_not_contains(call, '    if:')
 
     assert_contains(ota, '  workflow_dispatch:')
     assert_contains(ota, '  workflow_call:\n    inputs:\n      commit:\n        type: string\n        required: true')
     assert_not_contains(ota, "python tools/test_generate_release_manifest.py")
     headers = ota.split('\n  public-key-header-platforms:\n', 1)[1]
-    matrix = ("${{ fromJSON(github.event_name == 'pull_request' "
-              """&& '["ubuntu-latest", "windows-latest"]' || '["macos-latest"]') }}""")
+    matrix = ("${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.commit == '' "
+              """&& '["macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}""")
     assert_contains(' '.join(headers.split()), matrix)
     assert_contains(headers, 'runs-on: ${{ matrix.os }}')
     assert_contains(headers, 'ref: ${{ inputs.commit || github.sha }}')
