@@ -138,10 +138,11 @@ and 3,096 more static RAM bytes than the same build with WiFi, web server,
 WebSocket and LittleFS but no plugin. The firmware image grew by 57,328
 bytes. The plugin budgets are 64 KiB of flash and 3.5 KiB of static RAM.
 
-With illustrated covers, the main DRS-only filesystem test used 112
-non-erased 4 KiB blocks (448 KiB), including the launcher and gzip copies.
-That fills the plugin estimate. The default apps alone used 100 blocks
-(400 KiB); both together used 210 (840 KiB). Recheck after changes.
+The host LittleFS test for the main DRS dashboard used 114 of 384
+4 KiB blocks (456 KiB), including the launcher and gzip copies. The
+512 KiB plugin estimate leaves 56 KiB of headroom. The default apps
+alone used 107 blocks (428 KiB); the stock image used 219 (876 KiB).
+Recheck after changes.
 These estimates do not change the partition layout or measure runtime heap.
 
 After editing shared dashboard sources in `external/`, run
