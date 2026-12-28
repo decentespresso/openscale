@@ -295,6 +295,48 @@ bool hdsDrsGuideParseTransfer(JsonVariant input, DrsGuideTransferPayload &payloa
 
 HTTP_HANDLERS
 
+namespace UploadTest {
+bool inputLive = false, documentLive = false;
+struct Release {
+  void operator()(uint8_t *bytes) const { delete[] bytes; inputLive = false; }
+};
+struct {
+  struct {
+    std::unique_ptr<uint8_t[], Release> bytes;
+    size_t size;
+  } upload;
+} drsSession;
+using JsonVariantConst = JsonVariant;
+struct JsonDocument {
+  DrsGuideMode mode{};
+  JsonDocument() { documentLive = true; }
+  ~JsonDocument() { documentLive = false; }
+  template<class T> T as() const { return {mode, true}; }
+};
+namespace DeserializationOption {
+int NestingLimit(int limit) { return limit; }
+}
+template<class Reader>
+bool deserializeJson(JsonDocument &doc, Reader &reader, int limit) {
+  assert(inputLive && documentLive && limit == 6);
+  doc.mode = DrsGuideMode(reader.read());
+  return false;
+}
+template<class Apply>
+DrsWire::Error drsCommitGuide(Apply) {
+  assert(!inputLive && !documentLive && !drsSession.upload.bytes);
+  return DrsWire::Ok;
+}
+BLE_UPLOAD
+void check(DrsGuideMode mode, size_t size, DrsWire::Error expected) {
+  inputLive = true;
+  drsSession.upload.bytes.reset(new uint8_t[2]{uint8_t(mode), 0});
+  drsSession.upload.size = size;
+  assert(drsApplyUpload() == expected);
+  assert(!inputLive && !documentLive && !drsSession.upload.bytes);
+}
+}
+
 uint32_t post(AsyncWebServerRequest &request, DrsGuideMode mode, const DrsGuideRecipe &recipe = firstRecipe) {
   assert(hdsDrsGuideHttpAllowed(&request));
   JsonVariant input{mode, true, recipe};
@@ -446,6 +488,9 @@ void checkLegacyRecipe() {
 }
 
 int main() {
+  UploadTest::check(DrsGuideMode::Recipe, 1, DrsWire::Ok);
+  UploadTest::check(DrsGuideMode::Recipe, 2, DrsWire::Invalid);
+  UploadTest::check(DrsGuideMode::DefaultDose, 1, DrsWire::Invalid);
   checkApiSwitch();
   checkBrewStartQueue();
   checkPresetSchedules();
@@ -701,6 +746,10 @@ def main():
                             (drs, "inline bool hdsDrsSetModeDose(int mode, float updated)")):
         dose_setter += signature + " {" + body(file, signature) + "}\n"
     source = HARNESS.replace("PARAMETER_GLOBALS", globals_).replace("HTTP_HANDLERS", routes[start:end])
+    ble = (ROOT / "include/hds_drs_ble.h").read_text(encoding="utf-8")
+    reader = ble[ble.index("struct DrsJsonReader"):ble.index("template<typename Apply>")]
+    upload = ble[ble.index("inline DrsWire::Error drsApplyUpload"):ble.index("inline DrsWire::Error drsHandlePacket")]
+    source = source.replace("BLE_UPLOAD", reader + upload)
     menu = (ROOT / "include/menu.h").read_text(encoding="utf-8")
     source = source.replace("API_SWITCH", "void toggleDrsApi() {" + body(menu, "void toggleDrsApi()") + "}")
     source = source.replace("WS_CONTROL", pending).replace("DOSE_SETTER", dose_setter)

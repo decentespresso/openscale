@@ -110,15 +110,18 @@ inline DrsWire::Error drsCommitGuide(Apply apply) {
 
 inline DrsWire::Error drsApplyUpload() {
   using namespace DrsWire;
-  auto &upload = drsSession.upload;
-  auto bytes = std::move(upload.bytes);
-  DrsJsonReader reader{bytes.get(), upload.size};
-  JsonDocument doc;
-  std::unique_ptr<DrsGuideTransferPayload> payload(new (std::nothrow) DrsGuideTransferPayload{});
-  if (!payload) return Busy;
-  if (deserializeJson(doc, reader, DeserializationOption::NestingLimit(6)) || reader.left ||
-      !hdsDrsGuideParseTransfer(doc.as<JsonVariantConst>(), *payload) ||
-      payload->mode == DrsGuideMode::DefaultDose) return Invalid;
+  std::unique_ptr<DrsGuideTransferPayload> payload;
+  {
+    auto &upload = drsSession.upload;
+    auto bytes = std::move(upload.bytes);
+    DrsJsonReader reader{bytes.get(), upload.size};
+    JsonDocument doc;
+    payload.reset(new (std::nothrow) DrsGuideTransferPayload{});
+    if (!payload) return Busy;
+    if (deserializeJson(doc, reader, DeserializationOption::NestingLimit(6)) || reader.left ||
+        !hdsDrsGuideParseTransfer(doc.as<JsonVariantConst>(), *payload) ||
+        payload->mode == DrsGuideMode::DefaultDose) return Invalid;
+  }
   return drsCommitGuide([&]() { return hdsDrsGuideApplyTransfer(*payload); });
 }
 
