@@ -112,7 +112,7 @@ function renderFrame(f) {
   const closing = valve && f.remaining > (step.seconds - valve) * 1000;
   if (connected && live) {
     if (done || f.guide === 6) brewAids.cue('end');
-    else if (f.phase === 2 && f.step) brewAids.cue(closing ? 'valve' : f.step, closing || f.guide === 5);
+    else if (!guided && f.phase === 2 && f.step) brewAids.cue(f.step, f.guide === 5);
     brewAids.run(!done);
   }
   const samples = f.id && shot?.id === f.id ? shot.samples : [];
