@@ -1,4 +1,4 @@
-# DRS over GATT, version 1 (main)
+# DRS over GATT, version 1 (main and v3.2.0)
 
 Use service `FFF0`, characteristic `8b8dc7c0-6bf7-4bdf-9a2c-0ba9cb9a4a02`.
 This protocol does not use App Text or the Decent binary characteristics.
