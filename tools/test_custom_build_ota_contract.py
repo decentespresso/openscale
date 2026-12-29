@@ -135,6 +135,11 @@ def main():
     ):
         assert forbidden not in no_op_body
     check_in_body = function_body(header, "bool customBuildCheckIn(")
+    for operation, name in ((check_in_body, "request"), (registration, "document")):
+        before_https = operation[:operation.index("customBuildRequest(")]
+        encoding = function_body(before_https, "String requestBody;")
+        assert f"JsonDocument {name};" in encoding
+        assert f"serializeJson({name}, requestBody);" in encoding
     assert "body, &status)" in check_in_body
     assert "assignment.identityRejected = status == HTTP_CODE_UNAUTHORIZED;" in check_in_body
     assert "return assignment.identityRejected;" in check_in_body

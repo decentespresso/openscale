@@ -159,16 +159,18 @@ bool customBuildCheckIn(
     CustomBuildAssignment &assignment,
     const String &installCombination = "",
     const char *installState = "installing") {
-  JsonDocument request;
-  request["installed_combination"] = !filesystemRecoveryActive.load() && installedCombination.length() > 0
-      ? installedCombination.c_str() : nullptr;
-  request["firmware_version"] = pullOtaCurrentVersion();
-  if (installCombination.length() > 0) {
-    request["install_combination"] = installCombination;
-    request["install_state"] = installState;
-  }
   String requestBody;
-  serializeJson(request, requestBody);
+  {
+    JsonDocument request;
+    request["installed_combination"] = !filesystemRecoveryActive.load() && installedCombination.length() > 0
+        ? installedCombination.c_str() : nullptr;
+    request["firmware_version"] = pullOtaCurrentVersion();
+    if (installCombination.length() > 0) {
+      request["install_combination"] = installCombination;
+      request["install_state"] = installState;
+    }
+    serializeJson(request, requestBody);
+  }
   String body;
   int status = 0;
   if (!customBuildRequest("/api/v1/device/check-in", "POST", requestBody, body, &status)) {
@@ -209,10 +211,12 @@ void customBuildReportInstalled(const String &failedCombinationHash) {
 }
 
 bool customBuildRegisterPairCode(const char *pairCode) {
-  JsonDocument document;
-  document["pair_code"] = pairCode;
   String requestBody;
-  serializeJson(document, requestBody);
+  {
+    JsonDocument document;
+    document["pair_code"] = pairCode;
+    serializeJson(document, requestBody);
+  }
   String responseBody;
   if (!customBuildRequest("/api/v1/device/pair", "POST", requestBody, responseBody)) return false;
   JsonDocument response;
