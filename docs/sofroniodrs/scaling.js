@@ -1,4 +1,16 @@
 const sizeLabels = { published:'Published sizes', method:'Method-based estimate', strength:'Strength only' };
+const sizeAction = rule => rule[0] === 'strength' ? 'Adjust strength' : 'Scale recipe';
+const strengthAdvice = {
+  'Switch on Ice': {hint:'Kurasu suggests 20 g for older beans. The hot water and ice stay the same.'},
+  'Z1 Easy Does It': {
+    grind:'Coarser by 2 clicks (C40: 24-28 clicks)',
+    hint:'For more fermented coffees, try 18 g with a coarser grind. Keep the same five pours.'
+  },
+  'Z1 Lazy Sunday': {
+    grind:'Coarser than the 15 g medium grind',
+    hint:'For 17 g, grind coarser. Keep the same three pours.'
+  }
+};
 const batchBases = new WeakMap();
 const batchBase = r => batchBases.get(r) || r;
 const sizeKey = base => 'sofronio.size/v1:' + base.name;
@@ -16,6 +28,9 @@ const sizeRules = {
   'Orea V3 Wide': ['method',[100,110,120]],
   'Orea V3 Ice': ['method',[135,180]],
   'Orea V4 Easy': ['published',[160,250],null,['Easy Does It','Easy for Two']],
+  'Z1 Dara': ['published',[120,180]],
+  'Z1 Easy Does It': ['strength',[160,180]],
+  'Z1 Lazy Sunday': ['strength',[150,170]],
   'V60 Show Horse': ['method',[120,150,180]],
   'V60 Drip-Assist': ['method',[170,190,210]],
   'Melodrip Clean': ['method',[120,150,180]],
@@ -66,13 +81,18 @@ function sizeRange([,sizes,limits], index) {
   return sizes.length ? limits?.[index] : limits;
 }
 
+function doseBands(rule) {
+  const sizes = rule[1];
+  return sizes.length ? sizes.map((d,i) => sizeRange(rule,i) || [d,d]) : [sizeRange(rule,0)];
+}
+
+function doseSummary(rule) {
+  return doseBands(rule).map(([min,max]) => min === max ? min/10 : min/10 + '\u2013' + max/10).join(' / ') + ' g';
+}
+
 function sizeIndex(rule, dose) {
   if (!rule || !Number.isInteger(dose)) return -1;
-  const sizes = rule[1];
-  return (sizes.length ? sizes : [0]).findIndex((value,i) => {
-    const range = sizeRange(rule,i);
-    return range ? dose >= range[0] && dose <= range[1] && (dose-range[0]) % (range[2] || 1) === 0 : value === dose;
-  });
+  return doseBands(rule).findIndex(([min,max,step=1]) => dose >= min && dose <= max && (dose-min) % step === 0);
 }
 
 function switchBatch(base, dose) {
@@ -127,6 +147,7 @@ function batchChanges(base,dose) {
         notes:'Use folded paper in a six-cup Chemex. Pour 130 g on the minute three times. Allow 3:30-4:00 overall.'};
     case 'Orea V3 Wide':
     case 'Orea V3 Ice':
+    case 'Z1 Dara':
     case 'Flash Brew':
     case 'Stagg X Nest':
       steps.forEach((s,i) => { if (s.target_dg) pace(i,5); });
@@ -184,16 +205,38 @@ function batchChanges(base,dose) {
   return {steps};
 }
 
+function strengthChanges(base) {
+  const grind = strengthAdvice[base.name]?.grind;
+  return grind ? {prep:{...base.prep,grind}} : {};
+}
+
 function sizedRecipe(base,dose) {
   const rule = sizeRule(base);
   if (sizeIndex(rule,dose) < 0) throw new Error('Unsupported recipe size.');
   if (dose === base.dose_dg) return base;
-  const changes = rule[0] === 'strength' ? {} : batchChanges(base,dose);
+  const changes = rule[0] === 'strength' ? strengthChanges(base) : batchChanges(base,dose);
   const notes = (rule[0] === 'method' ? 'Method-based estimate. ' : '') + (changes.notes || base.notes);
   const draft = validateDrsRecipe({...base,...changes,dose_dg:dose,guide:base.name,notes,
     timing:drsRecipeTiming(changes.steps || base.steps)});
   batchBases.set(draft,base);
   return draft;
+}
+
+const sizeOptions = new WeakMap();
+function recipeSizes(recipe) {
+  const base = batchBase(recipe);
+  const rule = sizeRule(base);
+  if (!rule) return [recipe];
+  if (!sizeOptions.has(base)) {
+    const options = [base];
+    for (const [min,max,step=1] of doseBands(rule)) {
+      for (let d=min;d<=max;d+=step) {
+        if (d !== base.dose_dg) options.push(sizedRecipe(base,d));
+      }
+    }
+    sizeOptions.set(base,options);
+  }
+  return sizeOptions.get(base);
 }
 
 function batchRows(recipe) {
@@ -229,7 +272,7 @@ function batchRows(recipe) {
   }).join('');
 }
 
-function batchDialog(base,current,apply) {
+function batchDialog(base,current,apply,initialDose=current.dose_dg) {
   if (busy || live) return;
   const rule = sizeRule(base);
   const [kind,sizes,,names] = rule;
@@ -284,8 +327,7 @@ function batchDialog(base,current,apply) {
       entry?.ice_after_g ? entry.ice_after_g + ' g ice after brewing' :
       hybrid ? '' : [draft.prep.grind,draft.prep.temperature_c && draft.prep.temperature_c+'\u00b0C'].filter(Boolean).join(' / ');
     $('batchHint').textContent = kind === 'strength' ?
-      base.name === 'Switch on Ice' ? 'Kurasu suggests 20 g for older beans. The hot water and ice stay the same.' :
-      'Only the coffee dose changes. Water and pour timing stay the same.' :
+      strengthAdvice[base.name]?.hint || 'Only the coffee dose changes. Water and pour timing stay the same.' :
       draft.notes?.replace(/^Method-based estimate\. /,'') || '';
     if (brewer && dose === 450 && !brewer.selectedIndex) {
       $('batchHint').textContent = 'XL requires a Switch 03. Choose a smaller batch or change the brewer.';
@@ -332,5 +374,5 @@ function batchDialog(base,current,apply) {
     apply(draft);
     $('sizeRecipe').focus({preventScroll:true});
   });
-  choose(current.dose_dg);
+  choose(initialDose);
 }

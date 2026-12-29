@@ -486,27 +486,6 @@ const brewerGuides = [
       }
     }
   },
-  { "group": "Orea Z1", "categories": ["disc","valve","diffuser"],
-    "source": "https://www.orea.uk/guides-z1",
-    "adaptation": "Orea Z1, The Micro. Uses the standard 5 g/s bloom, the specified slow 150 g pour and the two valve changes. Added a 5 s release cue.",
-    "photo": {"file":"z1-micro.webp","subject":"Water falling through a Melodrip into a compact Z1 on a black Switch base","credit":"AI-generated illustration"},
-    "document": {
-      "format": "openscale.drs-recipe/v2",
-      "recipe": {
-        "name": "Z1 Micro", "dose_dg": 100, "timing": "time",
-        "cover": {"icon":"flat","color":"mint"},
-        "steps": [
-          {"target_dg":200,"seconds":4,"cue":"Open: bloom"},
-          {"target_dg":0,"seconds":36,"cue":"Leave open"},
-          {"target_dg":1700,"seconds":50,"cue":"Close: spiral"},
-          {"target_dg":0,"seconds":30,"cue":"Steep closed"},
-          {"target_dg":0,"seconds":5,"cue":"Open valve now"}
-        ],
-        "notes": "Seat the dry paper and fit the Melodrip dish before tare. Pour through the dish, not directly on the bed. Start OPEN. At 0:40 close the valve and feed in the remaining 150 g slowly. Open at 2:00 for drawdown. Expect 2:30-3:00 overall.",
-        "prep": {"brewer":"Orea Z1, Switch adapter, Z1 paper and Melodrip","grind":"Medium (C40: 20-24 clicks)","temperature_c":95}
-      }
-    }
-  },
   { "group": "Orea Big Boy", "categories": ["flat"],
     "source": "https://www.orea.uk/guides-big-boy",
     "adaptation": "Orea Big Boy, The Litre. The four targets and starts are published. Used about 6 g/s with a slightly faster bloom. One litre is the water input, not beverage yield.",

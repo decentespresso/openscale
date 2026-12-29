@@ -395,6 +395,130 @@ const brewCollection = {
           }
         }
       }
+    },
+    {
+      "group": "Orea Z1", "categories": ["disc","diffuser"],
+      "source": "https://www.orea.uk/guides-z1",
+      "adaptation": "Dara from Madrid, The Dara for the Orea Z1. Both the 12 g and 18 g pours follow the published targets. The timer uses the suggested starts and Orea's usual 5 g/s.",
+      "photo": {
+        "file": "z1-dara.webp",
+        "subject": "A clear Z1 dripping into a glass server against blue tiles",
+        "credit": "AI-generated illustration"
+      },
+      "document": {
+        "format": "openscale.drs-recipe/v2",
+        "recipe": {
+          "name": "Z1 Dara",
+          "dose_dg": 120,
+          "timing": "time",
+          "cover": {"icon":"flat","color":"iris"},
+          "steps": [
+            {"target_dg":400,"seconds":8,"cue":"Spiral bloom"},
+            {"target_dg":0,"seconds":32,"cue":"Watch the bed"},
+            {"target_dg":900,"seconds":10,"cue":"Spiral"},
+            {"target_dg":0,"seconds":30,"cue":"Watch the bed"},
+            {"target_dg":1500,"seconds":12,"cue":"Spiral"},
+            {"target_dg":0,"seconds":28,"cue":"Watch the bed"},
+            {"target_dg":2000,"seconds":10,"cue":"Final spiral"}
+          ],
+          "notes": "Use a dry disc at room temperature. No Switch needed. Pour four spirals through the Melodrip at about 5 g/s. Start the next pour when the water nearly reaches the bed, even if the timer is ahead. Allow 2:30-3:00 including drawdown.",
+          "prep": {
+            "brewer": "Orea Z1, Z1 paper disc and Melodrip",
+            "grind": "Medium (C40: 20-24 clicks)",
+            "temperature_c": 94
+          }
+        }
+      }
+    },
+    {
+      "group": "Orea Z1", "categories": ["disc","diffuser"],
+      "source": "https://www.orea.uk/guides-z1",
+      "adaptation": "Orea Z1, Easy Does It. The five pours share the V4 schedule but use the Z1 disc, Melodrip and hotter water. Orea suggests 18 g for more fermented coffees. Starts are approximate, at 5 g/s.",
+      "photo": {
+        "file": "z1-easy.webp",
+        "subject": "A gooseneck kettle pouring over a Melodrip and Z1 on a green mug",
+        "credit": "AI-generated illustration"
+      },
+      "document": {
+        "format": "openscale.drs-recipe/v2",
+        "recipe": {
+          "name": "Z1 Easy Does It",
+          "dose_dg": 160,
+          "timing": "time",
+          "cover": {"icon":"flat","color":"teal"},
+          "steps": [
+            {"target_dg":600,"seconds":12,"cue":"Spiral bloom"},
+            {"target_dg":0,"seconds":28,"cue":"Watch the bed"},
+            {"target_dg":1100,"seconds":10,"cue":"Spiral 50 g"},
+            {"target_dg":0,"seconds":25,"cue":"Watch the bed"},
+            {"target_dg":1600,"seconds":10,"cue":"Spiral 50 g"},
+            {"target_dg":0,"seconds":20,"cue":"Watch the bed"},
+            {"target_dg":2100,"seconds":10,"cue":"Spiral 50 g"},
+            {"target_dg":0,"seconds":20,"cue":"Watch the bed"},
+            {"target_dg":2600,"seconds":10,"cue":"Final 50 g"}
+          ],
+          "notes": "Start with a dry disc and no preheat. No Switch needed. Spiral through the Melodrip at about 5 g/s. After the 60 g bloom, add 50 g four times. Let the water fall close to the bed between pours. Aim for 2:30-3:00 including drawdown.",
+          "prep": {
+            "brewer": "Orea Z1, Z1 paper disc and Melodrip",
+            "grind": "Medium-coarse (C40: 22-26 clicks)",
+            "temperature_c": 96
+          }
+        }
+      }
+    },
+    {
+      "group": "Orea Z1", "categories": ["disc","diffuser"],
+      "source": "https://www.orea.uk/guides-z1",
+      "adaptation": "Orea Z1, Lazy Sunday. Timed at the suggested starts and 5 g/s. The stronger dose follows Orea's suggestion to add 2 g of coffee and grind coarser.",
+      "photo": {
+        "file": "z1-sunday.webp",
+        "subject": "A clear Z1 on a yellow ribbed mug beside a rain-streaked window",
+        "credit": "AI-generated illustration"
+      },
+      "document": {
+        "format": "openscale.drs-recipe/v2",
+        "recipe": {
+          "name": "Z1 Lazy Sunday",
+          "dose_dg": 150,
+          "timing": "time",
+          "cover": {"icon":"flat","color":"amber"},
+          "steps": [
+            {"target_dg":500,"seconds":10,"cue":"Spiral bloom"},
+            {"target_dg":0,"seconds":30,"cue":"Watch the bed"},
+            {"target_dg":1500,"seconds":20,"cue":"Spiral 100 g"},
+            {"target_dg":0,"seconds":45,"cue":"Watch the bed"},
+            {"target_dg":2500,"seconds":20,"cue":"Final 100 g"}
+          ],
+          "notes": "Fit the dry disc. No preheat or Switch needed. Spiral through the Melodrip at about 5 g/s. Bloom with 50 g, then add 100 g twice. Follow the water level more than the clock: pour again just before the bed appears. Allow 2:30-3:00 including drawdown.",
+          "prep": {
+            "brewer": "Orea Z1, Z1 paper disc and Melodrip",
+            "grind": "Medium (C40: 20-24 clicks)",
+            "temperature_c": 96
+          }
+        }
+      }
+    },
+    { "group": "Orea Z1", "categories": ["disc","valve","diffuser"],
+      "source": "https://www.orea.uk/guides-z1",
+      "size_note": "Micro uses the full chamber with the valve closed. For a larger cup without the Switch adapter, try Z1 Dara.",
+      "adaptation": "Orea Z1, The Micro. Uses the standard 5 g/s bloom, the specified slow 150 g pour and the two valve changes. Added a 5 s release cue.",
+      "photo": {"file":"z1-micro.webp","subject":"Water falling through a Melodrip into a compact Z1 on a black Switch base","credit":"AI-generated illustration"},
+      "document": {
+        "format": "openscale.drs-recipe/v2",
+        "recipe": {
+          "name": "Z1 Micro", "dose_dg": 100, "timing": "time",
+          "cover": {"icon":"flat","color":"mint"},
+          "steps": [
+            {"target_dg":200,"seconds":4,"cue":"Open: bloom"},
+            {"target_dg":0,"seconds":36,"cue":"Leave open"},
+            {"target_dg":1700,"seconds":50,"cue":"Close: spiral"},
+            {"target_dg":0,"seconds":30,"cue":"Steep closed"},
+            {"target_dg":0,"seconds":5,"cue":"Open valve now"}
+          ],
+          "notes": "Seat the dry paper and fit the Melodrip dish before tare. Pour through the dish, not directly on the bed. Start OPEN. At 0:40 close the valve and feed in the remaining 150 g slowly. Open at 2:00 for drawdown. Expect 2:30-3:00 overall.",
+          "prep": {"brewer":"Orea Z1, Switch adapter, Z1 paper and Melodrip","grind":"Medium (C40: 20-24 clicks)","temperature_c":95}
+        }
+      }
     }
   ],
   "espresso": [
