@@ -283,7 +283,9 @@ def testFirmwareRootFallback():
     source = (SOURCE_ROOT / "include" / "webserver.h").read_text(encoding="utf-8")
     assert '#if !HDS_FEATURE_LITTLEFS\nstatic const char HDS_WIFI_SETUP_PAGE' not in source
     assert source.index('server.serveStatic("/", LittleFS, "/")') < source.index('server.on("/", HTTP_GET')
-    assert 'request->beginResponse(200, "text/html", HDS_WIFI_SETUP_PAGE)' in source
+    assert 'WifiSetupResponse::sendAsset<HDS_WIFI_SETUP_PAGE>(request, "text/html", true)' in source
+    assert 'WifiSetupResponse::sendAsset<HDS_WIFI_SETUP_SCRIPT>(request, "application/javascript")' in source
+    assert 'WifiSetupResponse::sendAsset<HDS_WIFI_SETUP_STYLE>(request, "text/css")' in source
 
 
 if __name__ == "__main__":
