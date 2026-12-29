@@ -15,11 +15,20 @@ const batchBases = new WeakMap();
 const batchBase = r => batchBases.get(r) || r;
 const sizeKey = base => 'sofronio.size/v1:' + base.name;
 const tabSizes = new Map();
+const onyxCones = {
+  180: {coffee:'Framily', grind:740, temperature:95.6, drain:'3:50',
+    starts:[0,30,60,90], targets:[40,120,200,280]},
+  200: {coffee:'Seasonal East Africa', grind:646, temperature:94.4, drain:'3:10',
+    starts:[0,30,70,105], targets:[50,120,220,300]},
+  250: {coffee:'Geometry', grind:725, temperature:96.1, drain:'3:35',
+    starts:[0,30,45,65,90,120], targets:[50,160,220,280,340,400]}
+};
 const sizeRules = {
   'Hoffmann 1-Cup': ['method',[120,150,180]],
   'Kasuya 4:6': ['method',[160,200,240]],
   'Howell V60': ['strength',[],[250,280]],
   'Spiral 350': ['strength',[],[200,270]],
+  'Origami Cone': ['published',[150,180,200,250],null,['Tropical Weather','Framily','East Africa','Geometry']],
   'Chemex 3-Cup': ['strength',[],[250,280]],
   'Chemex for Two': ['published',[260,520],[[250,280],[500,570]],['One cup','Two cups']],
   'V60 for Two': ['method',[240,270,300]],
@@ -35,9 +44,10 @@ const sizeRules = {
   'V60 Drip-Assist': ['method',[170,190,210]],
   'Melodrip Clean': ['method',[120,150,180]],
   'Switch on Ice': ['strength',[150,200],null,['Original','Older beans']],
+  'Kyoto Flash': ['published',[150,160],null,['Kenya / Brazil','Kosuke']],
   'Kurasu Wave': ['method',[120,135,150]],
   'Hasami 101': ['method',[120,135,150]],
-  'B75 Quick Flow': ['method',[120,150,180]],
+  'B75 Quick Flow': ['method',[120,150,180,210]],
   'FLO Light': ['method',[105,120,135]],
   'April 60-40': ['method',[117,130,143]],
   'Torch Donut': ['strength',[],[180,190]],
@@ -45,10 +55,10 @@ const sizeRules = {
   'Orea O2 for Two': ['method',[180,210,240]],
   'Big Boy Litre': ['published',[400,600,700],null,['Base','Litre','Pulse']],
   'Stagg XF Batch': ['published',[400,450]],
-  'Stagg X Nest': ['method',[],[220,260,10]],
+  'Stagg X Nest': ['method',[],[220,260]],
   'Chemex Kone': ['method',[400,500]],
-  'Pulsar Low Bed': ['method',[],[200,300,10]],
-  'Tricolate 1:20': ['method',[],[180,220,10]],
+  'Pulsar Low Bed': ['method',[],[200,300]],
+  'Tricolate 1:20': ['method',[],[180,220]],
   'Ceado Hoop': ['strength',[],[180,200]],
   'Nel Light': ['published',[130,260],null,['One cup','Two cups']]
 };
@@ -109,6 +119,24 @@ function switchBatch(base, dose) {
   };
 }
 
+function origamiBatch(base,dose) {
+  const {coffee,grind,temperature,drain,starts,targets} = onyxCones[dose];
+  const steps = targets.flatMap((grams,i) => {
+    const duration = (grams - (targets[i-1] || 0))/5;
+    const gap = i === targets.length-1 ? duration : starts[i+1]-starts[i];
+    const seconds = Math.min(duration,gap);
+    const pour = {target_dg:grams*10,seconds,cue:i ? 'Spiral' : 'Bloom'};
+    return gap > seconds ? [pour,{target_dg:0,seconds:gap-seconds}] : [pour];
+  });
+  return {
+    name:'Origami ' + (dose === 200 ? 'E Africa' : coffee),
+    prep:{...base.prep,grind:grind+' microns',temperature_c:temperature},steps,
+    notes:'Onyx ' + coffee + '. Use Hario cone paper. Bloom, then pour in spirals. ' +
+      (dose === 250 ? 'Use a large dripper. Pour briskly at 0:30. ' : '') +
+      'Aim for drawdown at ' + drain + '. Pour speeds are suggestions.'
+  };
+}
+
 function oreaBatch(base,dose) {
   const [name,targets,starts,grind,temperature,flow] = dose === 250 ?
     ['Easy for Two',[100,175,250,325,400],[0,40,85,120,165],'Coarse (C40: 24-28 clicks)',94,5] : dose === 400 ?
@@ -138,6 +166,13 @@ function batchChanges(base,dose) {
     step.seconds = seconds;
   }
   switch (base.name) {
+    case 'Origami Cone': return origamiBatch(base,dose);
+    case 'Kyoto Flash':
+      return {
+        prep:{...base.prep,grind:'Medium-fine',temperature_c:91},
+        steps:base.steps.map((s,i) => ({...s,seconds:[10,30,10,20,10][i]})),
+        notes:'For a light roast, try a V60 with cone paper. Add 70 g ice before tare. Pour for 10 s each time, gently on the last pour. Aim for drawdown at 2:10. Stir until the ice melts.'
+      };
     case 'Switch Hybrid': return switchBatch(base,dose);
     case 'Orea V4 Easy':
     case 'Big Boy Litre': return oreaBatch(base,dose);
@@ -184,7 +219,8 @@ function batchChanges(base,dose) {
       steps[4].cue = 'Final circles';
       return {steps,notes:'Bloom with twice the dose. Reach 60% in the next 30 s pour. Start the final 40% at 1:45.'};
     case 'B75 Quick Flow':
-      return {steps,notes:'Use taller 185 paper for larger doses. Pour to halfway by 1:00. Finish in small circles at 1:45.'};
+      return {steps,notes:(dose >= 180 ? 'Use tall Kalita 185 paper. Leave room at the rim. ' : '') +
+        'Pour to halfway by 1:00. From 1:15 to 1:45 pour in small circles.'};
     case 'FLO Light':
       return {steps,notes:'Use the Medium disc and Wave paper. Vary height for the 20% bloom. Pour 40% twice in low circles.'};
     case 'April 60-40':
@@ -277,11 +313,13 @@ function batchDialog(base,current,apply,initialDose=current.dose_dg) {
   const rule = sizeRule(base);
   const [kind,sizes,,names] = rule;
   const hybrid = base.name === 'Switch Hybrid';
-  const iced = guideFor(base)?.ice_g || guideFor(base)?.ice_after_g;
+  const iced = iceLabel(guideFor(base));
   const options = sizes.map((dose,i) => {
     const range = sizeRange(rule,i);
     const grams = range ? range[0]/10 + '&ndash;' + range[1]/10 : dose/10;
-    const subtitle = names ? grams + ' g' : water(sizedRecipe(base,dose)) + (iced ? ' g hot' : ' g water');
+    const gramsWater = water(sizedRecipe(base,dose));
+    const subtitle = names ? grams + ' g' + (range ? '' : ' / ' + gramsWater + ' g') :
+      gramsWater + (iced ? ' g hot' : ' g water');
     return `<button type="button">${names ? names[i] : grams+' g coffee'}<span>${subtitle}</span></button>`;
   }).join('');
   modal(base.name, `<section id="batch">
@@ -322,10 +360,8 @@ function batchDialog(base,current,apply,initialDose=current.dose_dg) {
     $('batchWater').textContent = water(draft);
     $('batchRatio').textContent = '1:' + Number((water(draft)/recipeDose(draft)).toFixed(2));
     $('batchRows').innerHTML = batchRows(draft);
-    const entry = guideFor(draft);
-    $('batchPrep').textContent = entry?.ice_g ? entry.ice_g + ' g ice before tare' :
-      entry?.ice_after_g ? entry.ice_after_g + ' g ice after brewing' :
-      hybrid ? '' : [draft.prep.grind,draft.prep.temperature_c && draft.prep.temperature_c+'\u00b0C'].filter(Boolean).join(' / ');
+    $('batchPrep').textContent = hybrid ? '' : [iceLabel(guideFor(draft)),draft.prep.grind,
+      draft.prep.temperature_c && draft.prep.temperature_c+'\u00b0C'].filter(Boolean).join(' / ');
     $('batchHint').textContent = kind === 'strength' ?
       strengthAdvice[base.name]?.hint || 'Only the coffee dose changes. Water and pour timing stay the same.' :
       draft.notes?.replace(/^Method-based estimate\. /,'') || '';

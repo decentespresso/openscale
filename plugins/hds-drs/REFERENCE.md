@@ -72,10 +72,44 @@ Choose **Original > Apply** to reset it.
 - **Original only** has no automatic scaling. Use **Edit a copy** to
   customize a built-in pour-over.
 
-For iced coffee, the target counts hot water only. Add ice **before tare**
-for Flash Brew, Orea V3 Ice, Kyoto Flash and Bloom over Ice. For Switch on
-Ice, add ice **after drawdown**. Optional dilution in Orea V4 Bypass
-also stays out of the pour plan.
+### Choosing a brew
+
+| Brewer | Recipe | Coffee / hot water | What to expect |
+| --- | --- | --- | --- |
+| Hario V60 | [Camber V60](https://www.hario-usa.com/blogs/recipes-and-more-from-friends/v60-recipe-with-camber-coffee) | 20 / 345 g | For anaerobically processed coffees. Bloom with 60 g, reach 200 g by 0:45, then finish from 1:00. |
+| Hario Switch | [Partners Switch](https://www.hario-usa.com/blogs/recipes-and-more-from-friends/v60-switch-recipe-with-partners-coffee) | 15 / 240 g | Two pours open. Close at 1:15, pour to 240 g and reopen at 2:30. Close and remove at 4:00. |
+| Kalita Wave 185 | [Monarch Wave](https://onyxcoffeelab.com/pages/brew-guides) | 25 / 400 g | Six pours for Onyx Monarch. For a stronger cup at the same dose, **Wave 185** uses 300 g. |
+| Fellow Stagg X | [Stagg X Pulse](https://fellowproducts.com/products/stagg-xf-pour-over-set) | 20 / 300 g | Wet with 40 g, wait 30 seconds, then add five 52 g pulses. Weight, not time, advances each pour. |
+
+**Origami Cone** has four [Onyx recipes](https://onyxcoffeelab.com/pages/brew-guides).
+Choose Tropical Weather (15 / 250 g), Framily (18 / 280 g), Seasonal
+East Africa (20 / 300 g) or Geometry (25 / 400 g). Each has its own grind,
+water temperature and pour schedule. Use Hario cone paper for the larger three.
+
+For **B75 Quick Flow**, the 21 / 350 g estimate needs
+[taller 185 paper](https://coffeechronicler.com/timemore-b75-review/).
+You can enter tenths of a gram for [Stagg X Nest](https://coffeeadastra.com/2020/12/09/brewing-with-the-fellow-stagg-x-dripper/)
+(22-26 g), [Pulsar Low Bed](https://coffeeadastra.com/2023/09/13/the-pulsar-dripper/)
+(20-30 g) and [Tricolate 1:20](https://pullandpourcoffee.com/scott-rao-tricolate-brew-recipe/)
+(18-22 g).
+
+### Iced coffee
+
+The pour target counts **hot water only**. The ratio including ice uses all
+the water you put in, not the amount of coffee that reaches the glass.
+
+- **Before tare:** Put the ice in the server for Flash Brew, Orea V3 Ice,
+  Kyoto Flash and Bloom over Ice. **Kyoto Flash** has two Kurasu options:
+  [15 g](https://kurasu.kyoto/blogs/kurasu-journal/flash-brew-iced-coffee-kenya-kangocho-aa-brazil-joao-hamilton)
+  or [16 g](https://kurasu.kyoto/blogs/recipe/japanese-brew-guide-on-iced-pour-over-coffee).
+  Both use 150 g hot water and 70 g ice.
+- **After brewing:** Leave the server empty for Switch on Ice,
+  [Wave on Ice](https://kurasu.kyoto/blogs/recipe/new-kalita-wave-iced-coffee-recipe)
+  and [Origami on Ice](https://kurasu.kyoto/blogs/recipe/new-origami-dripper-iced-coffee-recipe).
+  For the Wave, pour the coffee over 140 g ice in a separate glass.
+  For the other two, add 150 g ice to the server after drawdown.
+
+Optional dilution in Orea V4 Bypass also stays out of the pour plan.
 
 ### Orea Z1
 
@@ -181,13 +215,13 @@ by weight; the graph shows suggested speeds. The 24 g
 estimate uses 132 g ice before tare and 268 g hot water.
 
 The [original collection](external/collection.js) and
-[35 additional pour-over guides](external/pour-overs.js) include source
+[36 additional pour-over guides](external/pour-overs.js) include source
 links, adaptation notes and image credits. In each recipe, open the
 guide details to see which pouring speeds, timings or other settings
 are suggested starting points rather than the author's instructions.
 The [Spiral 350 photo](https://pxhere.com/en/photo/1488461)
 by rawpixel.com was marked [CC0](https://pxhere.com/en/license) on 2026-12-12.
-The other 56 covers in these two files are AI-generated illustrations,
+The other 62 covers in these two files are AI-generated illustrations,
 not official product photos or endorsements.
 
 The guide's scale images use the firmware's OLED renderer with example

@@ -3,6 +3,9 @@ const assert = require('node:assert/strict');
 const schedules = [
   ['Kasuya 4:6',16,[40,96,144,192,240],[0,45,90,130,160]],
   ['Hoffmann 1-Cup',12,[40,80,120,160,200],[0,45,70,90,110]],
+  ['Origami Cone',18,[40,120,200,280],[0,30,60,90]],
+  ['Origami Cone',20,[50,120,220,300],[0,30,70,105]],
+  ['Origami Cone',25,[50,160,220,280,340,400],[0,30,45,65,90,120]],
   ['Chemex for Two',26,[130,260,390],[0,60,120]],
   ['V60 for Two',24,[48,160,240,320,400],[0,30,60,90,120]],
   ['Flash Brew',24,[24,80,160,240,268],[0,30,60,90,120]],
@@ -16,9 +19,11 @@ const schedules = [
   ['V60 Drip-Assist',17,[60,134.2,268.4],[0,50,75]],
   ['Melodrip Clean',18,[54,126,198,288],[0,48,85,122]],
   ['Switch on Ice',20,[40,140],[0,40]],
+  ['Kyoto Flash',16,[40,100,150],[0,40,70]],
   ['Kurasu Wave',12,[24,120,200],[0,35,105]],
   ['Hasami 101',12,[72,144,192],[0,45,75]],
   ['B75 Quick Flow',18,[54,150,300],[0,45,75]],
+  ['B75 Quick Flow',21,[63,175,350],[0,45,75]],
   ['FLO Light',13.5,[45,135,225],[0,40,80]],
   ['April 60-40',14.3,[110,220],[0,30]],
   ['Lazy Kono',12.8,[40,120,200],[0,40,90]],
@@ -26,7 +31,10 @@ const schedules = [
   ['Big Boy Litre',40,[100,350,600],[0,45,120]],
   ['Big Boy Litre',70,[160,410,660,910,1160],[0,60,120,180,240]],
   ['Stagg X Nest',22,[57.2,136.4,215.6,294.8,374],[0,45,85,125,165]],
+  ['Stagg X Nest',22.5,[58.5,139.5,220.5,301.5,382.5],[0,45,85,125,165]],
+  ['Pulsar Low Bed',24.3,[72.9,413.1],[0,60]],
   ['Pulsar Low Bed',30,[90,510],[0,60]],
+  ['Tricolate 1:20',18.5,[55.5,212.8,370],[0,60,240]],
   ['Tricolate 1:20',22,[66,253,440],[0,60,240]],
   ['Nel Light',26,[52,416],[0,40]],
   ['Orea V4 Easy',25,[100,175,250,325,400],[0,40,85,120,165]]
@@ -60,6 +68,8 @@ function checkRules(schedules) {
         throw Error('Strength changed water or timing '+base.name);
       if (kind === 'method' && Math.abs(water(base)*d/base.dose_dg-water(r))>.051)
         throw Error('Ratio changed '+base.name);
+      if (base.name === 'B75 Quick Flow' && d >= 180 && !r.notes.includes('185 paper'))
+        throw Error('B75 needs tall paper');
       if (base.name.startsWith('Z1 ')) {
         let previous = 0;
         for (const step of r.steps.filter(s=>s.target_dg)) {
@@ -81,7 +91,9 @@ function checkRules(schedules) {
     }
   }
   for (const [name,d] of [['Switch Hybrid',149],['Switch Hybrid',251],['Switch Hybrid',275],
-    ['Switch Hybrid',200.5],['Orea V4 Easy',200],['Flash Brew',250],['Tricolate 1:20',185],
+    ['Switch Hybrid',200.5],['Orea V4 Easy',200],['Flash Brew',250],['Tricolate 1:20',179],
+    ['Tricolate 1:20',221],['Pulsar Low Bed',199],['Pulsar Low Bed',301],['Stagg X Nest',261],
+    ['B75 Quick Flow',240],['Origami Cone',210],['Kyoto Flash',170],
     ['Stagg XF Batch',420],['Chemex Kone',450],['Z1 Micro',120],['Z1 Dara',150],
     ['Z1 Easy Does It',170],['Z1 Lazy Sunday',180]]) {
     try { sizedRecipe(get(name),d); } catch { continue; }
@@ -214,7 +226,7 @@ async function scaling({page,scale,check}) {
       (!$('dialog').open || $('dialog').scrollWidth <= $('dialog').clientWidth)),name);
   };
   const {stats,actual} = await page.evaluate(checkRules,schedules);
-  assert.deepEqual(stats,{published:7,method:20,strength:8,fixed:19,plans:475});
+  assert.deepEqual(stats,{published:9,method:20,strength:8,fixed:23,plans:648});
   assert.deepEqual(actual,schedules);
   await click('#filter');
   for (const [size,count] of Object.entries(stats).slice(0,4)) {
@@ -234,7 +246,7 @@ async function scaling({page,scale,check}) {
   await el('#lever').selectOption('');
   assert.equal(await el('#start').evaluate(node=>getComputedStyle(node.parentElement).position),'static');
   await click('#back');
-  await open('Kyoto Flash');
+  await open('Wave on Ice');
   assert.equal(await el('#sizeRecipe').count(),0);
   await checkBrewBar(page,'.preparation li:last-child');
   assert(await el('.recipeActions .customNotice').isVisible());
@@ -334,6 +346,44 @@ async function scaling({page,scale,check}) {
   await click('#back');
   assert.equal(await el('#picker option:checked').textContent(),'Kasuya 4:6');
   await checkZ1(page,packet);
+  await open('Origami Cone');
+  await click('#sizeRecipe');
+  for (const [i,grind,temp,water] of [[1,740,95.6,280],[2,646,94.4,300],[3,725,96.1,400]]) {
+    await batch(i);
+    assert.equal(await el('#batchPrep').textContent(),grind+' microns / '+temp+'\u00b0C');
+    assert.equal(await el('#batchWater').textContent(),String(water));
+  }
+  await shot('origami',320,568);
+  await click('#applySize');
+  assert.equal(await el('#workspace h1').textContent(),'Origami Geometry');
+  assert.match(await el('.sources').textContent(),/Onyx Coffee Lab, Geometry/);
+  assert.doesNotMatch(await el('.sources').textContent(),/Tropical Weather/);
+  await click('#send');
+  const {recipe:cone} = await packet();
+  assert.equal(cone.name,'Origami Geometry');
+  assert.equal(cone.dose_dg,250);
+  assert.deepEqual(cone.steps.filter(s=>s.target_dg).map(s=>s.target_dg),[500,1600,2200,2800,3400,4000]);
+  await click('#back');
+  await open('Kyoto Flash');
+  await click('#sizeRecipe');
+  await batch(1);
+  assert.equal(await el('#batchPrep').textContent(),'70 g ice before tare / Medium-fine / 91\u00b0C');
+  await click('#applySize');
+  assert.match(await el('.iceTotal').textContent(),/220 g water including ice/);
+  assert.match(await el('.sources a').first().getAttribute('href'),/japanese-brew-guide-on-iced/);
+  await click('#send');
+  const {recipe:kyoto} = await packet();
+  assert.deepEqual(kyoto.steps.map(s=>s.seconds),[10,30,10,20,10]);
+  await click('#back');
+  await open('Stagg X Pulse');
+  assert.equal(await el('.facts span').nth(2).textContent(),'By weight');
+  await click('#send');
+  const {recipe:stagg} = await packet();
+  assert.equal(stagg.timing,'weight');
+  assert.equal(stagg.steps[1].seconds,30);
+  assert.deepEqual(stagg.steps.filter(s=>s.target_dg).map(s=>[s.target_dg,s.seconds,s.pace_s]),
+    [[400,0,8],[920,0,10],[1440,0,10],[1960,0,10],[2480,0,10],[3000,0,10]]);
+  await click('#back');
   for (const [name,kind,dose,targets,rest] of [
     ['Stagg XF Batch','Published sizes',40,[80,132,184,236,288,340,392,444,496,548,600],30],
     ['Chemex Kone','Method-based estimate',40,[80,600],40],
@@ -346,7 +396,7 @@ async function scaling({page,scale,check}) {
     await batch(0);
     assert.deepEqual(await el('#batchRows td:last-child').allTextContents(),targets.map(g=>g+' g'));
     if (rest) assert.equal(await el('#batchRows tr:nth-child(2) td:nth-child(2)').textContent(),'After '+rest+' s rest');
-    else assert.equal(await el('#batchPrep').textContent(),'132 g ice before tare');
+    else assert.equal(await el('#batchPrep').textContent(),'132 g ice before tare / Medium-fine / 93.3\u00b0C');
     const key = name.split(' ')[0].toLowerCase();
     await shot(key+'-desktop',1280,900);
     await shot(key+'-phone',390,844);

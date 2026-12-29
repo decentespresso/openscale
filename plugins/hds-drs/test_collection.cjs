@@ -77,7 +77,7 @@ async function carouselTest({page,el,click,check}) {
   await page.keyboard.press('ArrowRight');
   await settled(1);
   await click('#filter');
-  await el('#byBrewer').selectOption('Kalita Wave');
+  await el('#byBrewer').selectOption('Fellow Stagg X');
   await click('#applyFilters');
   assert.equal(await el('.recipe').count(),2);
   await page.mouse.click(box.x + box.width + 75,y);
@@ -101,8 +101,8 @@ async function collectionTest({page,el,click,check,wait,shot,choose,brew,stop}) 
   const initialHeight = await shelfHeight();
   await click('#filter');
   await el('#byBrewer').selectOption('Hario V60');
-  assert.equal(await el('#applyFilters').textContent(),'Show 9 recipes');
-  assert.equal(await el('.recipe').count(),9);
+  assert.equal(await el('#applyFilters').textContent(),'Show 10 recipes');
+  assert.equal(await el('.recipe').count(),10);
   await el('#byWater input').first().press('End');
   assert.equal(await el('#byWater b').textContent(),'500 g');
   await click('#applyFilters');
@@ -147,6 +147,10 @@ async function collectionTest({page,el,click,check,wait,shot,choose,brew,stop}) 
     await photo(el,'.recipe[aria-current=true] img',file);
     if (name==='Licata V60') assert.match(await el('.recipe[aria-current=true] small').innerText(),/^2 pours /);
     if (name==='Ceado Hoop') assert.match(await el('.recipe[aria-current=true] small').innerText(),/^1 pour /);
+    if (ice) {
+      assert((await el('.recipe[aria-current=true] small').textContent()).includes(ice+' g ice '+iceTime));
+      assert.equal(await el('#totals small').nth(1).textContent(),'Hot water');
+    }
     if (i===6) await shot('switchPicker');
     await click('#prepare');
     assert.equal(await el('#workspace h1').textContent(),name);
@@ -169,7 +173,8 @@ async function collectionTest({page,el,click,check,wait,shot,choose,brew,stop}) 
     if (ice) {
       assert.match(data.recipe.notes,new RegExp(ice+' g ice.*'+iceTime,'i'));
       assert.equal(await el('.ice').textContent(),ice+' g ice '+iceTime+' \u00b7 '+grams+' g hot water');
-      await layout(page,320,568,['.actions','#start','.ice','.title','.preparation ol','.facts']);
+      assert.equal(await el('.iceTotal').textContent(),(grams+ice)+' g water including ice \u00b7 1:'+((grams+ice)/dose).toFixed(1));
+      await layout(page,320,568,['.actions','#start','.ice','.iceTotal','.title','.preparation ol','.facts']);
       await shot(file,true);
     }
     if (i===6) {
@@ -200,7 +205,7 @@ async function collectionTest({page,el,click,check,wait,shot,choose,brew,stop}) 
         assert(plan.flow.some(([t,g]) => t===at && g===0));
         assert(plan.flow.some(([t,g]) => t===at+step.seconds*1000 && g===0));
       }
-      at += step.seconds*1000;
+      at += (step.seconds || step.pace_s)*1000;
     }
     await stop();
     await click('#done');
@@ -444,7 +449,7 @@ async function pourPickerTest({page,el,click,mode,wait,check,shot,brew,stop}) {
   assert.equal(await picker.inputValue(),'');
   assert.deepEqual((await el('#pourRecipe option').allTextContents()).sort(),
     ['Manual','Hoffmann 1-Cup','Kasuya 4:6','Howell V60',...filters.map(f=>f.name)].sort());
-  assert.equal(await el('#pourRecipe optgroup[label="Hario V60"] option').count(),9);
+  assert.equal(await el('#pourRecipe optgroup[label="Hario V60"] option').count(),10);
   for (const width of [320,390,486]) {
     await layout(page,width,844,['.title h1','#practice','#pourRecipe']);
     const aligned = await el('.title').evaluate(title => {
@@ -678,6 +683,22 @@ async function simulatorTest({page,el,click,mode,wait,check,choose,brew,stop,sho
   await page.clock.fastForward(5000);
   assert.equal(await el('#cue').textContent(),'Drawdown');
   assert(await el('#paceTrack').isHidden());
+  await stop();
+  await click('#done');
+  await click('#back');
+  await el('#picker').selectOption({label:'Partners Switch'});
+  await click('#prepare');
+  await brew();
+  for (const [seconds,cue] of [
+    [41,'Pour to 140 g'],[35,'Close the valve'],[4,'Pour to 240 g'],
+    [18,'Steep closed'],[53,'Open and drain'],[90,'Close and remove'],[5,'Drawdown']
+  ]) {
+    await page.clock.fastForward(seconds*1000);
+    assert.equal(await el('#cue').textContent(),cue);
+    if (cue==='Close the valve') assert.equal(await el('#weight').textContent(),'140.0');
+    if (cue==='Pour to 240 g') assert.equal(await el('#paceGoal').textContent(),'Target 5.0 g/s');
+  }
+  assert.equal(await el('#weight').textContent(),'240.0');
   await stop();
   await click('#done');
   await mode('Espresso');

@@ -574,6 +574,29 @@ const brewerGuides = [
     }
   },
   { "group": "Fellow Stagg X", "categories": ["flat"],
+    "source": "https://fellowproducts.com/products/stagg-xf-pour-over-set",
+    "adaptation": "Fellow, single cup with the Stagg X. Chose 95 C and five 52 g pulses within the suggested 40-60 g range. Pours advance by weight. Graph speeds are estimates.",
+    "photo": {"file":"stagg-x-pulse.webp","subject":"Matte black Stagg X on a double-walled glass against yellow tiles","credit":"AI-generated illustration"},
+    "document": {
+      "format": "openscale.drs-recipe/v2",
+      "recipe": {
+        "name": "Stagg X Pulse", "dose_dg": 200, "timing": "weight",
+        "cover": {"icon":"flat","color":"gold"},
+        "steps": [
+          {"target_dg":400,"seconds":0,"pace_s":8,"cue":"Wet all grounds"},
+          {"target_dg":0,"seconds":30,"cue":"Let bloom"},
+          {"target_dg":920,"seconds":0,"pace_s":10,"cue":"Pulse 52 g"},
+          {"target_dg":1440,"seconds":0,"pace_s":10,"cue":"Pulse 52 g"},
+          {"target_dg":1960,"seconds":0,"pace_s":10,"cue":"Pulse 52 g"},
+          {"target_dg":2480,"seconds":0,"pace_s":10,"cue":"Pulse 52 g"},
+          {"target_dg":3000,"seconds":0,"pace_s":10,"cue":"Last 52 g"}
+        ],
+        "notes": "Rinse the paper in the short Stagg X, empty the glass and level the grounds. Wet with 40 g and rest 30 seconds. Add five 52 g pulses. Let the water level drop between pours as needed. Follow the weight, not the clock.",
+        "prep": {"brewer":"Fellow Stagg X, pleated Stagg X paper","grind":"Medium-fine","temperature_c":95}
+      }
+    }
+  },
+  { "group": "Fellow Stagg X", "categories": ["flat"],
     "source": "https://coffeeadastra.com/2020/12/09/brewing-with-the-fellow-stagg-x-dripper/",
     "adaptation": "Jonathan Gagné, Coffee ad Astra. Used his 25 g, 1:17, 99 C and 5 g/s. Chose a 65 g bloom and four 90 g additions. The suggested starts approximate his water-level cue.",
     "photo": {"file":"stagg-nest.webp","subject":"Dark Stagg X with a small hollow in fresh grounds and white fluted filter paper","credit":"AI-generated illustration"},

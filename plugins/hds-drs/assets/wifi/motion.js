@@ -74,7 +74,7 @@ function bindCovers(recipes, openRecipe) {
     const espresso = isEspresso(r);
     $('plan').textContent = brewerName(r);
     const details = espresso ? [['Yield',r.target_g + ' g'],['Ratio','1:' + r.settings.ratio]] :
-      [['Water',water(r) + ' g'],['Time',recipeTime(r)]];
+      [[iceLabel(guideFor(r)) ? 'Hot water' : 'Water',water(r) + ' g'],['Time',recipeTime(r)]];
     const metric = (label,value) => `<span><small>${label}</small><b>${value}</b></span>`;
     const dose = metric('Dose',recipeDose(r) + ' g');
     const rule = sizeRule(batchBase(r));

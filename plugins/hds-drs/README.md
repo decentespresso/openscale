@@ -3,7 +3,7 @@
 SofronioDRS guides you through a [pour-over](#brew-a-pour-over) or times
 an [espresso shot](#make-espresso). Six recipes work right on the scale,
 without a phone. The [WiFi and Bluetooth dashboards](#connect-a-dashboard)
-each offer 54 pour-overs, six espresso profiles, live charts, sound cues
+each offer 60 pour-overs, six espresso profiles, live charts, sound cues
 and history.
 
 **Already using DRS?** From the idle weight display, hold **Circle + Square**
@@ -130,10 +130,11 @@ which hasn't been verified on an iPhone with this release.
 
 ### Choose a recipe and follow the chart
 
-In **Recipes**, search by brewer or amount. For example, `Z1 18g` finds
-two recipes. `Z1 18/300` finds just [Dara](REFERENCE.md#orea-z1) with
-18 g of coffee and 300 g of water. Tap a highlighted **Dose** to change
-size, or choose **Prepare** to review a pour-over.
+In **Recipes**, search by brewer, coffee or amount. Try `Origami 18/280`
+for Onyx Framily, `Z1 18/300` for [Dara](REFERENCE.md#orea-z1) or
+`iced` for [iced brews](REFERENCE.md#iced-coffee). The two numbers are
+coffee and hot water in grams. Tap a highlighted **Dose** to see other
+sizes, or choose **Prepare** to review the pours.
 
 **Load on scale** sends the plan without starting it.
 **Start brew** sends the plan, tares the setup and waits for water.

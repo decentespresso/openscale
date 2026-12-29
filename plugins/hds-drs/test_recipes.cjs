@@ -23,6 +23,13 @@ function checkCollection() {
   assert.deepEqual(wifi, entries.map(({ photo, ...entry }) => entry));
   assert.equal(entries.length, filters.length);
   const names = new Set(drsRecipePresets.map(r => r.name));
+  const starts = {
+    'Camber V60': [[0,60],[30,200],[60,345]],
+    'Partners Switch': [[0,30],[40,140],[75,240]],
+    'Monarch Wave': [[0,50],[30,160],[45,220],[65,280],[90,340],[120,400]],
+    'Wave on Ice': [[0,50],[30,100],[60,150]],
+    'Origami on Ice': [[0,40],[40,90],[80,140]]
+  };
   const plans = new Map();
   const photos = new Set();
   const setups = new Map();
@@ -49,7 +56,26 @@ function checkCollection() {
     assert(!photos.has(entry.photo.file), name);
     photos.add(entry.photo.file);
     assert.equal(readFileSync(join(__dirname, 'external', entry.photo.file)).toString('ascii', 8, 12), 'WEBP');
-    const plan = recipe.steps.map(({ target_dg, seconds }) => [target_dg, seconds]);
+    const plan = Array.from(recipe.steps, ({ target_dg, seconds }) => [target_dg, seconds]);
+    if (starts[name]) {
+      let at = 0;
+      const schedule = Array.from(recipe.steps,step => {
+        const row = [at,step.target_dg/10];
+        at += step.seconds;
+        return row;
+      });
+      assert.deepEqual(schedule.filter(([,g])=>g),starts[name],name);
+      if (name === 'Partners Switch') {
+        assert.deepEqual(schedule.slice(-2),[[150,0],[240,0]]);
+        assert.deepEqual(Array.from(recipe.steps.slice(4), s=>s.cue),
+          ['Close, then pour','Steep closed','Open and drain','Close and remove']);
+      }
+    }
+    if (name === 'Stagg X Pulse') {
+      assert.equal(recipe.timing,'weight');
+      assert.deepEqual(plan,[[400,0],[0,30],[920,0],[1440,0],[1960,0],[2480,0],[3000,0]]);
+      assert.deepEqual(Array.from(recipe.steps,drsRecipeStepPace),[8,0,10,10,10,10,10]);
+    }
     const key = JSON.stringify(plan);
     if (name === 'Z1 Easy Does It') {
       const v4 = plans.get(key);
@@ -66,7 +92,7 @@ function checkCollection() {
       water = step.target_dg / 10;
     }
     assert.equal(water, grams, name);
-    assert.equal(recipe.steps.reduce((sum, step) => sum + step.seconds, 0), seconds, name);
+    assert.equal(recipe.steps.reduce((sum, step) => sum + (step.seconds || step.pace_s), 0), seconds, name);
     const config = { version: 2, mode: 'recipe', recipe: drsRecipeForScale(recipe) };
     assert(Buffer.byteLength(JSON.stringify(config)) <= 4096, name);
   }
