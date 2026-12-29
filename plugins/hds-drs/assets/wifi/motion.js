@@ -75,8 +75,13 @@ function bindCovers(recipes, openRecipe) {
     $('plan').textContent = brewerName(r);
     const details = espresso ? [['Yield',r.target_g + ' g'],['Ratio','1:' + r.settings.ratio]] :
       [['Water',water(r) + ' g'],['Time',recipeTime(r)]];
-    $('totals').innerHTML = [['Dose',recipeDose(r) + ' g'], ...details]
-      .map(([label,value]) => `<span><small>${label}</small><b>${value}</b></span>`).join('');
+    const metric = (label,value) => `<span><small>${label}</small><b>${value}</b></span>`;
+    const dose = metric('Dose',recipeDose(r) + ' g');
+    const rule = sizeRule(batchBase(r));
+    const control = rule ? `<button id="quickSize" type="button" aria-haspopup="dialog"
+      title="${sizeAction(rule)}: ${doseSummary(rule)}">${icon('settings-2')}${dose}</button>` : dose;
+    $('totals').innerHTML = control + details.map(([label,value]) => metric(label,value)).join('');
+    if (rule) click('quickSize', () => openRecipe(r,true));
   }
 
   buttons.forEach((button, i) => button.onclick = event => {

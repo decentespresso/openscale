@@ -385,9 +385,12 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 #position { font:650 15px Archivo; color:var(--muted); font-variant-numeric:tabular-nums }
 .selection { gap:5%; border-block:1px solid var(--line); padding:22px 4%; justify-content:space-between }
 #plan { width:28%; font-weight:700; color:var(--green); overflow-wrap:anywhere; text-align:center }
-#totals { gap:32px; justify-content:space-around; flex:1 }
+#totals { gap:32px; justify-content:space-around; flex:1; min-height:60px }
 #totals span { display:grid; gap:3px }
-#totals b { font:710 27px Archivo; white-space:nowrap; font-variant-numeric:tabular-nums }
+#totals b { font:710 27px/1.1 Archivo; white-space:nowrap; font-variant-numeric:tabular-nums }
+#quickSize { color:var(--green); background:var(--soft); gap:6px; padding:3px 10px; text-align:inherit }
+#quickSize small { color:inherit }
+#quickSize svg { width:16px; height:16px }
 #prepare { min-height:56px; padding:0 32px; gap:24px; flex-direction:row-reverse; font-size:18px; background:var(--accent); color:#102820 }
 #prepare:hover { background:#aff5ce }
 .weigh { gap:16px; margin:16px 0; color:var(--muted) }
@@ -510,7 +513,7 @@ dialog::backdrop { backdrop-filter:blur(4px) }
   .axis { font-size:13px }
   .caption > * { max-width:calc(100% - min(1,var(--depth)) * 34%) }
   .caption strong { font-size:30px }
-  #totals { gap:12px }
+  #totals { gap:12px; min-height:52px }
   #totals b { font-size:21px }
   #prepare { padding:0 19px; gap:10px }
   .selection { padding-inline:0; gap:4% }

@@ -23,7 +23,7 @@ function checkCollection() {
   assert.deepEqual(wifi, entries.map(({ photo, ...entry }) => entry));
   assert.equal(entries.length, filters.length);
   const names = new Set(drsRecipePresets.map(r => r.name));
-  const plans = new Set();
+  const plans = new Map();
   const photos = new Set();
   const setups = new Map();
   for (const [i, entry] of entries.entries()) {
@@ -51,8 +51,13 @@ function checkCollection() {
     assert.equal(readFileSync(join(__dirname, 'external', entry.photo.file)).toString('ascii', 8, 12), 'WEBP');
     const plan = recipe.steps.map(({ target_dg, seconds }) => [target_dg, seconds]);
     const key = JSON.stringify(plan);
-    assert(!plans.has(key), name);
-    plans.add(key);
+    if (name === 'Z1 Easy Does It') {
+      const v4 = plans.get(key);
+      assert.equal(v4?.name, 'Orea V4 Easy');
+      assert.notEqual(recipe.prep.brewer, v4.prep.brewer);
+      assert.deepEqual([v4.prep.temperature_c,recipe.prep.temperature_c], [94,96]);
+    } else assert(!plans.has(key), name);
+    plans.set(key,recipe);
     let water = 0;
     for (const step of recipe.steps) {
       if (!step.target_dg) continue;

@@ -52,10 +52,17 @@ Use the heart to save a favorite. In **Recipes**, the funnel opens filters
 for drink, style, brewer, dose and size. **My gear** limits the results
 to your brewers. **Recent** lists recipes from recorded brews.
 
-Open a pour-over recipe. Where available, **Scale recipe** changes the
-batch size and **Adjust strength** changes only the coffee dose. Check
-the new cumulative targets before choosing **Apply**. The dashboard
-remembers your choice. Choose **Original > Apply** to reset it.
+Search and filters check every available size, not just the one you
+last brewed. Search for `18g` to match a dose or target, or `18/300`
+for 18 g of coffee and 300 g of water. Each recipe appears once, at
+your saved size if it matches. Opening a different size shows the pour
+plan first. Closing the preview without **Apply** leaves your choice alone.
+
+Tap a highlighted **Dose** in the carousel or open a pour-over recipe
+to see its options. **Scale recipe** changes the batch size.
+**Adjust strength** keeps the same water and timing. Check the cumulative
+targets before choosing **Apply**. The dashboard remembers your choice.
+Choose **Original > Apply** to reset it.
 
 - **Published sizes** follow documented alternatives. Switch Hybrid XL
   needs a Switch 03.
@@ -69,6 +76,23 @@ For iced coffee, the target counts hot water only. Add ice **before tare**
 for Flash Brew, Orea V3 Ice, Kyoto Flash and Bloom over Ice. For Switch on
 Ice, add ice **after drawdown**. Optional dilution in Orea V4 Bypass
 also stays out of the pour plan.
+
+### Orea Z1
+
+The [Orea Z1 guide](https://www.orea.uk/guides-z1) gives a 10-18 g range
+for the brewer, not for every recipe. Use the dry paper disc and pour
+through the Melodrip. Only **Micro** needs the Switch adapter.
+
+| Recipe | Coffee | Water | What changes |
+| --- | --- | --- | --- |
+| Dara | 12 or 18 g | 200 or 300 g | Four pours at 94 &deg;C. The larger size goes to 60, 135, 225 and 300 g. |
+| Easy Does It | 16 or 18 g | 260 g | Five pours at 96 &deg;C. For 18 g, go two clicks coarser on a C40. |
+| Lazy Sunday | 15 or 17 g | 250 g | Three pours at 96 &deg;C. Grind coarser for 17 g. |
+| Micro | 10 g | 170 g | Immersion at 95 &deg;C. The closed chamber is full, so there is no larger size. |
+
+For the first three recipes, aim for 5 g/s. Start the next spiral as
+the water drops close to the bed. The timer gives suggested starts.
+Allow about 2:30-3:00 including drawdown.
 
 ## Create a recipe
 
@@ -157,13 +181,13 @@ by weight; the graph shows suggested speeds. The 24 g
 estimate uses 132 g ice before tare and 268 g hot water.
 
 The [original collection](external/collection.js) and
-[36 additional pour-over guides](external/pour-overs.js) include source
+[35 additional pour-over guides](external/pour-overs.js) include source
 links, adaptation notes and image credits. In each recipe, open the
 guide details to see which pouring speeds, timings or other settings
 are suggested starting points rather than the author's instructions.
 The [Spiral 350 photo](https://pxhere.com/en/photo/1488461)
 by rawpixel.com was marked [CC0](https://pxhere.com/en/license) on 2026-12-12.
-The other 53 covers in these two files are AI-generated illustrations,
+The other 56 covers in these two files are AI-generated illustrations,
 not official product photos or endorsements.
 
 The guide's scale images use the firmware's OLED renderer with example

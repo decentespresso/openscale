@@ -119,7 +119,7 @@ async function collectionTest({page,el,click,check,wait,shot,choose,brew,stop}) 
   await el('#byBrewer').selectOption('Orea V3');
   assert.equal(await el('#applyFilters').textContent(),'Show 3 recipes');
   await el('#byWater input').last().press('Home');
-  assert.equal(await el('#byWater b').textContent(),'160 g');
+  assert.equal(await el('#byWater b').textContent(),'120 g');
   assert.equal(await el('#applyFilters').textContent(),'Show 1 recipe');
   await layout(page,320,568,['#byBrewer','#byWater','#resetFilters','#applyFilters']);
   await shot('filters');

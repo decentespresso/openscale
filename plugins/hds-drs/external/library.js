@@ -272,16 +272,27 @@ function inCategory(r, category) {
   return setup ? setup.categories.includes(category) : category === 'cone' && brewerName(r) === 'Hario V60';
 }
 
-function matchingRecipes(recipes, {method, category, style, paper, size, brewer, dose, amount}) {
+function matchingRecipes(recipes, {method, category, style, paper, size, brewer, dose, amount}, query) {
   const within = (value, range) => !range || (value >= range[0] && value <= range[1]);
-  return recipes.filter(r =>
+  const candidates = recipes.filter(r =>
     (!method || method === (isEspresso(r) ? 'espresso' : 'pour')) &&
     (!category || inCategory(r, category)) &&
     (!style || inCategory(r, style)) &&
     (!paper || inCategory(r, paper)) &&
     (!size || !isEspresso(r) && (sizeRule(batchBase(r))?.[0] || 'fixed') === size) &&
-    (!brewer || brewer === brewerName(r)) &&
-    within(recipeDose(r), dose) && within(recipeAmount(r), amount));
+    (!brewer || brewer === brewerName(r)));
+  if (!dose && !amount && !query) return candidates;
+  const matches = r => within(recipeDose(r),dose) && within(recipeAmount(r),amount) && (!query || query(r));
+  return candidates.map(r => {
+    if (matches(r)) return r;
+    if (!sizeRule(batchBase(r))) return;
+    const distance = option => Math.abs(option.dose_dg - r.dose_dg);
+    let best;
+    for (const option of recipeSizes(r)) {
+      if ((!best || distance(option) < distance(best)) && matches(option)) best = option;
+    }
+    return best;
+  }).filter(Boolean);
 }
 
 function weightRange(id, label, values, previous, preview) {
@@ -367,10 +378,11 @@ function filterRecipes(recipes, preview, apply) {
       brewers.map(name => '<option>' + esc(name) + '</option>').join('');
     brewer.value = brewers.includes(previous.brewer) ? previous.brewer : '';
     const available = matchingRecipes(candidates, {brewer:brewer.value});
-    const shots = available.filter(isEspresso).length;
-    const label = !shots ? 'Hot water' : shots === available.length ? 'Espresso yield' : 'Hot water or yield';
-    dose = weightRange('byDose', 'Coffee dose', available.map(recipeDose), previous.dose, update);
-    amount = weightRange('byWater', label, available.map(recipeAmount), previous.amount, update);
+    const sizes = available.flatMap(recipeSizes);
+    const shots = sizes.filter(isEspresso).length;
+    const label = !shots ? 'Hot water' : shots === sizes.length ? 'Espresso yield' : 'Hot water or yield';
+    dose = weightRange('byDose', 'Coffee dose', sizes.map(recipeDose), previous.dose, update);
+    amount = weightRange('byWater', label, sizes.map(recipeAmount), previous.amount, update);
     update();
   }
   $('methods').onchange = () => {
@@ -454,13 +466,15 @@ function showPreparation(r, apply = prepare) {
   recipeFavorite(r);
   const base = batchBase(r);
   const rule = sizeRule(base);
-  const sizeAction = rule?.[0] === 'strength' ? 'Adjust strength' : 'Scale recipe';
+  const sizeNote = collection.get(base)?.size_note;
   const entry = guideFor(r);
   const ice = entry?.ice_g ?? entry?.ice_after_g;
   const iceTime = entry?.ice_after_g ? 'after brewing' : 'before tare';
   workspace.insertAdjacentHTML('beforeend',
     `<div class="preparation"><div>${recipeArt(r, true)}${facts(r)}
-      ${rule ? action('sizeRecipe','settings-2',sizeAction,true) : ''}
+      ${rule ? `<button type="button" class="primary" id="sizeRecipe">${icon('settings-2')}
+        <span>${sizeAction(rule)}</span><b>${doseSummary(rule)}</b></button>` : ''}
+      ${sizeNote ? `<p>${esc(sizeNote)}</p>` : ''}
       <p>${esc(Object.values(r.prep || {}).join(' / '))}${r.prep?.temperature_c ? '&nbsp;°C' : ''}</p>
       <p>${esc(r.notes || '')}</p>${collection.has(base) ? sources(entry,base !== r) : ''}</div><div>
       ${ice ? `<strong class="ice">${ice} g ice ${iceTime} · ${water(r)} g hot water</strong>` : ''}

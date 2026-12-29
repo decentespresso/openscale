@@ -8,6 +8,10 @@ const schedules = [
   ['Flash Brew',24,[24,80,160,240,268],[0,30,60,90,120]],
   ['Orea V3 Wide',12,[60,150,240],[0,60,120]],
   ['Orea V3 Ice',13.5,[30,60,90,120],[0,40,60,80]],
+  ['Z1 Dara',12,[40,90,150,200],[0,40,80,120]],
+  ['Z1 Dara',18,[60,135,225,300],[0,40,80,120]],
+  ['Z1 Easy Does It',18,[60,110,160,210,260],[0,40,75,105,135]],
+  ['Z1 Lazy Sunday',17,[50,150,250],[0,40,105]],
   ['V60 Show Horse',18,[72,144,288],[0,45,90]],
   ['V60 Drip-Assist',17,[60,134.2,268.4],[0,50,75]],
   ['Melodrip Clean',18,[54,126,198,288],[0,48,85,122]],
@@ -42,16 +46,29 @@ function checkRules(schedules) {
       continue;
     }
     if (sizedRecipe(base,base.dose_dg) !== base) throw Error('Original replaced '+base.name);
+    const sizes = new Set(recipeSizes(base).map(r => r.dose_dg));
     for (let d=1;d<=3000;d++) {
+      if (sizes.has(d) !== (sizeIndex(rule,d)>=0)) throw Error('Undiscoverable size '+base.name+' '+d);
       if (sizeIndex(rule,d)<0) continue;
       const r = sizedRecipe(base,d);
       const payload = drsRecipeForScale(r);
+      const [match] = matchingRecipes([base],{dose:[d/10,d/10],amount:[water(r),water(r)]});
+      if (match?.dose_dg !== d || water(match) !== water(r)) throw Error('Wrong filter match '+base.name+' '+d);
       if (payload.dose_dg !== d || libraryId(r) !== libraryId(base) || originalGuide(r) !== base)
         throw Error('Invalid recipe identity '+base.name);
       if (kind === 'strength' && JSON.stringify(base.steps)!==JSON.stringify(payload.steps))
         throw Error('Strength changed water or timing '+base.name);
       if (kind === 'method' && Math.abs(water(base)*d/base.dose_dg-water(r))>.051)
         throw Error('Ratio changed '+base.name);
+      if (base.name.startsWith('Z1 ')) {
+        let previous = 0;
+        for (const step of r.steps.filter(s=>s.target_dg)) {
+          if (step.target_dg-previous !== 50*drsRecipeStepPace(step)) throw Error('Z1 pace '+base.name);
+          previous = step.target_dg;
+        }
+        if (inCategory(r,'valve') || !inCategory(r,'disc') || !inCategory(r,'diffuser')) throw Error('Z1 gear '+base.name);
+        if (kind === 'strength' && r !== base && !/coarser/i.test(r.prep.grind)) throw Error('Z1 grind '+base.name);
+      }
       if (base.name === 'Switch Hybrid') {
         const [first,wait,second,steep,release] = r.steps;
         const close = first.seconds+wait.seconds;
@@ -65,7 +82,8 @@ function checkRules(schedules) {
   }
   for (const [name,d] of [['Switch Hybrid',149],['Switch Hybrid',251],['Switch Hybrid',275],
     ['Switch Hybrid',200.5],['Orea V4 Easy',200],['Flash Brew',250],['Tricolate 1:20',185],
-    ['Stagg XF Batch',420],['Chemex Kone',450]]) {
+    ['Stagg XF Batch',420],['Chemex Kone',450],['Z1 Micro',120],['Z1 Dara',150],
+    ['Z1 Easy Does It',170],['Z1 Lazy Sunday',180]]) {
     try { sizedRecipe(get(name),d); } catch { continue; }
     throw Error('Unexpected size '+name+' '+d);
   }
@@ -115,6 +133,69 @@ async function checkBrewBar(page,last) {
   assert.deepEqual(result,{buttons:true,clear:true,fixed:true});
 }
 
+async function checkZ1(page,packet) {
+  const el = s => page.locator(s);
+  const click = s => el(s).click();
+  const stored = () => page.evaluate(()=>localStorage.getItem('sofronio.size/v1:Z1 Dara'));
+  await el('#picker').selectOption({label:'Z1 Micro'});
+  assert.equal(await el('#quickSize').count(),0);
+  await click('#prev');
+  assert.equal(await el('#quickSize').getAttribute('title'),'Adjust strength: 15 / 17 g');
+  await el('#picker').selectOption({label:'Z1 Dara'});
+  assert.equal(await el('#quickSize').getAttribute('title'),'Scale recipe: 12 / 18 g');
+  await el('#quickSize').press('Enter');
+  assert.equal(await el('#batchFixed').textContent(),'12');
+  await page.keyboard.press('Escape');
+  assert(await el('#quickSize').evaluate(n=>n===document.activeElement));
+  await click('#filter');
+  await el('#byBrewer').selectOption('Orea Z1');
+  assert.equal(await el('#applyFilters').textContent(),'Show 4 recipes');
+  await el('#byDose input').first().press('End');
+  assert.equal(await el('#byDose b').textContent(),'18 g');
+  assert.equal(await el('#applyFilters').textContent(),'Show 2 recipes');
+  await el('#byWater input').last().press('Home');
+  assert(await el('#applyFilters').isDisabled());
+  await el('#byWater input').last().press('End');
+  await el('#byWater input').first().press('End');
+  assert.equal(await el('#byWater b').textContent(),'300 g');
+  assert.equal(await el('#applyFilters').textContent(),'Show 1 recipe');
+  await click('#applyFilters');
+  assert.equal(await el('#picker option').textContent(),'Z1 Dara');
+  assert.deepEqual(await el('#totals b').allTextContents(),['18 g','300 g','2:15']);
+  await click('#prepare');
+  assert.equal(await el('#batchFixed').textContent(),'18');
+  assert.deepEqual(await el('#batchRows td:nth-child(3)').allTextContents(),['60 g','75 g','90 g','75 g']);
+  await click('#close');
+  assert.equal(await stored(),null);
+  await click('#quickSize');
+  await click('#applySize');
+  assert.equal(await stored(),'180');
+  assert.equal(await el('#sizeRecipe b').textContent(),'12 / 18 g');
+  assert.deepEqual((await el('.facts span').allTextContents()).slice(0,2),['18 g','300 g']);
+  await click('#send');
+  const {recipe} = await packet();
+  assert.equal(recipe.name,'Z1 Dara');
+  assert.equal(recipe.dose_dg,180);
+  assert.deepEqual(recipe.steps.map(s=>[s.target_dg,s.seconds]),
+    [[600,12],[0,28],[1350,15],[0,25],[2250,18],[0,22],[3000,15]]);
+  await click('#back');
+  await click('#clearFilters');
+  await el('#searchRecipes').fill('Z1 Dara');
+  await click('#prepare');
+  assert.equal(await el('.facts span').first().textContent(),'18 g');
+  await click('#back');
+  await el('#searchRecipes').fill('Z1 12/200');
+  await click('#prepare');
+  assert.equal(await el('#batchFixed').textContent(),'12');
+  await click('#close');
+  assert.equal(await stored(),'180');
+  await click('#prepare');
+  await click('#applySize');
+  assert.equal(await stored(),null);
+  await click('#back');
+  await el('#searchRecipes').fill('');
+}
+
 async function scaling({page,scale,check}) {
   const el = s => page.locator(s);
   const click = s => el(s).click();
@@ -133,7 +214,7 @@ async function scaling({page,scale,check}) {
       (!$('dialog').open || $('dialog').scrollWidth <= $('dialog').clientWidth)),name);
   };
   const {stats,actual} = await page.evaluate(checkRules,schedules);
-  assert.deepEqual(stats,{published:6,method:20,strength:6,fixed:19,plans:469});
+  assert.deepEqual(stats,{published:7,method:20,strength:8,fixed:19,plans:475});
   assert.deepEqual(actual,schedules);
   await click('#filter');
   for (const [size,count] of Object.entries(stats).slice(0,4)) {
@@ -197,7 +278,8 @@ async function scaling({page,scale,check}) {
   assert.equal(await el('.facts span').nth(1).textContent(),'320 g');
   await click('#back');
   await open('Howell V60');
-  assert.equal(await el('#sizeRecipe').textContent(),'Adjust strength');
+  assert.equal(await el('#sizeRecipe span').textContent(),'Adjust strength');
+  assert.equal(await el('#sizeRecipe b').textContent(),'25\u201328 g');
   await click('#sizeRecipe');
   await input.fill('27.5');
   await shot('strength',320,568);
@@ -251,6 +333,7 @@ async function scaling({page,scale,check}) {
     steps:[400,960,1440,1920,2400].map((target_dg,i)=>({target_dg,seconds:[45,45,40,30,50][i],pace_s:0}))}});
   await click('#back');
   assert.equal(await el('#picker option:checked').textContent(),'Kasuya 4:6');
+  await checkZ1(page,packet);
   for (const [name,kind,dose,targets,rest] of [
     ['Stagg XF Batch','Published sizes',40,[80,132,184,236,288,340,392,444,496,548,600],30],
     ['Chemex Kone','Method-based estimate',40,[80,600],40],
@@ -374,7 +457,7 @@ async function scaling({page,scale,check}) {
   await open('Kasuya 4:6');
   assert.equal(await el('.facts span').first().textContent(),'20 g');
   if (check) check();
-  console.log('469 recipe plans, size filters, mobile preview, copies, brewing, remembered sizes and Recent transfers passed');
+  console.log(stats.plans+' recipe plans, size filters, mobile preview, copies, brewing, remembered sizes and Recent transfers passed');
 }
 
 module.exports = scaling;
