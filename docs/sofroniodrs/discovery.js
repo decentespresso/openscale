@@ -84,9 +84,13 @@ function searchable(text) {
 
 function recipeKeywords(r) {
   const original = originalGuide(r);
+  const entry = guideFor(r);
   const credit = ['James Hoffmann','Tetsu Kasuya','George Howell Coffee'][presets.indexOf(original)] ||
-    (pourGuides.get(original) || r).adaptation?.split(/\.\s+(?=[A-Z][a-z])/)[0];
-  return searchable([r.name, original?.name, brewerName(r), r.prep?.brewer, r.prep?.grind, credit].join(' '));
+    (entry || r).adaptation?.split(/\.\s+(?=[A-Z][a-z])/)[0];
+  const ice = iceLabel(entry);
+  const drink = ice ? 'iced' : entry ? 'hot' : '';
+  const text = searchable([r.name, original?.name, brewerName(r), r.prep?.brewer, r.prep?.grind, credit, ice, 'coffee'].join(' '));
+  return {drink,text};
 }
 
 function recipeQuery(text,keywords) {
@@ -104,7 +108,8 @@ function recipeQuery(text,keywords) {
     if (weights.length === 2 && (weights[0] !== recipeDose(r) || weights[1] !== recipeAmount(r))) return false;
     if (!words.length) return true;
     if (!keywords.has(r)) keywords.set(r,recipeKeywords(r));
-    return words.every(word => keywords.get(r).includes(word));
+    const {drink,text} = keywords.get(r);
+    return words.every(word => drink && ['ice','iced','hot'].includes(word) ? drink.startsWith(word) : text.includes(word));
   };
 }
 

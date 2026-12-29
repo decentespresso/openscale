@@ -138,11 +138,24 @@ function originalGuide(r) {
 function guideFor(r) {
   const base = originalGuide(r);
   const entry = pourGuides.get(base);
+  if (base?.name === 'Origami Cone') {
+    const profile = onyxCones[r.dose_dg];
+    if (profile && water(r) === profile.targets.at(-1)) return {...entry,
+      adaptation:'Onyx Coffee Lab, ' + profile.coffee + '. Published starts, water, grind and temperature. Pour speeds are suggestions.'};
+  }
+  if (base?.name === 'Kyoto Flash' && r.dose_dg === 160 && water(r) === 150) return {...entry,
+    source:'https://kurasu.kyoto/blogs/recipe/japanese-brew-guide-on-iced-pour-over-coffee',
+    adaptation:'Kosuke, Kurasu Kyoto, iced V60. Published hot water, ice, timing and grind for a light roast.'};
   if (base?.name === 'Orea V3 Ice' && r.dose_dg === 135 && water(r) === 120) return {...entry, ice_g:105};
   if (base?.name === 'Flash Brew' && r.dose_dg === 240 && water(r) === 268) return {...entry, ice_g:132};
   if (base?.name === 'Stagg XF Batch' && r.dose_dg === 400 && water(r) === 600)
     return {...entry,sources:[entry.source,'https://fellowproducts.com/products/stagg-xf-pour-over-set']};
   return entry;
+}
+
+function iceLabel(entry) {
+  if (entry?.ice_g) return entry.ice_g + ' g ice before tare';
+  return entry?.ice_after_g ? entry.ice_after_g + ' g ice after brewing' : '';
 }
 
 function pourCount(r) {
@@ -182,7 +195,8 @@ function brewerName(r) {
 
 function recipeCaption(r) {
   if (isEspresso(r)) return 'Manual espresso · 1:' + r.settings.ratio;
-  return (defaults.includes(batchBase(r)) ? '' : 'Mine · ') + pours(r) + ' · 1:' + (water(r) / recipeDose(r)).toFixed(1);
+  const detail = iceLabel(guideFor(r)) || '1:' + (water(r) / recipeDose(r)).toFixed(1);
+  return (defaults.includes(batchBase(r)) ? '' : 'Mine · ') + pours(r) + ' · ' + detail;
 }
 
 function recipeGroup(recipes, name, matches) {
@@ -266,7 +280,7 @@ function inCategory(r, category) {
   if (category === 'iced' || category === 'hot') {
     const guide = guideFor(r);
     if (!guide) return false;
-    return category === (guide.ice_g || guide.ice_after_g ? 'iced' : 'hot');
+    return category === (iceLabel(guide) ? 'iced' : 'hot');
   }
   const setup = guideFor(r) || brewerSetups.get(r.prep?.brewer);
   return setup ? setup.categories.includes(category) : category === 'cone' && brewerName(r) === 'Hario V60';
@@ -466,18 +480,20 @@ function showPreparation(r, apply = prepare) {
   recipeFavorite(r);
   const base = batchBase(r);
   const rule = sizeRule(base);
-  const sizeNote = collection.get(base)?.size_note;
+  const original = collection.get(base);
+  const sizeNote = original?.size_note;
   const entry = guideFor(r);
-  const ice = entry?.ice_g ?? entry?.ice_after_g;
-  const iceTime = entry?.ice_after_g ? 'after brewing' : 'before tare';
+  const ice = iceLabel(entry);
+  const total = water(r) + (entry?.ice_g || entry?.ice_after_g || 0);
   workspace.insertAdjacentHTML('beforeend',
     `<div class="preparation"><div>${recipeArt(r, true)}${facts(r)}
       ${rule ? `<button type="button" class="primary" id="sizeRecipe">${icon('settings-2')}
         <span>${sizeAction(rule)}</span><b>${doseSummary(rule)}</b></button>` : ''}
       ${sizeNote ? `<p>${esc(sizeNote)}</p>` : ''}
       <p>${esc(Object.values(r.prep || {}).join(' / '))}${r.prep?.temperature_c ? '&nbsp;°C' : ''}</p>
-      <p>${esc(r.notes || '')}</p>${collection.has(base) ? sources(entry,base !== r) : ''}</div><div>
-      ${ice ? `<strong class="ice">${ice} g ice ${iceTime} · ${water(r)} g hot water</strong>` : ''}
+      <p>${esc(r.notes || '')}</p>${original ? sources(entry,base !== r && entry.adaptation === original.adaptation) : ''}</div><div>
+      ${ice ? `<div class="icePlan"><strong class="ice">${ice} · ${water(r)} g hot water</strong>
+        <span class="iceTotal">${total} g water including ice · 1:${(total/recipeDose(r)).toFixed(1)}</span></div>` : ''}
       <div class="recipeActions">
         ${presets.includes(r) ? '' : '<div class="customNotice">' + (scaleGuides.includes(r)
           ? 'Scale preset. Older firmware may replace the Custom recipe.' : 'Load or Start replaces the only Custom recipe.') + '</div>'}

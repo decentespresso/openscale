@@ -397,8 +397,13 @@ dialog::backdrop { backdrop-filter:blur(4px) }
 .weigh span { gap:8px }
 #scaleNow { font:700 21px Archivo; color:var(--ink); min-width:72px; text-align:center }
 #quickTare { border-radius:50%; background:none }
-.customNotice,.ice { display:block; font-size:14px; margin-bottom:12px; color:var(--muted) }
-.ice { color:var(--blue) }
+.customNotice,.iceTotal { display:block; font-size:14px; margin-bottom:12px; color:var(--muted) }
+.ice { display:block; font-size:14px; color:var(--blue); margin-bottom:3px }
+@media(max-width:680px) {
+  .preparation > div:has(> .icePlan) { display:contents }
+  .icePlan { grid-area:1/1 }
+  .iceTotal { margin:0 }
+}
 .sources { margin:16px 0; font-size:14px; color:var(--muted) }
 .sources summary { cursor:pointer; padding:12px 0 }
 .sources a { color:var(--green); display:inline-block; padding-block:10px }

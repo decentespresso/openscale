@@ -519,6 +519,120 @@ const brewCollection = {
           "prep": {"brewer":"Orea Z1, Switch adapter, Z1 paper and Melodrip","grind":"Medium (C40: 20-24 clicks)","temperature_c":95}
         }
       }
+    },
+    { "group": "Hario V60", "categories": ["cone"],
+      "source": "https://www.hario-usa.com/blogs/recipes-and-more-from-friends/v60-recipe-with-camber-coffee",
+      "adaptation": "Gloria Baldwin, Camber Coffee via Hario USA. Published weights, starts and 15 s middle pour. Suggested 94 C, 10 s to wet the bed and 5 g/s for the last pour.",
+      "photo": {"file":"v60-camber.webp","subject":"White V60 and glass server by a coastal cafe window","credit":"AI-generated illustration"},
+      "document": {
+        "format": "openscale.drs-recipe/v2",
+        "recipe": {
+          "name": "Camber V60", "dose_dg": 200, "timing": "time",
+          "cover": {"icon":"cone","color":"teal"},
+          "steps": [
+            {"target_dg":600,"seconds":10,"cue":"Wet all grounds"},
+            {"target_dg":0,"seconds":20,"cue":"Let bloom"},
+            {"target_dg":2000,"seconds":15,"cue":"Brisk pour"},
+            {"target_dg":0,"seconds":15,"cue":"Let level fall"},
+            {"target_dg":3450,"seconds":29,"cue":"Steady finish"}
+          ],
+          "notes": "Gloria Baldwin suggests this for anaerobically processed coffees. Bloom with 60 g. At 0:30 add 140 g in 15 seconds. At 1:00 pour the last 145 g. Aim for drawdown at 3:00-3:15.",
+          "prep": {"brewer":"Hario V60 02, cone paper","grind":"Medium-fine","temperature_c":94}
+        }
+      }
+    },
+    { "group": "Hario Switch", "categories": ["cone","valve"],
+      "source": "https://www.hario-usa.com/blogs/recipes-and-more-from-friends/v60-switch-recipe-with-partners-coffee",
+      "adaptation": "Cary Wong, Partners Coffee via Hario USA. Published weights, starts and valve times. Suggested 94 C and a 20 s last pour after 2 s to close. The final 5 s cue is for removal.",
+      "photo": {"file":"switch-partners.webp","subject":"Glass Switch and its white lever on a turquoise stoneware mug","credit":"AI-generated illustration"},
+      "document": {
+        "format": "openscale.drs-recipe/v2",
+        "recipe": {
+          "name": "Partners Switch", "dose_dg": 150, "timing": "time",
+          "cover": {"icon":"cone","color":"rose"},
+          "steps": [
+            {"target_dg":300,"seconds":10,"cue":"Open: bloom"},
+            {"target_dg":0,"seconds":30,"cue":"Leave open"},
+            {"target_dg":1400,"seconds":15,"cue":"Pour with valve open"},
+            {"target_dg":0,"seconds":20,"cue":"Leave open"},
+            {"target_dg":2400,"seconds":22,"cue":"Close, then pour"},
+            {"target_dg":0,"seconds":53,"cue":"Steep closed"},
+            {"target_dg":0,"seconds":90,"cue":"Open and drain"},
+            {"target_dg":0,"seconds":5,"cue":"Close and remove"}
+          ],
+          "notes": "Keep the Switch and server together on the scale. Start OPEN for the bloom and second pour. At 1:15 close the valve and pour to 240 g. At 2:30 open to drain. At 4:00 close the valve and remove the dripper.",
+          "prep": {"brewer":"Hario Switch 02, cone paper","grind":"Medium-fine","temperature_c":94}
+        }
+      }
+    },
+    { "group": "Kalita Wave", "categories": ["flat"],
+      "source": "https://onyxcoffeelab.com/pages/brew-guides",
+      "adaptation": "Onyx Coffee Lab, Monarch. Published 200 F, grind, pour starts and targets. Pour speeds are suggested, with a faster spiral at 0:30.",
+      "photo": {"file":"wave-monarch.webp","subject":"Steel Wave dripper and pleated paper in warm light above a glass server","credit":"AI-generated illustration"},
+      "document": {
+        "format": "openscale.drs-recipe/v2",
+        "recipe": {
+          "name": "Monarch Wave", "dose_dg": 250, "timing": "time",
+          "cover": {"icon":"flat","color":"plum"},
+          "steps": [
+            {"target_dg":500,"seconds":10,"cue":"Bloom"},
+            {"target_dg":0,"seconds":20,"cue":"Let bloom"},
+            {"target_dg":1600,"seconds":12,"cue":"Heavy spiral"},
+            {"target_dg":0,"seconds":3},
+            {"target_dg":2200,"seconds":12,"cue":"Spiral"},
+            {"target_dg":0,"seconds":8},
+            {"target_dg":2800,"seconds":12,"cue":"Spiral"},
+            {"target_dg":0,"seconds":13},
+            {"target_dg":3400,"seconds":12,"cue":"Spiral"},
+            {"target_dg":0,"seconds":18},
+            {"target_dg":4000,"seconds":12,"cue":"Final spiral"}
+          ],
+          "notes": "For Onyx Monarch, a darker roast. Bloom with 50 g. At 0:30 pour a brisk spiral to 160 g. From 0:45 add 60 g at a time, pausing between spirals. Aim to finish draining at 3:30.",
+          "prep": {"brewer":"Kalita Wave 185 with wave paper","grind":"600 microns","temperature_c":93.3}
+        }
+      }
+    },
+    { "group": "Kalita Wave", "categories": ["flat"], "ice_after_g": 140,
+      "source": "https://kurasu.kyoto/blogs/recipe/new-kalita-wave-iced-coffee-recipe",
+      "adaptation": "Runatsu, Kurasu Kyoto. Published coffee, water, ice, temperature and pour starts. The 15 s pours are suggestions within the 30 s intervals.",
+      "photo": {"file":"wave-iced.webp","subject":"Iced coffee beside a Kalita Wave and white paper on a blue tiled counter","credit":"AI-generated illustration"},
+      "document": {
+        "format": "openscale.drs-recipe/v2",
+        "recipe": {
+          "name": "Wave on Ice", "dose_dg": 160, "timing": "time",
+          "cover": {"icon":"flat","color":"blue"},
+          "steps": [
+            {"target_dg":500,"seconds":15,"cue":"Small centre circles"},
+            {"target_dg":0,"seconds":15,"cue":"Let drain"},
+            {"target_dg":1000,"seconds":15,"cue":"Small centre circles"},
+            {"target_dg":0,"seconds":15,"cue":"Let drain"},
+            {"target_dg":1500,"seconds":15,"cue":"Small centre circles"}
+          ],
+          "notes": "Brew into an empty server. Pour slowly in small circles around the centre, not spirals. Allow 1:37-1:40 for drawdown. Pour the coffee over 140 g ice in a separate glass after brewing and stir until cold.",
+          "prep": {"brewer":"Kalita Wave, fluted paper","grind":"Medium-coarse (Fellow Ode: 8.2)","temperature_c":90}
+        }
+      }
+    },
+    { "group": "Origami", "categories": ["cone","flat"], "ice_after_g": 150,
+      "source": "https://kurasu.kyoto/blogs/recipe/new-origami-dripper-iced-coffee-recipe",
+      "adaptation": "Mishima, Kurasu Kyoto. Uses the published spiral pours, temperature and 150 g of ice added to the server after drawdown.",
+      "photo": {"file":"origami-iced.webp","subject":"Pale green pleated Origami beside a glass server of iced coffee","credit":"AI-generated illustration"},
+      "document": {
+        "format": "openscale.drs-recipe/v2",
+        "recipe": {
+          "name": "Origami on Ice", "dose_dg": 130, "timing": "time",
+          "cover": {"icon":"cone","color":"blue"},
+          "steps": [
+            {"target_dg":400,"seconds":10,"cue":"Spiral"},
+            {"target_dg":0,"seconds":30,"cue":"Let bloom"},
+            {"target_dg":900,"seconds":10,"cue":"Spiral"},
+            {"target_dg":0,"seconds":30,"cue":"Let drain"},
+            {"target_dg":1400,"seconds":10,"cue":"Final spiral"}
+          ],
+          "notes": "Try cone paper for blends or Kalita Wave paper for single origins. Brew into an empty server. Pour three 10 s spirals. Let drain until about 1:45-2:00. Add 150 g ice to the server after brewing and stir to chill.",
+          "prep": {"brewer":"Origami, cone or Kalita Wave paper","grind":"Medium (Fellow Ode: 6.1)","temperature_c":91}
+        }
+      }
     }
   ],
   "espresso": [
