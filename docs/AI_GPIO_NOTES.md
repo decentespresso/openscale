@@ -59,6 +59,12 @@ The charger-control circuit inverts GPIO6: LOW enables charging, HIGH disables i
 | `SCALE2_DOUT` | 47 | Secondary ADS1232 data | Input, held as input in deep sleep |
 | `SCALE2_SCLK` | 48 | Secondary ADS1232 clock | Held low in deep sleep |
 
+The DevKitC profile also defines a virtual RGB LED pin (97 on the pinned
+ESP32-S3 core). `ESP32_ARDUINO_NO_RGB_BUILTIN` disables the unused LED
+shortcut in Arduino GPIO calls so they do not pull in the RMT drivers.
+Physical GPIO48 remains the secondary scale clock. Do not use
+`digitalWrite(LED_BUILTIN, ...)` for a status indicator on this board.
+
 ## Modern Board Summary
 
 | Board | Wake pins | Power pins | Primary scale | Secondary scale | OLED pins | Notable hazards |
