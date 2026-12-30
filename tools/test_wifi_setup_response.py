@@ -7,6 +7,15 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
+APP = r'''
+#pragma once
+#include <cstdint>
+
+struct esp_app_desc_t { uint8_t app_elf_sha256[32]; };
+esp_app_desc_t app{{0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef}};
+const esp_app_desc_t *esp_app_get_description() { return &app; }
+'''
+
 JSON = r'''
 #include <cstring>
 #include <string>
@@ -72,6 +81,7 @@ struct AsyncClient {
   }
 };
 struct AsyncWebServerRequest;
+std::string failedHeader;
 struct AsyncWebServerResponse {
   int _code = 0;
   String _contentType;
@@ -84,13 +94,17 @@ struct AsyncWebServerResponse {
   virtual void _respond(AsyncWebServerRequest *) = 0;
   virtual size_t _ack(AsyncWebServerRequest *, size_t, uint32_t) = 0;
   bool _finished() const { return _state > RESPONSE_WAIT_ACK; }
-  const char *responseCodeToString(int code) const { return code == 200 ? "OK" : "Accepted"; }
+  const char *responseCodeToString(int code) const {
+    return code == 304 ? "Not Modified" : code == 200 ? "OK" : "Accepted";
+  }
   const auto &getHeaders() const { return headers; }
   const Header *getHeader(const char *name) const {
     for (const auto &header : headers) if (header.key == name) return &header;
     return nullptr;
   }
-  void addHeader(const char *key, const char *text) { headers.push_back({key, text}); }
+  void addHeader(const char *key, const char *text) {
+    headers.push_back({key, failedHeader == key ? "" : text});
+  }
   void _assembleHead(String &result, uint8_t version) {
     if (version) addHeader("Accept-Ranges", "none");
     addHeader("Content-Length", String(_contentLength).c_str());
@@ -103,10 +117,15 @@ struct AsyncWebServerResponse {
 };
 struct AsyncWebServerRequest {
   AsyncClient tcp;
+  String condition;
   int verb = HTTP_GET, fallback = 0;
   uint8_t httpVersion = 1;
   std::unique_ptr<AsyncWebServerResponse> response;
   AsyncClient *client() { return &tcp; }
+  const String &header(const char *name) const {
+    assert(std::string(name) == "If-None-Match");
+    return condition;
+  }
   int method() const { return verb; }
   uint8_t version() const { return httpVersion; }
   void send(AsyncWebServerResponse *r) { assert(r && r->_sourceValid()); response.reset(r); }
@@ -115,6 +134,7 @@ struct AsyncWebServerRequest {
 '''
 
 CASES = r'''
+#include <esp_app_desc.h>
 #include "wifi_setup_response.h"
 #include "wifi_setup_page.h"
 
@@ -122,6 +142,7 @@ WIFI_SEND_JSON
 
 void checkJson(int code) {
   AsyncWebServerRequest req;
+  req.condition = "\"0123456789abcdef-js\"";
   const auto body = std::string("{\"value\":\"") + std::string(2090, 'x') + "\"}";
   wifiSendJson(&req, code, JsonDocument{body});
   assert(req.response && !req.fallback);
@@ -144,21 +165,28 @@ void checkJson(int code) {
 }
 
 template<const auto &Asset>
-void transfer(const char *mime, bool noStore, int verb, uint8_t version) {
+void transfer(const char *mime, bool noStore, int verb, uint8_t version,
+              const char *tag, const char *condition = "", bool notModified = false) {
   AsyncWebServerRequest req;
+  req.condition = condition;
   req.verb = verb;
   req.httpVersion = version;
   WifiSetupResponse::sendAsset<Asset>(&req, mime, noStore);
-  std::string expected = version ? "HTTP/1.1 200 OK\r\n" : "HTTP/1.0 200 OK\r\n";
+  std::string expected = version ? "HTTP/1.1 " : "HTTP/1.0 ";
+  expected += notModified ? "304 Not Modified\r\n" : "200 OK\r\n";
   expected += "Connection: close\r\n";
   if (noStore) expected += "Cache-Control: no-store\r\n";
+  if (tag) {
+    expected += "Cache-Control: private, no-cache, must-revalidate\r\n";
+    expected += "ETag: " + std::string(tag) + "\r\n";
+  }
   if (version) expected += "Accept-Ranges: none\r\n";
   expected += "Content-Length: " + std::to_string(sizeof(Asset) - 1) + "\r\n";
   expected += "Content-Type: " + std::string(mime) + "\r\n\r\n";
   auto &tcp = req.tcp;
   tcp.asset = Asset;
   tcp.headerLength = expected.size();
-  if (verb == HTTP_GET) expected.append(Asset, sizeof(Asset) - 1);
+  if (verb == HTTP_GET && !notModified) expected.append(Asset, sizeof(Asset) - 1);
   auto &response = *req.response;
   response._respond(&req);
   assert(tcp.timeout && tcp.sent.empty() && !tcp.queued.empty());
@@ -184,11 +212,30 @@ int main() {
     wifiSendJson(&failed, 202, invalid);
     assert(!failed.response && failed.fallback == 503);
   }
+  const char *scriptTag = "\"0123456789abcdef-js\"";
+  const char *styleTag = "\"0123456789abcdef-css\"";
   for (int verb : {HTTP_GET, HTTP_HEAD}) for (int version : {0, 1}) {
-    transfer<HDS_WIFI_SETUP_SCRIPT>("application/javascript", false, verb, version);
-    transfer<HDS_WIFI_SETUP_STYLE>("text/css", false, verb, version);
-    transfer<HDS_WIFI_SETUP_PAGE>("text/html", true, verb, version);
+    transfer<HDS_WIFI_SETUP_SCRIPT>("application/javascript", false, verb, version, scriptTag);
+    transfer<HDS_WIFI_SETUP_STYLE>("text/css", false, verb, version, styleTag);
+    transfer<HDS_WIFI_SETUP_SCRIPT>("application/javascript", false, verb, version, scriptTag, scriptTag, true);
+    transfer<HDS_WIFI_SETUP_STYLE>("text/css", false, verb, version, styleTag, styleTag, true);
+    transfer<HDS_WIFI_SETUP_SCRIPT>("application/javascript", false, verb, version, scriptTag, styleTag);
+    transfer<HDS_WIFI_SETUP_PAGE>("text/html", true, verb, version, nullptr, scriptTag);
   }
+  app.app_elf_sha256[7] = 0xfe;
+  transfer<HDS_WIFI_SETUP_SCRIPT>("application/javascript", false, HTTP_GET, 1, "\"0123456789abcdfe-js\"", scriptTag);
+  for (const char *name : {"ETag", "Cache-Control"}) {
+    failedHeader = name;
+    for (const char *condition : {"", styleTag, "\"0123456789abcdfe-css\""}) {
+      AsyncWebServerRequest failed;
+      failed.condition = condition;
+      WifiSetupResponse::sendAsset<HDS_WIFI_SETUP_STYLE>(&failed, "text/css");
+      assert(!failed.response && failed.fallback == 503);
+    }
+  }
+  failedHeader.clear();
+  app = {};
+  transfer<HDS_WIFI_SETUP_SCRIPT>("application/javascript", false, HTTP_GET, 1, nullptr, "\"0000000000000000-js\"");
   AsyncWebServerRequest req;
   WifiSetupResponse::sendAsset<HDS_WIFI_SETUP_PAGE>(&req, "text/html", true);
   req.response->truncate = true;
@@ -207,6 +254,7 @@ def main():
     send = routes[routes.index("static void wifiSendJson("):routes.index("static bool parseWifiSetupCredentials(")]
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
+        (root / "esp_app_desc.h").write_text(APP, encoding="utf-8")
         (root / "ArduinoJson.h").write_text(JSON, encoding="utf-8")
         (root / "ESPAsyncWebServer.h").write_text(SERVER, encoding="utf-8")
         binary = root / ("response.exe" if os.name == "nt" else "response")
