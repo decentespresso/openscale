@@ -2,6 +2,7 @@
 
 #include <ArduinoJson.h>
 #include <ESPAsyncWebServer.h>
+#include <esp_app_desc.h>
 #include <algorithm>
 #include <cstring>
 #include <iterator>
@@ -31,6 +32,28 @@ class WifiSetupResponse final : public AsyncWebServerResponse {
     return header && header->value() == value;
   }
 
+  bool revalidateAsset(AsyncWebServerRequest *request) {
+    constexpr const char *control = "private, no-cache, must-revalidate";
+    constexpr char digits[] = "0123456789abcdef";
+    constexpr size_t prefixBytes = 8;
+    const volatile uint8_t *digest = esp_app_get_description()->app_elf_sha256;
+    char tag[1 + 2 * prefixBytes + sizeof("-css\"")] = {'"'};
+    bool present = false;
+    for (size_t i = 0; i < prefixBytes; ++i) {
+      const uint8_t byte = digest[i];
+      if (byte) present = true;
+      tag[2 * i + 1] = digits[byte >> 4];
+      tag[2 * i + 2] = digits[byte & 15];
+    }
+    if (!present) return true;
+    strcpy(tag + 1 + 2 * prefixBytes, strcmp(mime, "text/css") == 0 ? "-css\"" : "-js\"");
+    addHeader("Cache-Control", control);
+    addHeader("ETag", tag);
+    if (!matches("ETag", tag) || !matches("Cache-Control", control)) return false;
+    if (request->header("If-None-Match") == tag) _code = 304;
+    return true;
+  }
+
   bool validHead(uint8_t version) const {
     size_t expected = sizeof("HTTP/1.1 200 \r\n\r\n") - 1 + strlen(responseCodeToString(_code));
     for (const auto &header : getHeaders()) {
@@ -51,6 +74,10 @@ public:
   template<const auto &Asset>
   static void sendAsset(AsyncWebServerRequest *request, const char *type, bool noStore = false) {
     auto *response = new (std::nothrow) WifiSetupResponse(200, type, Asset, std::size(Asset) - 1, noStore);
+    if (response && !noStore && !response->revalidateAsset(request)) {
+      delete response;
+      response = nullptr;
+    }
     if (response) request->send(response);
     else request->send(503, "text/plain", "low memory, retry");
   }
@@ -89,7 +116,8 @@ public:
     if (_state == RESPONSE_HEADERS) {
       _writtenLength += addWithPollRoom(client, head.c_str() + _writtenLength, head.length() - _writtenLength);
       if (_writtenLength == head.length()) {
-        _state = request->method() == HTTP_HEAD ? RESPONSE_WAIT_ACK : RESPONSE_CONTENT;
+        const bool headersOnly = request->method() == HTTP_HEAD || _code == 304;
+        _state = headersOnly ? RESPONSE_WAIT_ACK : RESPONSE_CONTENT;
       }
     }
     if (_state == RESPONSE_CONTENT) {
