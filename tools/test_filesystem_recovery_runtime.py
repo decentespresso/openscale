@@ -13,6 +13,39 @@ import generate_release_manifest as release_manifest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def fileBufferChecks(web):
+    staticRoute = web[web.index("server.serveStatic("):web.index('server.on("/", HTTP_GET')]
+    assert staticRoute.index(".setFilter(") < staticRoute.index(".addMiddleware(limitStaticFileBuffer)")
+    return r'''
+struct FileRequest {
+  struct File {
+    size_t bytes, requested = 0;
+    bool available = true, closed = false;
+    size_t size() const { return bytes; }
+    bool setBufferSize(size_t n) { requested = n; return available; }
+    void close() { closed = true; }
+  } _tempFile;
+  bool conditional;
+  int status = 0;
+  bool hasHeader(const String &name) const { return conditional && name == "If-None-Match"; }
+  void send(int code, const char *, const char *) { status = code; }
+};
+void checkFileBuffer(size_t bytes, bool conditional, bool available, size_t expected) {
+  FileRequest input{{bytes, 0, available}, conditional};
+  int calls = 0;
+  auto middleware = [&](FileRequest *request, auto next) {
+''' + function_body(web, "static void limitStaticFileBuffer(") + r'''
+  };
+  middleware(&input, [&] { ++calls; });
+  const bool refused = expected && !available;
+  assert(input._tempFile.requested == expected);
+  assert(input._tempFile.closed == refused);
+  assert(input.status == (refused ? 503 : 0));
+  assert(calls == (refused ? 0 : 1));
+}
+'''
+
+
 def main():
     ota = (ROOT / "include/pull_ota.h").read_text(encoding="utf-8")
     recovery = (ROOT / "include/filesystem_recovery.h").read_text(encoding="utf-8")
@@ -63,6 +96,7 @@ def main():
             assert manifest["forward_recovery"] == capability
 
     source = r'''
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <cstdint>
@@ -232,6 +266,7 @@ void reset() {
 }
 '''
     source += re.sub(r"^#include[^\n]*", "", recovery, flags=re.MULTILINE)
+    source += fileBufferChecks(web)
     source += "bool activateRollback(const PullOtaPendingLittleFs &pending) {" + function_body(
         ota, "bool pullOtaActivateRollbackLittleFs(const PullOtaPendingLittleFs &pending) {") + "}\n"
     source += "bool pullOtaStorePendingLittleFs(const PullOtaManifest &manifest, const PullOtaManifest &rollbackManifest, const String &combinationHash, const String &rollbackCombinationHash) {" + function_body(
@@ -292,6 +327,12 @@ void checkRollbackInterruption(const String &targetId, const String &previousId)
   assert(false);
 }
 int main() {
+  checkFileBuffer(0, false, false, 0);
+  checkFileBuffer(930, false, true, 930);
+  checkFileBuffer(2048, false, true, 2048);
+  checkFileBuffer(71696, false, true, 2048);
+  checkFileBuffer(4096, false, false, 2048);
+  checkFileBuffer(94, true, false, 0);
   const String buildA(64, 'a'), buildB(64, 'b');
   checkRollbackInterruption(buildB, buildA);
   checkRollbackInterruption(buildB, "");

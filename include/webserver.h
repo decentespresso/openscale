@@ -14,6 +14,7 @@
 #include <ESPAsyncWebServer.h>
 #if HDS_FEATURE_LITTLEFS
 #include <LittleFS.h>
+#include <algorithm>
 #endif
 #include <WiFi.h>
 #include <string.h>
@@ -39,6 +40,19 @@ static const char *LITTLEFS_CACHE_CONTROL =
 static bool httpIsPageLoadRequest(const String &url) {
   return url == "/" || url.endsWith(".html");
 }
+
+#if HDS_FEATURE_LITTLEFS
+static void limitStaticFileBuffer(AsyncWebServerRequest *request, ArMiddlewareNext next) {
+  const size_t bufferSize = std::min<size_t>(request->_tempFile.size(), 2048);
+  if (bufferSize && !request->hasHeader("If-None-Match") &&
+      !request->_tempFile.setBufferSize(bufferSize)) {
+    request->_tempFile.close();
+    request->send(503, "text/plain", "low memory, retry");
+    return;
+  }
+  next();
+}
+#endif
 
 static const char *parseDeviceNameRequest(JsonVariant &json) {
   const JsonString name = json["name"].as<JsonString>();
@@ -142,7 +156,8 @@ void startWebServer() {
           request->onDisconnect([reader]() {});
 #endif
           return webFilesystemReady.load() && !filesystemRecoveryActive.load();
-        });
+        })
+        .addMiddleware(limitStaticFileBuffer);
 #endif
     server.on("/", HTTP_GET, [](AsyncWebServerRequest *request) {
       AsyncWebServerResponse *response = request->beginResponse(200, "text/html", HDS_WIFI_SETUP_PAGE);
