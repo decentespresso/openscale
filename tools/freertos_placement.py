@@ -1,4 +1,3 @@
-import hashlib
 from pathlib import Path
 import re
 
@@ -19,6 +18,8 @@ def verifyPlacement(elfPath, fragment):
     with elfPath.open("rb") as binary:
         elf = ELFFile(binary)
         symbols = elf.get_section_by_name(".symtab")
+        if symbols is None:
+            raise ValueError("Missing .symtab: verify FreeRTOS placement before stripping the ELF")
         for symbol in symbols.iter_symbols():
             name = symbol.name
             if name in IRAM_FUNCTIONS or name.endswith("FromISR"):
@@ -36,18 +37,21 @@ def verifyPlacement(elfPath, fragment):
 
 
 def configurePlacement(env):
-    path = Path(env.subst("$PROJECT_DIR")) / env.GetProjectOption("board_build.esp-idf.extra_lf_files")
-    fragment = path.read_text(encoding="utf-8")
-    fingerprint = hashlib.sha256(fragment.encode()).hexdigest()
-    options = env.GetProjectOption("custom_sdkconfig")
-    env.GetProjectConfig().set("env:" + env["PIOENV"], "custom_sdkconfig",
-                               f"{options}\n# freertos_startup.lf {fingerprint}")
+    if env.get("ARDUINO_LIB_COMPILE_FLAG") == "Build":
+        return
+    fragment = env["HDS_FREERTOS_FRAGMENT"]
 
     def checkFirmware(source, target, env):
-        verifyPlacement(Path(source[0].get_abspath()), fragment)
+        elfPath = Path(target[0].get_abspath())
+        try:
+            verifyPlacement(elfPath, fragment)
+        except Exception:
+            elfPath.unlink(missing_ok=True)
+            raise
 
-    env.Depends("$BUILD_DIR/firmware.elf", str(path))
-    env.AddPreAction("$BUILD_DIR/firmware.bin", checkFirmware)
+    env.Depends("$PROGPATH", "$PROJECT_DIR/tools/freertos_placement.py")
+    verify = env.VerboseAction(checkFirmware, "Verifying FreeRTOS placement in $TARGET")
+    env.AddPostAction("$PROGPATH", verify)
 
 
 try:

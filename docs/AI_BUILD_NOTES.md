@@ -34,7 +34,7 @@ commit. A patch for a stable tag does not test the PR's shared firmware.
 | Change | Firmware or filesystem check |
 | --- | --- |
 | Core firmware, BLE, USB or toolchain | `esp32s3-custom` with no features or plugins |
-| FreeRTOS placement rules or build hook | Both stock and Energy Menu SDKs |
+| FreeRTOS placement rules or build hook | Stock, Energy Menu and the minimal custom build |
 | Wi-Fi, webserver, WebSocket, mDNS or OTA | Normal release configuration (`esp32s3`) |
 | Energy Menu files or SDK defaults | `esp32s3-energy-menu` and energy regressions |
 | Grinder implementation or selector | Wi-Fi-free grinder custom build |
@@ -95,9 +95,17 @@ example when starting OTA. Switching tasks, handling ticks and passing
 messages stay in IRAM. Task stacks and queue data do not move.
 
 HybridCompile caches the generated linker script with the SDK.
-`tools/freertos_placement.py` includes the fragment digest in the SDK cache
-key and checks function locations in the final ELF before image generation.
-If the check fails, rebuild in a fresh isolated core. On an SDK update,
+`tools/freertos_sdk.py` includes the fragment digest in the SDK cache key.
+`tools/freertos_placement.py` registers the check after PlatformIO defines
+the application target, so the check also runs on incremental relinks.
+HybridCompile links a temporary SDK program under the same name as the
+application. Both the placement check and stripping skip that SDK pass
+(`ARDUINO_LIB_COMPILE_FLAG=Build`). On the application link, the placement
+check reads the symbols first and removes a rejected ELF so SCons cannot
+reuse it on a retry. The custom builder then strips the verified ELF
+before image generation. Direct PlatformIO builds retain their symbols.
+
+If placement is incorrect, rebuild in a fresh isolated core. On an SDK update,
 review the mappings against ESP-IDF's FreeRTOS linker fragments and compare
 `_heap_start` in matched link maps, not just PlatformIO's static RAM figure.
 
