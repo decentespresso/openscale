@@ -41,6 +41,7 @@ struct FakeScale {
 } scale;
 
 #include "boot_startup.h"
+#include "usb_low_voltage_policy.h"
 static_assert(HDS_OVERLAP_GAUGE_STARTUP == 1);
 
 static void reset() {
@@ -117,7 +118,60 @@ static void checkSlowBus() {
   assert(millis() >= 1300 && millis() <= 1301);
 }
 
+static void checkUsbLowVoltagePolicy() {
+  using namespace UsbLowVoltagePolicy;
+  assert(shouldCheck(true, false));
+  assert(!shouldCheck(false, false));
+  assert(shouldCheck(false, true));
+  assert(shouldCheck(true, true));
+  const uint64_t usb = 1ULL << USB_DET;
+  const uint64_t chrg = 1ULL << BATTERY_CHARGING;
+  const uint64_t button = 1ULL << BUTTON_CIRCLE;
+  for (const uint64_t mask : {uint64_t(0), button, usb, chrg, usb | chrg, button | usb, button | chrg}) {
+    assert(!externalWakeMask(false, mask, usb | chrg));
+    const bool rawExternal = externalWakeMask(true, mask, usb | chrg);
+    assert(rawExternal == ((mask & (usb | chrg)) != 0));
+    assert(skipExternalDebounce(rawExternal, true, false) == rawExternal);
+    assert(skipExternalDebounce(rawExternal, false, true) == rawExternal);
+    assert(skipExternalDebounce(rawExternal, true, true) == rawExternal);
+    assert(!skipExternalDebounce(rawExternal, false, false));
+  }
+  for (uint16_t mv : {uint16_t(3299), uint16_t(3300), uint16_t(3301)}) {
+    reset();
+    fuelGaugeStartDetection(700, false);
+    assert(fuelGaugePollDetection());
+    Wire.words[0x04] = mv;
+    uint16_t observed = 0;
+    assert(fuelGaugeReadStartupVoltage(observed) && observed == mv);
+    assert(shouldSleep(true, true, observed) == (mv <= 3300));
+    assert(!shouldSleep(false, true, mv));
+    assert(Wire.commands.empty() && !u8g2.initialized);
+    assert(!fuelGaugeRuntime.ready && !fuelGaugeRuntime.chargeEnabled);
+  }
+  for (int fault : {0, 1, 2, 3}) {
+    reset();
+    fuelGaugeStartDetection(700, false);
+    assert(fuelGaugePollDetection());
+    if (fault == 0) Wire.shortReg = 0x04;
+    if (fault == 1) Wire.negativeReg = 0x04;
+    if (fault == 2) Wire.nackReg = 0x04;
+    if (fault == 3) Wire.words[0x04] = 65535;
+    uint16_t observed = 6000;
+    assert(!fuelGaugeReadStartupVoltage(observed) && observed == 0);
+    assert(shouldSleep(true, false, observed));
+    assert(!u8g2.initialized && !fuelGaugeRuntime.chargeEnabled);
+  }
+  reset();
+  uint16_t observed = 1;
+  assert(!fuelGaugeReadStartupVoltage(observed) && observed == 0 && Wire.operations == 0);
+  assert(!shouldSleep(false, false, 0));
+  for (int bits = 0; bits < 16; ++bits) {
+    assert(allowHeldCharging(bits & 1, bits & 2, bits & 4, bits & 8) == (bits == 15));
+  }
+}
+
 int main() {
+  checkUsbLowVoltagePolicy();
   checkLogo();
   checkAbsentGauge(false);
   checkAbsentGauge(true);

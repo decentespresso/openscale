@@ -13,6 +13,20 @@ ROOT = Path(__file__).resolve().parents[1]
 def checkStartupOrder(compiler):
     header = (ROOT / "include/boot_startup.h").read_text(encoding="utf-8")
     setup = extract_function((ROOT / "src/hds.ino").read_text(encoding="utf-8"), "void setup()")
+    guard = setup.index("usbLowVoltageBootGuard(")
+    assert setup.index("fuelGaugeSetResealPending(") < guard < setup.index("initializeBootDisplay();")
+    assert guard < setup.index("renderBootLogo();")
+    assert guard < setup.index("SPI.begin(")
+    assert "digitalWrite(OLED_RST, usbBootCheck ? LOW : HIGH);" in setup[:guard]
+    assert "digitalWrite(PWR_CTRL, usbBootKeepRailOff ? LOW : HIGH);" in setup[:guard]
+    assert "GPIO_power_on_with == BATTERY_CHARGING ||" in setup
+    assert "UsbLowVoltagePolicy::externalWakeMask(" in setup
+    assert "BUTTON_PIN_BITMASK(USB_DET) | BUTTON_PIN_BITMASK(BATTERY_CHARGING)" in setup
+    assert "UsbLowVoltagePolicy::shouldCheck(externalWake, usbBootRetry)" in setup
+    debounce = setup.index("while (true && GPIO_power_on_with > 0)")
+    assert setup.index("UsbLowVoltagePolicy::shouldCheck(externalWake, usbBootRetry)") < debounce
+    assert debounce < setup.index("UsbLowVoltagePolicy::skipExternalDebounce(rawExternalWake, usbPowerKeepsAwake(),") < setup.index("esp32_sleep(true);")
+    assert "digitalRead(BATTERY_CHARGING) == LOW)) break;" in setup
     acceptance = setup.index("fuelGaugeAllowConfiguration();")
     assert setup.index("hdsOtaRollbackMarkValid();") < acceptance
     assert setup.index("pullOtaResumePendingLittleFs()") < acceptance
@@ -75,7 +89,7 @@ def main():
     if not compiler:
         raise SystemExit("A C++ compiler is required (g++, clang++, or CXX).")
     with tempfile.TemporaryDirectory(prefix="fuel-gauge-runtime-") as directory:
-        for name in ("runtime", "startup"):
+        for name in ("runtime", "startup", "usb_low_voltage_boot"):
             binary = Path(directory) / (f"{name}.exe" if os.name == "nt" else name)
             subprocess.run([
                 compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-DESP32",

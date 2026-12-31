@@ -28,6 +28,23 @@ static bool gaugeReceive(uint8_t *bytes, uint8_t count) {
   return true;
 }
 
+bool fuelGaugeReadStartupVoltage(uint16_t &voltageMv) {
+  voltageMv = 0;
+  if (!b_hasFuelGauge || fuelGaugeBusy()) return false;
+  for (uint8_t attempt = 0; attempt < 3; ++attempt) {
+    uint8_t bytes[2];
+    if (gaugePoint(0x04) && gaugeReceive(bytes, 2)) {
+      const uint16_t value = bytes[0] | static_cast<uint16_t>(bytes[1]) << 8;
+      if (value > 0 && value <= 5000) {
+        voltageMv = value;
+        return true;
+      }
+    }
+    if (attempt < 2) delay(20);
+  }
+  return false;
+}
+
 static uint8_t gaugeChecksum(const uint8_t *bytes) {
   uint8_t sum = 0;
   for (uint8_t index = 0; index < 32; ++index) sum += bytes[index];

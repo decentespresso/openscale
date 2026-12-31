@@ -34,5 +34,6 @@ struct FakeSerial {
   int writes = 0;
   template<class... T> void printf(const char *, T...) { ++writes; }
   void println(const char *) { ++writes; }
+  void flush() {}
 };
 inline FakeSerial Serial;

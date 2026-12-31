@@ -71,6 +71,7 @@ void fuelGaugeStartDetection(uint16_t capacity, bool adoptCapacity);
 bool fuelGaugePollDetection();
 bool fuelGaugeBegin(uint16_t capacity, bool adoptCapacity);
 bool fuelGaugeLegacyHardware();
+bool fuelGaugeReadStartupVoltage(uint16_t &voltageMv);
 FuelGaugeReading fuelGaugeReading();
 void fuelGaugeLoop();
 unsigned long fuelGaugeWaitMs(unsigned long now);
