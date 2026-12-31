@@ -2,11 +2,12 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import tempfile
 import zipfile
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import build_custom_firmware as customRunner
 import configure_custom_build as customBuild
@@ -278,12 +279,22 @@ def main():
             reproducibleScript = checkoutRoot / ".pio.nosync" / "reproducible_build.py"
             reproducibleCompiler = reproducibleScript.read_text(encoding="utf-8")
             assert "-ffile-prefix-map=" in reproducibleCompiler
-            assert '"-Wl,-s"' in reproducibleCompiler
-            filesystemScript = checkoutRoot / ".pio.nosync" / "reproducible_filesystem.py"
-            assert "os.utime(path, (epoch, epoch))" in filesystemScript.read_text(encoding="utf-8")
+            assert "-Wl,-s" not in reproducibleCompiler
+            imageScript = checkoutRoot / ".pio.nosync" / "reproducible_images.py"
+            assert "os.utime(path, (epoch, epoch))" in imageScript.read_text(encoding="utf-8")
+            env = MagicMock()
+            env.__getitem__.side_effect = {"SIZETOOL": "xtensa-esp32s3-elf-size"}.__getitem__
+            runpy.run_path(str(imageScript), init_globals={"env": env, "Import": MagicMock()})
+            env.AddPostAction.assert_called_once_with(
+                "$PROGPATH", 'xtensa-esp32s3-elf-strip --strip-all "$TARGET"'
+            )
+            env.AddPostAction.reset_mock()
+            env.get.return_value = "Build"
+            runpy.run_path(str(imageScript), init_globals={"env": env, "Import": MagicMock()})
+            env.AddPostAction.assert_not_called()
             platformioConfiguration = (checkoutRoot / "platformio.ini").read_text(encoding="utf-8")
             assert "pre:.pio.nosync/reproducible_build.py" in platformioConfiguration
-            assert "post:.pio.nosync/reproducible_filesystem.py" in platformioConfiguration
+            assert "post:.pio.nosync/reproducible_images.py" in platformioConfiguration
             assert "pre:.pio.nosync/builder-tools/configure_custom_build.py" in platformioConfiguration
             assert "!python3 .pio.nosync/builder-tools/git_rev_macro.py" in platformioConfiguration
             trustedTools = checkoutRoot / ".pio.nosync" / "builder-tools"

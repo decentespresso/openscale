@@ -158,15 +158,17 @@ def prepareBuildCheckout(
         "from pathlib import Path\n"
         "Import(\"env\")\n"
         "projectDir = Path(env.subst(\"$PROJECT_DIR\")).resolve().as_posix()\n"
-        "env.Append(CCFLAGS=[f\"-ffile-prefix-map={projectDir}=.\"])\n"
-        "env.Append(LINKFLAGS=[\"-Wl,-s\"])\n",
+        "env.Append(CCFLAGS=[f\"-ffile-prefix-map={projectDir}=.\"])\n",
         encoding="utf-8",
     )
-    filesystemScript = workspace / "reproducible_filesystem.py"
-    filesystemScript.write_text(
+    imageScript = workspace / "reproducible_images.py"
+    imageScript.write_text(
         "import os\n"
         "from pathlib import Path\n"
         "Import(\"env\")\n"
+        "if env.get(\"ARDUINO_LIB_COMPILE_FLAG\") != \"Build\":\n"
+        "    stripTool = env[\"SIZETOOL\"].removesuffix(\"size\") + \"strip\"\n"
+        "    env.AddPostAction(\"$PROGPATH\", stripTool + ' --strip-all \"$TARGET\"')\n"
         "def normalizeTimestamps(source, target, env):\n"
         "    dataDir = Path(env.subst(\"$PROJECT_DATA_DIR\"))\n"
         "    epoch = int(os.environ[\"SOURCE_DATE_EPOCH\"])\n"
@@ -211,7 +213,7 @@ def prepareBuildCheckout(
         section,
         "extra_scripts",
         scripts + "\npre:.pio.nosync/reproducible_build.py"
-        + "\npost:.pio.nosync/reproducible_filesystem.py",
+        + "\npost:.pio.nosync/reproducible_images.py",
     )
     with configPath.open("w", encoding="utf-8") as configFile:
         config.write(configFile)
