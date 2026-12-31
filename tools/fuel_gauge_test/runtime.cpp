@@ -745,7 +745,53 @@ static void checkUntrustedResealState() {
 
 #include "idle_wait.h"
 
+static void checkBatteryDeepSleepRelease() {
+  for (int scenario = 0; scenario < 5; ++scenario) {
+    reset();
+    begin(700);
+    until([] { return fuelGaugeReading().valid; });
+    if (scenario == 1) advance(3000);
+    if (scenario == 2) fuelGaugeRuntime.recoveryPending = true;
+    if (scenario == 3) fuelGaugeRuntime.configurationPending = true;
+    const bool verified = fuelGaugeBatterySleepReady();
+    assert(verified == (scenario == 0 || scenario == 4));
+    fuelGaugeRequestQuiesce();
+    until([] { return fuelGaugeQuiesceStatus() != FuelGaugeQuiesceStatus::Pending; }, 8100);
+    fuelGaugeSleep();
+    assert(pinHolds[CHRG_CTRL] && pinLevels[CHRG_CTRL] == HIGH);
+    fuelGaugeReleaseChargeForBatterySleep(verified, scenario != 4);
+    assert(pinHolds[CHRG_CTRL] && pinLevels[CHRG_CTRL] == (scenario == 0 ? LOW : HIGH));
+  }
+  for (int scenario = 0; scenario < 9; ++scenario) {
+    reset();
+    begin(700);
+    until([] { return fuelGaugeReading().valid; });
+    assert(fuelGaugeBatterySleepReady());
+    fuelGaugeRequestQuiesce();
+    until([] { return fuelGaugeQuiesceStatus() != FuelGaugeQuiesceStatus::Pending; }, 8100);
+    assert(fuelGaugeQuiesceStatus() == FuelGaugeQuiesceStatus::Complete);
+    fuelGaugeSleep();
+    assert(pinHolds[CHRG_CTRL] && pinLevels[CHRG_CTRL] == HIGH);
+    if (scenario == 0) fuelGaugeRuntime.ready = false;
+    if (scenario == 1) fuelGaugeRuntime.configurationAllowed = false;
+    if (scenario == 2) fuelGaugeRuntime.configurationPending = true;
+    if (scenario == 3) fuelGaugeRuntime.resealPending = true;
+    if (scenario == 4) fuelGaugeRuntime.sealRequired = true;
+    if (scenario == 5) fuelGaugeRuntime.recoveryPending = true;
+    if (scenario == 6) fuelGaugeRuntime.quiesceFailed = true;
+    if (scenario == 7) fuelGaugeRuntime.quiesceComplete = false;
+    if (scenario == 8) fuelGaugeRuntime.engine.stage = GaugeStage::Sample;
+    fuelGaugeReleaseChargeForBatterySleep(true, true);
+    assert(pinHolds[CHRG_CTRL] && pinLevels[CHRG_CTRL] == HIGH);
+  }
+  reset();
+  assert(!fuelGaugeBatterySleepReady());
+  fuelGaugeReleaseChargeForBatterySleep(true, true);
+  assert(pinWrites.empty() && pinModes[CHRG_CTRL] == -1);
+}
+
 int main() {
+  checkBatteryDeepSleepRelease();
   activeCheck = "light sleep";
   checkGaugeWaitLimits();
   checkSparseGaugeService();

@@ -97,7 +97,11 @@ path already released.
 USB presence keeps the CPU awake, including during Battery Protect's 80% pause.
 Manual Off enters charging standby without cutting the rails or charger service.
 Buttons can wake weighing or open the menu without disconnecting USB.
-On detected 9.0.5 hardware, actual deep sleep holds charger GPIO6 disabled;
+On verified fuel-gauge hardware, battery-only deep sleep holds charger GPIO6
+LOW after successful gauge quiesce and only when both GPIO8 (USB_DET) and GPIO10
+(CHRG) are inactive. The GPIO6/Q15 control is inverting, so LOW removes base
+current; the charger has no external input until USB/Qi is attached. Faulted or
+unverified gauge states retain disabled charging; legacy boards are unchanged.
 GPIO14 remains input. USB attachment wakes through GPIO8 even if charger-status
 GPIO10 stays high. Normal wake releases GPIO8 from RTC mode before digital USB
 detection resumes. No battery-specific timer or I2C micro-wake path exists.

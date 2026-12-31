@@ -75,6 +75,7 @@ int offContrast = 0, offDirection = -1, offRotation = -1, offFrames = 0;
 int grinderShutdownCalls = 0, driverStops = 0, gaugeResumes = 0, holds = 0;
 bool failExt1 = false, failLightSleepDisable = false, failIdleWakeDisable = false;
 int failRtcPin = -1;
+bool attachUsbAtFinalRailHold = false;
 unsigned long offShownAt = 0;
 void grinderPauseForMenu() { grinderPaused = grinderSettings.enabled; }
 void grinderResumeAfterMenu() { grinderPaused = false; }
@@ -123,7 +124,17 @@ int rtc_gpio_set_direction(int, int) { return ESP_OK; }
 int rtc_gpio_pullup_en(int) { return ESP_OK; }
 int rtc_gpio_pulldown_dis(int) { return ESP_OK; }
 void rtc_gpio_deinit(int pin) { released.push_back(pin); }
-void gpio_hold_en(int) { ++effects; ++holds; }
+void gpio_hold_en(int pin) {
+  ++effects; ++holds;
+#ifdef USB_DET
+  if (pin == PWR_CTRL && attachUsbAtFinalRailHold) {
+    levels[USB_DET] = LOW;
+    attachUsbAtFinalRailHold = false;
+  }
+#else
+  (void)pin;
+#endif
+}
 void gpio_deep_sleep_hold_en() { ++effects; }
 void pinMode(int, int) { ++effects; }
 void digitalWrite(int, int) { ++effects; }
@@ -142,6 +153,11 @@ void wowCaptureBaselineForSleep() { ++effects; }
 void wowResumeSleepSession() { ++effects; }
 void wowArmSleepTimer() { ++effects; }
 void fuelGaugeSleep() { ++driverStops; ++effects; }
+bool batterySleepReady = false, batteryChargeReleased = false;
+bool fuelGaugeBatterySleepReady() { return batterySleepReady; }
+void fuelGaugeReleaseChargeForBatterySleep(bool verified, bool externalAbsent) {
+  batteryChargeReleased = verified && externalAbsent;
+}
 enum class FuelGaugeQuiesceStatus { Running, Pending, Complete, Failed };
 bool gaugeStarted = false, gaugeCleanupFails = false, quiescing = false;
 unsigned long gaugeCleanupDuration = 0, gaugeCleanupStartedAt = 0;
@@ -250,6 +266,32 @@ void testLateUsbCancellation() {
   grinderPaused = true;
   assert(cancelUsbPoweredShutdown() && grinderPaused);
   b_menu = false;
+#endif
+}
+
+void testBatteryChargeReleaseScope() {
+#ifdef USB_DET
+  for (int test = 0; test < 5; ++test) {
+    levels.fill(HIGH);
+    b_menu = b_calibration = b_showChargingUI = false;
+    GPIO_power_on_with = BUTTON_CIRCLE;
+    batterySleepReady = test != 1;
+    batteryChargeReleased = false;
+    gaugeStarted = true;
+    gaugeCleanupDuration = 0;
+    gaugeCleanupFails = test == 2;
+    quiescing = false;
+    if (test == 3) levels[BATTERY_CHARGING] = LOW;
+    attachUsbAtFinalRailHold = test == 4;
+    bool slept = false;
+    try { esp32_sleep(); } catch (const Sleep&) { slept = true; }
+    assert(slept && batteryChargeReleased == (test == 0));
+    assert(armedMask & BUTTON_PIN_BITMASK(USB_DET));
+    assert(armedMask & BUTTON_PIN_BITMASK(BATTERY_CHARGING));
+  }
+  batterySleepReady = batteryChargeReleased = false;
+  gaugeStarted = gaugeCleanupFails = false;
+  levels.fill(HIGH);
 #endif
 }
 
@@ -449,6 +491,7 @@ int main() {
     assert(i_wakeupPin == ((mask & 7) ? expected : 8));
   }
   testSleepPreparation();
+  testBatteryChargeReleaseScope();
   testStandbyAndMenu();
   testLateUsbCancellation();
 }

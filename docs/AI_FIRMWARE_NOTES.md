@@ -81,11 +81,16 @@ resumes. Ignored short presses and BLE disconnects leave a blank charging screen
 off. BLE disconnect display restoration is queued and checked on the main loop.
 USB text tare/set routing identifies charging mode independently of OLED visibility.
 
-With USB absent, deep sleep holds the charger disabled. USB detection is an EXT1
-wake source alongside the buttons and charger-status pin, including when Battery
-Protect has disabled charging. Wake-on-Weight retains its existing timer and
-weight detection; USB attachment interrupts that micro-wake path for a normal
-boot. No battery-specific timer wake or sleep-time I2C access is required.
+On a verified fuel-gauge board, battery-only deep sleep holds the inverting
+charger control GPIO6 LOW after a successful gauge quiesce, provided USB_DET
+and CHRG are both inactive. This eliminates steady Q15 base current when
+external power is absent. Faulted or unverified gauge state retains disabled
+charging; legacy boards retain their existing pin behavior. USB detection is
+an EXT1 wake source alongside the buttons and charger-status pin, including
+when Battery Protect has disabled charging. Normal charging protection resumes
+on wake. Wake-on-Weight retains its existing timer and weight detection; USB
+attachment interrupts that micro-wake path for a normal boot. No battery-specific
+timer wake or sleep-time I2C access is required.
 
 The integer `bat_capacity` NVS key persists the selected 300-2000 mAh capacity,
 including USB `bc` changes. Zero means migration is pending: adopt an existing
