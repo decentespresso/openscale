@@ -641,6 +641,10 @@ volatile std::atomic<bool> b_wifiOnBoot{false};
 volatile std::atomic<bool> b_autoSleep{true};
 volatile std::atomic<bool> b_quickBoot{false};
 int i_wow_interval = 0;
+#if defined(ESP32) && defined(USB_DET)
+RTC_DATA_ATTR bool usbLowVoltageRetryArmed = false;
+RTC_DATA_ATTR bool usbLowVoltageKnownGauge = false;
+#endif
 #ifdef ADS1232ADC
 struct WowRtcState {
   uint32_t magic;

@@ -100,7 +100,14 @@ Buttons can wake weighing or open the menu without disconnecting USB.
 On detected 9.0.5 hardware, actual deep sleep holds charger GPIO6 disabled;
 GPIO14 remains input. USB attachment wakes through GPIO8 even if charger-status
 GPIO10 stays high. Normal wake releases GPIO8 from RTC mode before digital USB
-detection resumes. No battery-specific timer or I2C micro-wake path exists.
+detection resumes. The low-voltage USB/CHRG boot exception uses a 60-second
+RTC retry while external power appears present and keeps OLED/ADC/peripheral
+rails off after detecting low-voltage gauge hardware. GPIO6 retains the
+original fail-closed charger policy, unless the established gauge policy
+allows charging during this recovery. The initial wake on unknown shared-image
+hardware enables the switched peripheral rail for legacy I2C compatibility;
+OLED reset stays asserted and both ADCs remain powered down during the probe.
+On a previously identified gauge board the probe can start with that rail off.
 
 Before its first button/charging/USB check, the timer path releases the wake pins'
 RTC holds and explicitly restores RTC input mode and pull-ups. A disabled input can

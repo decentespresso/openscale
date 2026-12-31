@@ -34,8 +34,9 @@ checksums, and readback. Millisecond waits advance between service calls.
 Normal measurements are read at most once per second; getters and OLED frames
 use the cached snapshot. Blocking menu flows service the gauge through `power_off()`.
 
-On the shared `V8_1` image without an accelerometer, the logo precedes gauge
-detection. Five address probes, spaced at least 200 ms apart, run during the
+On the shared `V8_1` image without an accelerometer, the normal non-USB
+startup shows the logo before gauge detection. Five address probes, spaced
+at least 200 ms apart, run during the
 existing 900 ms ADS1232 stabilization period. An acknowledgment schedules
 configuration without restarting ADC stabilization. Configuration starts only
 after setup's firmware-validity/filesystem-recovery decision, and never on a
@@ -85,7 +86,23 @@ With USB absent, deep sleep holds the charger disabled. USB detection is an EXT1
 wake source alongside the buttons and charger-status pin, including when Battery
 Protect has disabled charging. Wake-on-Weight retains its existing timer and
 weight detection; USB attachment interrupts that micro-wake path for a normal
-boot. No battery-specific timer wake or sleep-time I2C access is required.
+boot. Low-voltage USB/CHRG recovery is a separate timer wake; I2C is not
+accessed during deep sleep.
+
+For USB_DET/CHRG EXT1 wakes, including a simultaneously asserted button,
+keep the OLED reset and both ADCs powered down until gauge detection. A
+confirmed BQ27427 must return a valid voltage strictly greater than 3300 mV
+before display startup. At or below 3300 mV or on invalid readings, turn off
+the peripheral rail and enter the special deep-sleep path. If firmware and
+filesystem verification permit it, allow the existing gauge engine up to
+12 seconds to establish a valid, authorized charging state. Hold charge only
+if the existing policy allows it; otherwise leave it disabled. Retry after
+60 seconds with the rail off; do not arm an already-asserted USB/CHRG wake
+level. Cable detach restores normal button/USB wake without enabling OLED.
+No gauge detected on unknown hardware retains legacy startup; a missing
+response on a retained, previously identified gauge fails closed. Non-USB
+boot and genuine button-only wake retain their original behavior. OTA validity
+or rollback is not bypassed.
 
 The integer `bat_capacity` NVS key persists the selected 300-2000 mAh capacity,
 including USB `bc` changes. Zero means migration is pending: adopt an existing

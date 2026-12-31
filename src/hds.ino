@@ -70,6 +70,7 @@ static void serviceMenuEditor();
 #include "scale_signal.h"
 #include "weighing_frame.h"
 #include "boot_startup.h"
+#include "usb_low_voltage_boot.h"
 #if HDS_ENABLE_HDS_DRS
 #include "hds_drs_recipe_oled.h"
 #endif
@@ -1306,7 +1307,25 @@ void setup() {
   if (GPIO_power_on_with == -1) {
     b_ble_enabled = true;
   }
+  bool usbBootDetectionComplete = false;
+  bool usbBootCheck = false;
+  bool usbBootRetry = false;
+  bool usbBootKeepRailOff = false;
+#if defined(ESP32) && defined(USB_DET)
+  usbBootRetry = usbLowVoltageRetryArmed && esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
+  usbLowVoltageRetryArmed = false;
+  const bool rawExternalWake = UsbLowVoltagePolicy::externalWakeMask(
+      esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1, GPIO_reason,
+      BUTTON_PIN_BITMASK(USB_DET) | BUTTON_PIN_BITMASK(BATTERY_CHARGING));
+  const bool externalWake = GPIO_power_on_with == BATTERY_CHARGING || rawExternalWake;
+  usbBootCheck = UsbLowVoltagePolicy::shouldCheck(externalWake, usbBootRetry);
+  usbBootKeepRailOff = usbBootCheck && (usbBootRetry || usbLowVoltageKnownGauge);
+#endif
   while (true && GPIO_power_on_with > 0) {
+#if defined(ESP32) && defined(USB_DET)
+    if (UsbLowVoltagePolicy::skipExternalDebounce(rawExternalWake, usbPowerKeepsAwake(),
+        digitalRead(BATTERY_CHARGING) == LOW)) break;
+#endif
     if (GPIO_power_on_with == BATTERY_CHARGING && usbPowerKeepsAwake()) break;
 #ifdef ADS1232ADC
     if (wowButtonWake) break;
@@ -1335,7 +1354,7 @@ void setup() {
     }
   }
   pinMode(PWR_CTRL, OUTPUT);
-  digitalWrite(PWR_CTRL, HIGH);
+  digitalWrite(PWR_CTRL, usbBootKeepRailOff ? LOW : HIGH);
   pinMode(OLED_SDIN, OUTPUT);
   digitalWrite(OLED_SDIN, LOW);
   pinMode(OLED_SCLK, OUTPUT);
@@ -1343,18 +1362,18 @@ void setup() {
   pinMode(OLED_DC, OUTPUT);
   digitalWrite(OLED_DC, LOW);
   pinMode(OLED_RST, OUTPUT);
-  digitalWrite(OLED_RST, HIGH);
+  digitalWrite(OLED_RST, usbBootCheck ? LOW : HIGH);
   pinMode(OLED_CS, OUTPUT);
   digitalWrite(OLED_CS, HIGH);
   pinMode(SCALE_SCLK, OUTPUT);
   digitalWrite(SCALE_SCLK, LOW);
   pinMode(SCALE_PDWN, OUTPUT);
-  digitalWrite(SCALE_PDWN, HIGH);
+  digitalWrite(SCALE_PDWN, usbBootCheck ? LOW : HIGH);
   pinMode(SCALE_DOUT, INPUT);
   pinMode(SCALE2_SCLK, OUTPUT);
   digitalWrite(SCALE2_SCLK, LOW);
   pinMode(SCALE2_PDWN, OUTPUT);
-  digitalWrite(SCALE2_PDWN, HIGH);
+  digitalWrite(SCALE2_PDWN, usbBootCheck ? LOW : HIGH);
   pinMode(SCALE2_DOUT, INPUT);
   pinMode(I2C_SCL, INPUT_PULLUP);
   pinMode(I2C_SDA, INPUT_PULLUP);
@@ -1391,6 +1410,21 @@ void setup() {
   const int storedBatteryCapacity = storageGetInt(KEY_BAT_CAPACITY, 0);
   const uint16_t batteryCapacity = storedBatteryCapacity >= 300 && storedBatteryCapacity <= 2000
       ? static_cast<uint16_t>(storedBatteryCapacity) : 0;
+#if defined(ESP32) && defined(USB_DET)
+  if (usbBootCheck) {
+    bool usbBootCanConfigure = bootSettingsOpened && !bootRollbackReason;
+#if HDS_FEATURE_PULL_OTA
+    usbBootCanConfigure = usbBootCanConfigure && !hdsOtaPendingVerify && !filesystemRecoveryActive.load() && !pullOtaHasPendingLittleFs();
+#elif HDS_FEATURE_ELEGANT_OTA && HDS_FEATURE_LITTLEFS
+    usbBootCanConfigure = usbBootCanConfigure && !filesystemRecoveryActive.load();
+#endif
+    usbBootDetectionComplete = usbLowVoltageBootGuard(usbBootKeepRailOff, usbBootCanConfigure, batteryCapacity, storageGetBool(KEY_BAT_CAPACITY_SET, false));
+    digitalWrite(PWR_CTRL, HIGH);
+    digitalWrite(OLED_RST, HIGH);
+    digitalWrite(SCALE_PDWN, HIGH);
+    digitalWrite(SCALE2_PDWN, HIGH);
+  }
+#endif
 #if HDS_OVERLAP_GAUGE_STARTUP
 #ifdef HW_SPI
   SPI.begin(OLED_SCLK, -1, OLED_SDIN, OLED_CS);
@@ -1398,12 +1432,15 @@ void setup() {
   delay(50);
   initializeBootDisplay();
   renderBootLogo();
-  fuelGaugeStartDetection(batteryCapacity, storageGetBool(KEY_BAT_CAPACITY_SET, false));
+  if (!usbBootDetectionComplete) fuelGaugeStartDetection(batteryCapacity, storageGetBool(KEY_BAT_CAPACITY_SET, false));
   scale.begin();
   scale.setSamplesInUse(1);
   stabilizeScaleWithFuelGauge();
 #else
-  fuelGaugeBegin(batteryCapacity, storageGetBool(KEY_BAT_CAPACITY_SET, false));
+  if (!usbBootDetectionComplete) fuelGaugeBegin(batteryCapacity, storageGetBool(KEY_BAT_CAPACITY_SET, false));
+#endif
+#if defined(ESP32) && defined(USB_DET)
+  usbLowVoltageKnownGauge = b_hasFuelGauge;
 #endif
 #if HDS_FEATURE_PULL_OTA
   if (bootRollbackReason) hdsOtaRollback(bootRollbackReason);
