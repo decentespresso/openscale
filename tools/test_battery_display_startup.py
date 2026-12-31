@@ -15,12 +15,14 @@ HARNESS = r"""
 #include "energy_runtime_policy.h"
 
 #define HDS_ENABLE_GRINDER 0
+#ifndef NO_USB_DET
 #define USB_DET 4
+#endif
 constexpr int LOW = 0, HIGH = 1, BATTERY_CHARGING = 3;
 constexpr int BUTTON_CIRCLE = 1, BUTTON_SQUARE = 2;
 constexpr int WIFI_STA = 1, WL_CONNECTED = 3;
 constexpr float OVER_WEIGHT = 5000;
-constexpr int u8g2_font_open_iconic_www_1x_t = 0;
+[[maybe_unused]] constexpr int u8g2_font_open_iconic_www_1x_t = 0;
 const unsigned char image_battery_0[] = {0};
 const unsigned char image_battery_1[] = {1};
 const unsigned char image_battery_2[] = {2};
@@ -41,7 +43,7 @@ struct {
   int connectionStatus = WL_CONNECTED;
   int getMode() { return WIFI_STA; }
   int status() { return connectionStatus; }
-} WiFi;
+} WiFi [[maybe_unused]];
 struct {
   const unsigned char *bitmap = nullptr;
   int glyphs = 0;
@@ -67,7 +69,9 @@ struct {
   void drawGlyph(int, int, int) { ++glyphs; }
 } u8g2;
 int digitalRead(int pin) {
+#ifdef USB_DET
   if (pin == USB_DET) return usbConnected ? LOW : HIGH;
+#endif
   if (pin == BATTERY_CHARGING) return batteryCharging ? LOW : HIGH;
   return HIGH;
 }
@@ -84,6 +88,9 @@ void checkFrame(unsigned long now, const unsigned char *expected, int wifiGlyphs
   drawBattery(now);
   assert(u8g2.bitmap == expected);
   assert(u8g2.glyphs == wifiGlyphs);
+  u8g2.bitmap = nullptr;
+  drawDrsBattery(now, 0);
+  assert(u8g2.bitmap == expected);
 #ifdef V8_1
   assert(b_is_charging == usbConnected);
 #else
@@ -116,9 +123,15 @@ int main() {
   checkFrame(4500, nullptr, wifiGlyphs);
 
   usbConnected = true;
+#ifdef USB_DET
+  const uint32_t pluggedSignature = energyDisplaySignature(4000);
+  assert(unknownSignature != pluggedSignature);
+  checkFrame(4000, image_battery_charging, wifiGlyphs);
+  checkStandby(4000, image_battery_charging);
+#else
   assert(unknownSignature == energyDisplaySignature(4000));
   checkFrame(4000, nullptr, wifiGlyphs);
-  checkStandby(4000, nullptr);
+#endif
   batteryCharging = true;
   checkFrame(4000, image_battery_charging, wifiGlyphs);
   checkFrame(4500, image_battery_charging, wifiGlyphs);
@@ -126,9 +139,15 @@ int main() {
   assert(energyDisplaySignature(4000) == energyDisplaySignature(4500));
   assert(unknownSignature != energyDisplaySignature(4000));
   batteryCharging = false;
+#ifdef USB_DET
+  assert(pluggedSignature == energyDisplaySignature(4000));
+  checkFrame(4000, image_battery_charging, wifiGlyphs);
+  checkStandby(4000, image_battery_charging);
+#else
   assert(unknownSignature == energyDisplaySignature(4000));
   checkFrame(4000, nullptr, wifiGlyphs);
   checkStandby(4000, nullptr);
+#endif
   usbConnected = false;
   percent = 0;
 
@@ -147,7 +166,11 @@ int main() {
   const int previousFrames = u8g2.frames;
   const unsigned long standbyTimes[] = {4000, 4250, 4500, 4750, 5000};
   const unsigned char *standbyImages[] = {
+#ifdef USB_DET
+    image_battery_charging, image_battery_charging, image_battery_charging, image_battery_charging, image_battery_charging
+#else
     nullptr, nullptr, image_battery_0, image_battery_0, nullptr
+#endif
   };
   for (int index = 0; index < 5; ++index) {
     currentTime = standbyTimes[index];
@@ -185,18 +208,46 @@ int main() {
     assert(chargeRedraw.shouldRender(true, chargingSignature, 4500));
     batteryCharging = false;
     const uint32_t stoppedSignature = energyDisplaySignature(4500);
+#ifdef USB_DET
+    assert(stoppedSignature == chargingSignature);
+    assert(!chargeRedraw.shouldRender(true, stoppedSignature, 4500));
+    checkFrame(4500, image_battery_charging, wifiGlyphs);
+    checkStandby(4500, image_battery_charging);
+#else
     assert(stoppedSignature != chargingSignature);
     assert(chargeRedraw.shouldRender(true, stoppedSignature, 4500));
     checkFrame(4500, stoppedImages[index], wifiGlyphs);
     checkStandby(4500, stoppedImages[index]);
+#endif
     batteryCharging = true;
     assert(energyDisplaySignature(4500) == chargingSignature);
+#ifdef USB_DET
+    assert(!chargeRedraw.shouldRender(true, chargingSignature, 4500));
+#else
     assert(chargeRedraw.shouldRender(true, chargingSignature, 4500));
+#endif
     checkFrame(4500, image_battery_charging, wifiGlyphs);
     checkStandby(4500, image_battery_charging);
-    batteryCharging = false;
     usbConnected = false;
+#ifdef USB_DET
+    const uint32_t unpluggedSignature = energyDisplaySignature(4500);
+    assert(unpluggedSignature != chargingSignature);
+    assert(chargeRedraw.shouldRender(true, unpluggedSignature, 4500));
+    checkFrame(4500, stoppedImages[index], wifiGlyphs);
+    checkStandby(4500, stoppedImages[index]);
+#else
+    assert(energyDisplaySignature(4500) == chargingSignature);
+    checkFrame(4500, image_battery_charging, wifiGlyphs);
+#endif
+    batteryCharging = false;
+#ifdef USB_DET
+    assert(energyDisplaySignature(4500) == unpluggedSignature);
+    assert(!chargeRedraw.shouldRender(true, unpluggedSignature, 4500));
+#else
     assert(energyDisplaySignature(4500) == stoppedSignature);
+#endif
+    checkFrame(4500, stoppedImages[index], wifiGlyphs);
+    checkStandby(4500, stoppedImages[index]);
     usbConnected = true;
   }
   usbConnected = false;
@@ -222,7 +273,9 @@ def main():
     firmware = (ROOT / "src/hds.ino").read_text(encoding="utf-8")
     functions = "\n".join(extract_function(firmware, signature) for signature in (
         "uint32_t mixEnergyDisplaySignature(uint32_t signature, uint32_t value)",
+        "bool externalPowerBatteryIconActive()",
         "uint32_t energyDisplaySignature(unsigned long now)",
+        "void drawDrsBattery(unsigned long now, int top)",
         "void drawBatteryIcon(unsigned long now)",
     ))
     battery_start = firmware.index("void drawBattery(unsigned long now)")
@@ -233,7 +286,7 @@ def main():
         binary = Path(directory) / ("battery-display.exe" if os.name == "nt" else "battery-display")
         cpp.write_text(HARNESS.replace("FUNCTIONS", functions), encoding="utf-8")
         for wifi in (0, 1):
-            for board in ([], ["-DV8_1"]):
+            for board in ([], ["-DV8_1"], ["-DNO_USB_DET"]):
                 subprocess.run([
                     compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
                     "-Wno-unused-parameter",

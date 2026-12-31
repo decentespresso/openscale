@@ -2458,6 +2458,14 @@ void setManualStableValue(float value) {
   Serial.println(value, 4);
 }
 
+bool externalPowerBatteryIconActive() {
+#ifdef USB_DET
+  return digitalRead(USB_DET) == LOW;
+#else
+  return digitalRead(BATTERY_CHARGING) == LOW;
+#endif
+}
+
 #if HDS_ENABLE_ENERGY_MENU
 void recordEnergyStateTransitions() {
   static bool initialized = false;
@@ -2514,7 +2522,7 @@ uint32_t energyDisplaySignature(unsigned long now) {
   const bool wifiBlink = false;
 #endif
   const int percent = batteryPercent();
-  const bool chargingNow = digitalRead(BATTERY_CHARGING) == LOW;
+  const bool chargingNow = externalPowerBatteryIconActive();
   const uint8_t batteryBucket = EnergyRuntimePolicy::batteryDisplayBucket(percent);
   const bool batteryReady = powerCadence.batterySampleSequence != 0;
   const uint8_t displayedBattery = chargingNow ? 5 : (batteryReady ? batteryBucket : 6);
@@ -3319,7 +3327,7 @@ void drawDrsTimerText(char *text, size_t size) {
 }
 
 void drawDrsBattery(unsigned long now, int top) {
-  if (digitalRead(BATTERY_CHARGING) == LOW) {
+  if (externalPowerBatteryIconActive()) {
     u8g2.drawXBM(121, top, 7, 12, image_battery_charging);
     return;
   }
@@ -3542,7 +3550,7 @@ void drawGrinder() {
 #endif
 
 void drawBatteryIcon(unsigned long now) {
-  if (digitalRead(BATTERY_CHARGING) == LOW) {
+  if (externalPowerBatteryIconActive()) {
     u8g2.drawXBM(121, 51, 7, 12, image_battery_charging);
   } else if (powerCadence.batterySampleSequence != 0) {
     const int i_batteryPercent = batteryPercent();
