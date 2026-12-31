@@ -1748,7 +1748,7 @@ index 6c2390f..db7841a 100644
 +#endif
 +
  void drawBatteryIcon(unsigned long now) {
-   if (digitalRead(BATTERY_CHARGING) == LOW) {
+   if (externalPowerBatteryIconActive()) {
      u8g2.drawXBM(121, 51, 7, 12, image_battery_charging);
 diff --git a/tools/test_menu_memory_contract.py b/tools/test_menu_memory_contract.py
 index bc30912..0199882 100644
