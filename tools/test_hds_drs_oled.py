@@ -297,6 +297,7 @@ bool hdsDrsGuideSelectBrew(uint8_t choice) {
     source += signature + " {" + body(FIRMWARE, signature) + "}\n"
     for signature in (
         "void updateOled()",
+        "bool externalPowerBatteryIconActive()",
         "void drawDrsBattery(unsigned long now, int top)",
         "void drawDrsBle(unsigned long now, int top)",
         "void drawDrsWifi(unsigned long now, int baseline)",

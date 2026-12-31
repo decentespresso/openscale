@@ -162,8 +162,12 @@ Occupied regions include:
 
 Check every persistent icon against both rotations and all connection states.
 
-`drawBatteryIcon(now)` selects the charging bolt from `BATTERY_CHARGING`, not
-USB presence. The weighing and charging screens share its battery buckets,
+`externalPowerBatteryIconActive()` selects the charging bolt from active-low
+`USB_DET` when available, or active-low `BATTERY_CHARGING` on legacy boards
+without USB detection. This keeps the icon steady when charging completes or
+battery protection interrupts charging while external power remains connected.
+`drawBatteryIcon(now)`, `drawDrsBattery()` and the OLED redraw signature share
+this predicate; the weighing and charging screens share battery buckets,
 first-reading guard and low-battery blink. `chargingOLED()` refreshes at 500 ms.
 Keep the legacy `b_is_charging` USB-control assignment in `drawBattery()` separate
 from this display decision; an icon change must not alter standby or wake guards.
