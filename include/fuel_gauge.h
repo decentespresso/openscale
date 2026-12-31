@@ -113,5 +113,7 @@ bool fuelGaugeDischarging();
 bool fuelGaugeChgAllowed();
 bool fuelGaugeUsbPlugged();
 void fuelGaugeSleep();
+bool fuelGaugeBatterySleepReady();
+void fuelGaugeReleaseChargeForBatterySleep(bool verifiedBeforeQuiesce, bool externalPowerAbsent);
 
 #endif

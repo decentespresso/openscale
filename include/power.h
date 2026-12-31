@@ -268,12 +268,21 @@ void stopScalePeripheralsForSleep() {
 
 void esp32_sleep(bool resumeWowSession = false) {
   bool resumeGauge = false;
+#if defined(USB_DET) && !defined(ESP32C3)
+  bool releaseChargeForBatterySleep = false;
+#endif
   if (resumeWowSession) {
     if (usbPowerKeepsAwake()) return;
   } else {
     if (!prepareScaleShutdown()) return;
     resumeGauge = fuelGaugeQuiesceStatus() == FuelGaugeQuiesceStatus::Running;
+#if defined(USB_DET) && !defined(ESP32C3)
+    const bool gaugeReadyBeforeQuiesce = fuelGaugeBatterySleepReady();
+    const bool gaugeClean = quiesceFuelGaugeForShutdown();
+    releaseChargeForBatterySleep = gaugeReadyBeforeQuiesce && gaugeClean;
+#else
     quiesceFuelGaugeForShutdown();
+#endif
     if (cancelUsbPoweredShutdown()) {
       if (resumeGauge) fuelGaugeResume();
       return;
@@ -358,6 +367,11 @@ void esp32_sleep(bool resumeWowSession = false) {
   }
   digitalWrite(PWR_CTRL, LOW);
   gpio_hold_en((gpio_num_t)PWR_CTRL);
+#if defined(USB_DET) && !defined(ESP32C3)
+  fuelGaugeReleaseChargeForBatterySleep(releaseChargeForBatterySleep,
+      rtc_gpio_get_level((gpio_num_t)USB_DET) == HIGH &&
+      rtc_gpio_get_level((gpio_num_t)BATTERY_CHARGING) == HIGH);
+#endif
   gpio_deep_sleep_hold_en();
   Serial.printf("[sleep] wow=%d circle=%d square=%d charge=%d\n", i_wow_interval,
                 rtc_gpio_get_level((gpio_num_t)BUTTON_CIRCLE),

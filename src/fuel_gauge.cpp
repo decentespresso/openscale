@@ -275,6 +275,29 @@ bool fuelGaugeDischarging() { return (fuelGaugeRuntime.reading.flags & 0x0001) !
 bool fuelGaugeChgAllowed() { return (fuelGaugeRuntime.reading.flags & 0x0100) != 0; }
 bool fuelGaugeUsbPlugged() { return digitalRead(FUEL_GAUGE_USB_DET) == LOW; }
 
+bool fuelGaugeBatterySleepReady() {
+  const FuelGaugeRuntime &runtime = fuelGaugeRuntime;
+  return b_hasFuelGauge && runtime.ready && runtime.configurationAllowed &&
+         fuelGaugeReading().valid && !runtime.configurationPending &&
+         !runtime.resealPending && !runtime.sealRequired && !runtime.recoveryPending &&
+         !runtime.quiesceRequested;
+}
+
+void fuelGaugeReleaseChargeForBatterySleep(bool verifiedBeforeQuiesce, bool externalPowerAbsent) {
+  const FuelGaugeRuntime &runtime = fuelGaugeRuntime;
+  if (!verifiedBeforeQuiesce || !externalPowerAbsent || !b_hasFuelGauge ||
+      !runtime.ready || !runtime.configurationAllowed || fuelGaugeBusy() ||
+      runtime.configurationPending || runtime.resealPending || runtime.sealRequired ||
+      runtime.recoveryPending || fuelGaugeQuiesceStatus() != FuelGaugeQuiesceStatus::Complete) return;
+#ifdef ESP32
+  gpio_set_level(static_cast<gpio_num_t>(CHRG_CTRL), LOW);
+  gpio_hold_dis(static_cast<gpio_num_t>(CHRG_CTRL));
+  digitalWrite(CHRG_CTRL, LOW);
+  gpio_hold_en(static_cast<gpio_num_t>(CHRG_CTRL));
+  fuelGaugeRuntime.chargeEnabled = true;
+#endif
+}
+
 void fuelGaugeSleep() {
   if (!b_hasFuelGauge) return;
   fuelGaugePauseCharging();
