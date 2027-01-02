@@ -101,7 +101,7 @@ function decodeFrame(d) {
   const dose = dg(38), weight = d.getInt32(32, true) / 100;
   const phase = byte(54), seconds = d.getUint16(46, true);
   if (!u32(0) || phase > 3 || (!phase !== !u32(8)) || byte(56) > 9 || byte(57) > byte(66) ||
-      byte(66) > 16 || byte(55) > 4 || byte(58) > 5 || byte(60) < 10 || byte(60) > 40) return null;
+      byte(66) > 16 || byte(55) > 4 || byte(58) > scaleGuides.length || byte(60) < 10 || byte(60) > 40) return null;
   return {
     boot: u32(0), now: u32(4), id: u32(8), phase, origin_ms: u32(12), sample_ms: time(16),
     timer_start_ms: time(20), first_drop_ms: time(24), remaining: u32(28),
