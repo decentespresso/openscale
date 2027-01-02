@@ -30,10 +30,41 @@ async function transfer({page, click, wait, check}) {
   console.log('Verified preset selection, rejection without replay and large/small MTU uploads passed');
 }
 
+async function presetBrews({page, click, wait, brew, stop, el, check}) {
+  await click('#connect');
+  await click('#pair');
+  await wait('#connect.online');
+  for (const [choice,name,dose] of [[6,'Kurasu Wave',15],[7,'Switch Hybrid',20],[8,'Chemex 3-Cup',26]]) {
+    await page.evaluate(small => { window.smallMtu = small; }, choice === 7);
+    await el('#picker').selectOption({label:name});
+    await click('#prepare');
+    await brew();
+    assert.equal(await page.evaluate(() => frame.choice),choice);
+    await page.waitForFunction(() => recorder.visible()?.samples.length >= 3);
+    await stop();
+    await page.waitForFunction(async ([name,dose]) => {
+      const [entry] = await historyDb.list();
+      const saved = entry && await historyDb.read(entry.key);
+      return saved?.recipe?.name === name && saved.dose_g === dose && saved.result && saved.samples.length;
+    }, [name,dose]);
+    await click('#done');
+    await click('#back');
+  }
+  assert(await page.evaluate(() => {
+    const data = new DataView(new ArrayBuffer(68));
+    data.setUint32(0,123,true);
+    data.setUint8(60,20);
+    data.setUint8(58,9);
+    return decodeFrame(data) === null;
+  }));
+  check();
+}
+
 async function espressoGhost({page, click, wait, brew, stop, mode, el, check}) {
   await click('#connect');
   await click('#pair');
   await wait('#connect.online');
+  await el('#picker').selectOption({label:'Kurasu Wave'});
   await click('#prepare');
   await click('#send');
   await page.waitForFunction(() => !busy && window.plan?.mode === 'recipe');
@@ -47,8 +78,8 @@ async function espressoGhost({page, click, wait, brew, stop, mode, el, check}) {
   assert.equal(await el('#oled,#send').count(),0);
   await page.evaluate(() => { mock.history.length = 0; });
   await brew();
-  assert.deepEqual(await page.evaluate(() => [window.plan.mode,frame.mode,mock.history.map(p=>p[1]).filter(op=>op>2)]),
-    ['recipe',1,[3]]);
+  assert.deepEqual(await page.evaluate(() => [window.plan.mode,frame.choice,frame.mode,mock.history.map(p=>p[1]).filter(op=>op>2)]),
+    ['recipe',6,1,[3]]);
   await stop();
   check();
   console.log('Espresso Ghost keeps the selected pour-over guide');
@@ -77,4 +108,4 @@ async function longTrace({page, click, mode, check}) {
   console.log('Ten-minute trace, graph, JSON, CSV and Ghost passed');
 }
 
-module.exports = [transfer,espressoGhost,longTrace];
+module.exports = [transfer,presetBrews,espressoGhost,longTrace];
