@@ -360,10 +360,13 @@ def main():
         "CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=16384",
         "CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=4096",
     }
-    if not tlsSettings.issubset(config["env:esp32s3"]["custom_sdkconfig"].splitlines()):
+    sdkSettings = config["env:esp32s3"]["custom_sdkconfig"].splitlines()
+    if "CONFIG_ESP_WIFI_CSI_ENABLED=n" not in sdkSettings:
+        raise AssertionError("WiFi must not allocate unused channel state information buffers")
+    if not tlsSettings.issubset(sdkSettings):
         raise AssertionError("OTA TLS must retain 16 KiB receive and 4 KiB transmit records")
     if "${env:esp32s3.custom_sdkconfig}" not in config["env:esp32s3-pm-capable"]["custom_sdkconfig"].splitlines():
-        raise AssertionError("PM-capable builds must inherit the stock TLS settings")
+        raise AssertionError("PM-capable builds must inherit the stock SDK settings")
     dependencies = tuple(
         dependency.strip()
         for dependency in config["env:esp32s3"]["lib_deps"].splitlines()
