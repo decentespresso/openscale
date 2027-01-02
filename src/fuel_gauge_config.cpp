@@ -48,10 +48,6 @@ static int gaugeWordStep(GaugeIo &io) {
 }
 
 static int gaugeCommandStep(GaugeIo &io) {
-  if (io.phase == 0) {
-    if (millis() - io.startedAt < 500) return 0;
-    io.phase = 1;
-  }
   if (io.phase == 1) {
     if (!gaugeWrite(0, io.command & 0xff)) return gaugeIoFinish(false);
     io.phase = 2;
@@ -59,12 +55,12 @@ static int gaugeCommandStep(GaugeIo &io) {
   }
   if (io.phase == 2) {
     if (!gaugeWrite(1, io.command >> 8)) return gaugeIoFinish(false);
-    io.startedAt = millis();
+    if (io.kind == GaugeIoKind::Command) return gaugeIoFinish(true);
+    io.defer(2);
     io.phase = 3;
-    return io.kind == GaugeIoKind::Command ? gaugeIoFinish(true) : 0;
+    return 0;
   }
   if (io.phase == 3) {
-    if (millis() - io.startedAt < 2) return 0;
     io.phase = 4;
     return gaugePoint(0) ? 0 : gaugeIoFinish(false);
   }
@@ -86,11 +82,10 @@ static int gaugeReadBlockStep(GaugeIo &io, uint8_t *bytes) {
       return 0;
     case 2:
       if (!gaugeWrite(0x3f, 0)) return gaugeIoFinish(false);
-      io.startedAt = millis();
+      io.defer(10);
       ++io.phase;
       return 0;
     case 3:
-      if (millis() - io.startedAt < 10) return 0;
       if (!gaugePoint(0x40)) return gaugeIoFinish(false);
       ++io.phase;
       return 0;
@@ -120,11 +115,10 @@ static int gaugeWriteBlockStep(GaugeIo &io) {
       return 0;
     case 2:
       if (!gaugeWrite(0x3f, 0)) return gaugeIoFinish(false);
-      io.startedAt = millis();
+      io.defer(10);
       ++io.phase;
       return 0;
     case 3:
-      if (millis() - io.startedAt < 10) return 0;
       io.phase = 4;
       return 0;
     case 4:
@@ -133,11 +127,10 @@ static int gaugeWriteBlockStep(GaugeIo &io) {
       return 0;
     case 5:
       if (!gaugeWrite(0x60, gaugeChecksum(io.bytes))) return gaugeIoFinish(false);
-      io.startedAt = millis();
+      io.defer(20);
       ++io.phase;
       return 0;
     case 6:
-      if (millis() - io.startedAt < 20) return 0;
       io.phase = 7;
       return 0;
     default:
@@ -157,9 +150,13 @@ int gaugeIoRun(GaugeIoKind kind, uint16_t argument, const uint8_t *bytes) {
     io.command = argument;
     io.reg = static_cast<uint8_t>(argument);
     io.subclass = static_cast<uint8_t>(argument);
-    io.startedAt = millis();
+    if (kind == GaugeIoKind::Command || kind == GaugeIoKind::Control) {
+      io.phase = 1;
+      io.defer(500);
+    }
     if (bytes) std::memcpy(io.bytes, bytes, 32);
   }
+  if (io.waitMs(millis()) != 0) return 0;
   switch (io.kind) {
     case GaugeIoKind::Word: return gaugeWordStep(io);
     case GaugeIoKind::Command:

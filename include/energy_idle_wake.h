@@ -48,10 +48,10 @@ static void IRAM_ATTR energyMainLoopWakeIsr(void *context) {
   }
 }
 
-static esp_err_t IRAM_ATTR energyMainLoopWakeAfterLightSleep(int64_t, void *context) {
+static esp_err_t IRAM_ATTR energyMainLoopWakeAfterLightSleep(int64_t sleptUs, void *context) {
   EnergyIdleState *state = static_cast<EnergyIdleState *>(context);
-  if (state == nullptr) return ESP_OK;
-  state->wakePinsNeedRestore = true;
+  if (state == nullptr || sleptUs <= 0) return ESP_OK;
+  state->wakePinsNeedRestore.store(1);
   if (state->mainTask != nullptr) xTaskNotifyGive(state->mainTask);
   return ESP_OK;
 }

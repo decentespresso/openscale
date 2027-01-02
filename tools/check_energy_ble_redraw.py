@@ -9,6 +9,7 @@ from test_energy_stage0_contract import body, FIRMWARE, ROOT
 def main():
     source = r'''
 #include <cassert>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -46,8 +47,15 @@ unsigned long now = 0, t_tareStatus = 0, t_shutdownFailBle = 0;
 unsigned long t_oled_refresh = 0, i_oled_print_interval = 100;
 int i_adc_recovery_count = 0;
 constexpr int ADC_ERROR_RECOVERY_COUNT = 2;
+constexpr unsigned long DEFAULT_SIGNAL_TIMEOUT_MS = 300;
+struct { unsigned long lastWeightAt; bool hasDisplayWeight; } scaleSignal;
 int recoveryFrames = 0, pressensorCells = 0;
 const char *recoveryText = "";
+bool checkScale = false;
+int weightFrames = 0;
+float shownWeight = 0;
+bool saturated = false;
+bool scaleRangeFaultActive() { return saturated; }
 const char *getAdcRecoveryDisplayText();
 enum { PRESSENSOR_SHOT_IDLE, PRESSENSOR_SHOT_RUNNING, PRESSENSOR_SHOT_DONE };
 struct { float liveBar = 9, flowEma = 1, peakBar = 9; int state = PRESSENSOR_SHOT_RUNNING; } pressensorShot;
@@ -67,7 +75,12 @@ struct {
   int promptX = 0;
   unsigned widthReads = 0;
   std::string promptText;
-  void firstPage() { assert(!frameOpen); frameOpen = true; icon = false; bitmapCalls = 0; promptText.clear(); frames++; }
+  void firstPage() {
+    assert(!frameOpen);
+    frameOpen = true; icon = false; bitmapCalls = 0; promptText.clear(); frames++;
+    checkScale = false;
+    recoveryText = "";
+  }
   bool nextPage() { frameOpen = false; return false; }
   void setDisplayRotation(int) {}
   void setFont(const uint8_t *) {}
@@ -75,6 +88,16 @@ struct {
   void setDrawColor(int) {}
   int getStrWidth(const char *text) { widthReads++; return static_cast<int>(std::strlen(text)) * 6; }
   void drawStr(int x, int y, const char *text) {
+    if (y == 20) {
+      recoveryText = text;
+      recoveryFrames++;
+      return;
+    }
+    if (y == 44) {
+      assert(!std::strcmp(text, "CHECK SCALE"));
+      checkScale = true;
+      return;
+    }
     assert(y == LCDHeight - 16);
     promptX = x;
     promptText = text;
@@ -92,12 +115,14 @@ bool bleHasLiveClient() { return connected; }
 long map(long x, long inMin, long inMax, long outMin, long outMax) {
   return (x - inMin) * (outMax - outMin) / (inMax - inMin) + outMin;
 }
-void drawAdcRecovery() { recoveryFrames++; recoveryText = getAdcRecoveryDisplayText(); }
+#define FONT_S u8g2_font_6x10_tr
+#define AC(s) ((LCDWidth - u8g2.getStrWidth(s)) / 2)
+#define AM() (LCDHeight / 2)
 void drawPressensorCell(int, int, const char *, const char *) { pressensorCells++; }
 void drawPressensorSmall(int, int, const char *) {}
-struct WeighingFrame {};
-WeighingFrame prepareWeighingFrame(float, unsigned long, bool) { return {}; }
-void drawWeight(WeighingFrame, int = -1) {}
+using WeighingFrame = float;
+WeighingFrame prepareWeighingFrame(float weight, unsigned long, bool) { return weight; }
+void drawWeight(WeighingFrame weight, int = -1) { ++weightFrames; shownWeight = weight; }
 void drawTime(WeighingFrame) {}
 void drawBattery(unsigned long) {}
 void drawButton() {}
@@ -113,8 +138,9 @@ void drawDebug() {}
         "uint32_t energyDisplaySignature(unsigned long now)",
         "bool appTextScreenAvailable()",
         "void drawBle(unsigned long now)",
-        "void updateOled()",
         "const char* getAdcRecoveryDisplayText()",
+        "void drawAdcRecovery(const char *line1)",
+        "void updateOled()",
     ):
         source += signature + " {" + body(FIRMWARE, signature) + "}\n"
     for index, name in enumerate(("main.patch", "legacy-main.patch", "v3.1.15.patch",
@@ -188,7 +214,80 @@ void testPromptRedraw(bool redraw) {
   assert(u8g2.promptText.empty());
 }
 
+void testWeighingDeadline(bool redraw, bool moving, unsigned long period) {
+  energyPolicy.settings.select(EnergyFeature::OledRedraw, redraw);
+  energyPolicy.settings.select(EnergyFeature::LightSleep, true);
+  energyRuntime.oledFrames.invalidate();
+  b_ble_enabled = b_wifiEnabled = connected = false;
+  f_displayedValue = 0;
+  now = 10000;
+  t_oled_refresh = now - i_oled_print_interval;
+  updateOled();
+  const unsigned frames = u8g2.frames;
+  unsigned long nextData = now + period;
+  unsigned long first = 0, passes = 0;
+  while (now < 20000) {
+    const unsigned long due = t_oled_refresh + i_oled_print_interval;
+    now = energyRuntime.oledFrames.weighingFramePending ? std::min(nextData, due) : nextData;
+    if (now > 20000) break;
+    ++passes;
+    assert(passes <= 210);
+    if (now == nextData) {
+      f_displayedValue = moving ? f_displayedValue + 0.5f : 12.3f;
+      nextData += period;
+    }
+    updateOled();
+    if (!first && u8g2.frames > frames) first = now - 10000;
+  }
+  assert(first == std::max(period, 100UL));
+  if (moving && period == 95) assert(u8g2.frames - frames == 100);
+  if (!moving) assert(passes <= 10000 / period + 1);
+}
+
+void testTransientAdc(bool redraw) {
+  energyRuntime.oledFrames.invalidate();
+  energyPolicy.settings.select(EnergyFeature::OledRedraw, redraw);
+  connected = true;
+  b_adc_recovery_active = false;
+  i_adc_recovery_count = 0;
+  now = ~0UL - 150;
+  scaleSignal = {now, true};
+  f_displayedValue = 99.9f;
+  t_oled_refresh = now - 100;
+  updateOled();
+  assert(shownWeight == 99.9f);
+  for (int rejected : {1, 4}) {
+    saturated = b_adc_recovery_active = true;
+    const float prior = shownWeight;
+    const int heldFrom = weightFrames;
+    for (int n = 1; n <= rejected; ++n) {
+      now += 100;
+      updateOled();
+      assert(weightFrames > heldFrom && shownWeight == prior);
+      assert(!std::strcmp(recoveryText, n < 3 ? "" : "ADC RANGE"));
+      assert(checkScale == (n >= 3));
+    }
+    now += 100;
+    saturated = b_adc_recovery_active = false;
+    scaleSignal.lastWeightAt = now;
+    scaleSignal.hasDisplayWeight = true;
+    f_displayedValue += 1.0f;
+    const int before = weightFrames;
+    updateOled();
+    assert(weightFrames == before + 1 && !checkScale && !*recoveryText);
+    assert(shownWeight == f_displayedValue);
+  }
+  scaleSignal.hasDisplayWeight = false;
+  saturated = b_adc_recovery_active = true;
+  now += 100;
+  updateOled();
+  assert(checkScale && !std::strcmp(recoveryText, "ADC RANGE"));
+  saturated = b_adc_recovery_active = false;
+  f_displayedValue = 0;
+}
+
 int main() {
+  for (bool redraw : {false, true}) testTransientAdc(redraw);
   for (auto render : {updatePressensorOled0, updatePressensorOled1,
                       updatePressensorOled2, updatePressensorOled3}) {
     for (bool redraw : {false, true}) {
@@ -207,8 +306,14 @@ int main() {
         const int cellsBefore = pressensorCells, recoveryBefore = recoveryFrames;
         render();
         assert(u8g2.frames == frames + 1 && recoveryFrames == recoveryBefore + 1);
+        assert(checkScale);
         assert(pressensorCells == cellsBefore && !u8g2.frameOpen);
         assert(std::strcmp(recoveryText, count == 1 ? "ADC RECOVER" : "ADC ERROR") == 0);
+        saturated = true;
+        now += 100;
+        render();
+        assert(recoveryFrames == recoveryBefore + 2 && !std::strcmp(recoveryText, "ADC RANGE"));
+        saturated = false;
       }
       b_adc_recovery_active = false;
       now += 100;
@@ -250,6 +355,13 @@ int main() {
     }
   }
   for (bool redraw : {false, true}) testPromptRedraw(redraw);
+#if HDS_ENABLE_ENERGY_MENU
+  for (bool redraw : {false, true}) {
+    for (bool moving : {false, true}) {
+      for (unsigned long period : {95UL, 100UL, 105UL}) testWeighingDeadline(redraw, moving, period);
+    }
+  }
+#endif
 }
 '''
     compiler = shutil.which("g++")

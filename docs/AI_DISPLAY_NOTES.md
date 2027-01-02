@@ -212,9 +212,11 @@ Circle short advances and Circle long moves to the previous row. Square short to
 
 Menu short actions are classified on button release. A recognized long press suppresses its release action, so it cannot also trigger the short action. Normal weighing-mode gestures remain unchanged.
 
-With USB connected, holding both buttons for 500 ms opens Main without an off/on
-cycle. An active grinder retains its direct grinder-menu shortcut. USB standby
-and charging screens support the same chord even with the charging OLED disabled.
+With USB connected, holding both buttons for 500 ms opens Main. While weighing,
+active Grinder or SofronioDRS integrations have their own menu shortcuts.
+In USB standby press the buttons within one second of each other and hold both
+for 500 ms to open Main, even with the charging OLED disabled or if the first
+button has already woken the scale.
 Hold either button to wake weighing; Quick Boot permits a tap. Wake and chord
 presses are consumed until release, without tare or timer actions. Charging
 continues in weighing and menus.

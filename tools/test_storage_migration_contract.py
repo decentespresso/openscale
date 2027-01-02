@@ -58,11 +58,13 @@ for address, value in {
 }.items():
     require(f"{address} = {value}")
 
-assert STORAGE.index("EEPROM.end();") < STORAGE.rindex(
+assert "EEPROM.begin(" not in STORAGE
+require('nvs_open("eeprom", NVS_READONLY, &handle)')
+assert STORAGE.index("if (!legacy.load()) return false;") < STORAGE.rindex(
     "putUShort(KEY_STORAGE_SCHEMA, STORAGE_SCHEMA_VERSION)"
 )
-require("settingsPreferences.isKey(key) || storagePutFloat(key, value)")
-require("settingsPreferences.isKey(key) || storagePutBool(key, value)")
+for kind in ("Float", "Bool", "Int", "String"):
+    require(f"settingsPreferences.isKey(key) || (storageConfirmMissing(key) && storagePut{kind}(key, value))")
 
 for relative_path in (
     "src/hds.ino",

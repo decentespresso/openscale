@@ -106,6 +106,13 @@ Before its first button/charging/USB check, the timer path releases the wake pin
 RTC holds and explicitly restores RTC input mode and pull-ups. A disabled input can
 read low and otherwise be mistaken for a pressed button before ADC sampling begins.
 
+On normal shutdown, check USB again after bounded gauge cleanup and before
+switching the wake pins to RTC mode. Cancellation must not resume a gauge that
+was already quiesced. Verify RTC input setup and EXT1 registration before
+stopping peripherals or latching the rails. On failure, return the wake pins
+to digital inputs and stay awake. A rejected short button wake returns directly
+to the hold sequence without running shutdown hooks for uninitialized drivers.
+
 ## Change Checklist
 
 - If a pin is used for wake, verify RTC GPIO support and update `deepSleepWakeMask()`.

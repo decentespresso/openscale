@@ -55,11 +55,19 @@ def affectedPluginIds(pluginCatalog, changedIds):
         affected = expanded
 
 
+def pluginBuildRefs(pluginId, pluginCatalog):
+    manifest, _, patches = pluginCatalog[pluginId]
+    refs = set(patches)
+    if pluginId == "hds-drs":
+        refs.update(set(manifest["firmware_refs"]).intersection(customBuild.DRS_BUILTIN_REFS))
+    return refs
+
+
 def releasePluginMatrix(pluginCatalog):
     return [
         {"plugin": pluginId, "firmware_ref": ref}
-        for pluginId, (_, _, patches) in sorted(pluginCatalog.items())
-        for ref in sorted(patches)
+        for pluginId in sorted(pluginCatalog)
+        for ref in sorted(pluginBuildRefs(pluginId, pluginCatalog))
         if "-preview." not in ref
     ]
 
@@ -79,13 +87,13 @@ def changedPluginMatrix(paths, pluginCatalog=None):
             if prefix + patch in paths and "-preview." not in ref
         }
         for pluginId in affectedPluginIds(pluginCatalog, [changed]):
-            patches = pluginCatalog[pluginId][2]
-            refs = editedRefs.intersection(patches)
+            available = pluginBuildRefs(pluginId, pluginCatalog)
+            refs = editedRefs.intersection(available)
             if prefix + "plugin.json" in paths:
-                if "main" in patches:
+                if "main" in available:
                     refs.add("main")
                 else:
-                    refs.update(ref for ref in patches if "-preview." not in ref)
+                    refs.update(ref for ref in available if "-preview." not in ref)
             targets.update((pluginId, ref) for ref in refs)
     return [{"plugin": pluginId, "firmware_ref": ref} for pluginId, ref in sorted(targets)]
 

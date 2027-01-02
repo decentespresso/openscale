@@ -7,21 +7,6 @@
 
 #include "pull_ota_target.h"
 
-static inline uint8_t decentPacketChecksum(const uint8_t *data, size_t len) {
-  uint8_t xorSum = 0;
-  for (size_t i = 0; i < len - 1; i++) {
-    xorSum ^= data[i];
-  }
-  return xorSum;
-}
-
-static inline bool decentValidateChecksum(const uint8_t *data, size_t len) {
-  if (len < 2) {
-    return false;
-  }
-  return data[len - 1] == decentPacketChecksum(data, len);
-}
-
 static inline bool decentRequireLength(const char *transport, size_t actual, size_t required, const char *commandName) {
   if (actual >= required) {
     return true;
@@ -35,14 +20,6 @@ static inline bool decentRequireLength(const char *transport, size_t actual, siz
   Serial.print("/");
   Serial.println(required);
   return false;
-}
-
-static inline uint8_t decentXor(const uint8_t *data, size_t len) {
-  uint8_t xorValue = 0x03;
-  for (size_t i = 1; i < len - 1; i++) {
-    xorValue ^= data[i];
-  }
-  return xorValue;
 }
 
 static inline void encodeWeight(float weight, byte &byte1, byte &byte2) {
@@ -60,7 +37,7 @@ static inline void encodeWeight(float weight, byte &byte1, byte &byte2) {
   byte2 = (byte)(encoded & 0xFF);
 }
 
-static inline void buildVoltagePacket(byte data[7]) {
+static inline void buildVoltagePacket(byte (&data)[7]) {
   byte voltageByte1, voltageByte2;
   encodeWeight(f_batteryVoltage, voltageByte1, voltageByte2);
 
@@ -70,10 +47,10 @@ static inline void buildVoltagePacket(byte data[7]) {
   data[3] = voltageByte2;
   data[4] = 0x00;
   data[5] = 0x00;
-  data[6] = decentXor(data, 6);
+  data[6] = decentPacketChecksum(data);
 }
 
-static inline void buildHeartBeatPacket(byte data[7]) {
+static inline void buildHeartBeatPacket(byte (&data)[7]) {
   data[0] = modelByte;
   data[1] = 0x0A;
   data[2] = 0x03;
@@ -84,7 +61,7 @@ static inline void buildHeartBeatPacket(byte data[7]) {
 }
 
 #if defined(ACC_MPU6050) || defined(ACC_BMA400)
-static inline void buildGyroPacket(byte data[7]) {
+static inline void buildGyroPacket(byte (&data)[7]) {
   float gyro = gyro_z();
   byte gyroByte1, gyroByte2;
   encodeWeight(gyro, gyroByte1, gyroByte2);
@@ -95,11 +72,11 @@ static inline void buildGyroPacket(byte data[7]) {
   data[3] = gyroByte2;
   data[4] = 0x00;
   data[5] = 0x00;
-  data[6] = decentXor(data, 6);
+  data[6] = decentPacketChecksum(data);
 }
 #endif
 
-static inline void buildWeightPacket(byte data[7]) {
+static inline void buildWeightPacket(byte (&data)[7]) {
   float weight = f_displayedValue;
   byte weightByte1, weightByte2;
   encodeWeight(weight, weightByte1, weightByte2);
@@ -110,20 +87,20 @@ static inline void buildWeightPacket(byte data[7]) {
   data[3] = weightByte2;
   data[4] = 0x00;
   data[5] = 0x00;
-  data[6] = decentXor(data, 6);
+  data[6] = decentPacketChecksum(data);
 }
 
-static inline void buildButtonPacket(byte data[7], int buttonNumber, int buttonShortPress) {
+static inline void buildButtonPacket(byte (&data)[7], int buttonNumber, int buttonShortPress) {
   data[0] = modelByte;
   data[1] = 0xAA;
   data[2] = buttonNumber;
   data[3] = buttonShortPress;
   data[4] = 0x00;
   data[5] = 0x00;
-  data[6] = decentXor(data, 6);
+  data[6] = decentPacketChecksum(data);
 }
 
-static inline void buildPowerOffPacket(byte data[7], int i_reason) {
+static inline void buildPowerOffPacket(byte (&data)[7], int i_reason) {
   data[0] = modelByte;
   data[1] = 0x2A;
   data[2] = 0x00;
@@ -142,10 +119,10 @@ static inline void buildPowerOffPacket(byte data[7], int i_reason) {
     default: data[2] = 0x00; break;
   }
 
-  data[6] = decentXor(data, 6);
+  data[6] = decentPacketChecksum(data);
 }
 
-static inline void buildLedResponsePacket(byte data[7]) {
+static inline void buildLedResponsePacket(byte (&data)[7]) {
   int major = 0, minor = 0, patch = 0;
 
   if (sscanf(LINE1, "FW: %d.%d.%d", &major, &minor, &patch) != 3) {
@@ -278,17 +255,18 @@ static inline void handleDecentUsbWeightCommand(const uint8_t *data, size_t len)
 }
 
 template <typename Sink>
-static inline void handleDecentBinaryCommand(Sink &sink, uint8_t *data, size_t len) {
-  if (!decentRequireLength(sink.transportName(), len, 2, "message header")) {
+static inline void handleDecentBinaryCommand(Sink &sink, const uint8_t *data, size_t len) {
+  if (data == nullptr || !decentRequireLength(sink.transportName(), len, 2, "message header")) {
     return;
   }
 
+  if (data[0] != 0x03) return;
   switch (data[1]) {
     case 0x0F:
-      if (!decentRequireLength(sink.transportName(), len, 7, "tare")) {
+      if (len != 7) {
         return;
       }
-      if (decentValidateChecksum(data, len)) {
+      if (decentHasChecksummedFrame({data, len}, 7)) {
         Serial.println("Valid checksum for tare operation. Taring");
       } else {
         Serial.println("Invalid checksum for tare operation.");
@@ -371,7 +349,7 @@ static inline void handleDecentBinaryCommand(Sink &sink, uint8_t *data, size_t l
       if (!decentRequireLength(sink.transportName(), len, 3, "calibration")) {
         return;
       }
-      startDecentCalibration(data[2], sink.transportName());
+      if (data[2] <= 0x01) sink.startCalibration(data[2]);
       break;
     case 0x1B: {
       PullOtaTargetVersion target = pullOtaNoTargetVersion();

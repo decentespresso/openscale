@@ -15,6 +15,10 @@ static inline void runTapLocalAction(bool tripleTap) {
     return;
   }
 
+#if HDS_ENABLE_HDS_DRS
+  if (hdsDrsIsActive() && (stopWatch.isRunning() || hdsDrsBrewStartBusy())) return;
+  hdsDrsPrepareManualTare();
+#endif
   b_weight_quick_zero = true;
   t_quickZeroStart = millis();
   t_tareByButton = millis();
@@ -62,6 +66,9 @@ void tapDetectTick() {
     Serial.println(tripleTapAction ? "[TAP] triple tap -> timer" :
                                    "[TAP] double tap -> tare");
     power_off(-1);
+#if HDS_ENABLE_HDS_DRS
+    if (drsUi.confirming) return;
+#endif
     runTapLocalAction(tripleTapAction);
 #ifdef BUZZER
     buzzer.beep(1, BUZZER_DURATION);

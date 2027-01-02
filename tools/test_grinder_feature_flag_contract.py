@@ -89,7 +89,7 @@ def verify_feature_defaults():
             (["-DHDS_CUSTOM_BUILD=1"], [], 0, 0),
             (["-DHDS_CUSTOM_BUILD=1"], ["grinder"], 1, 0),
         ):
-            writeHeader({"features": features}, Path(directory))
+            writeHeader({"firmware_ref": "main", "features": features, "plugins": []}, Path(directory))
             harness = '#include "hds_features.h"\n' + f"""
 static_assert(HDS_FEATURE_GRINDER == {grinder});
 static_assert(HDS_ENABLE_GRINDER == {grinder});

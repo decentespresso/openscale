@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "write_ota_public_key_header.py"
 PLATFORMIO_INI = ROOT / "platformio.ini"
 PREBUILD_SCRIPT = ROOT / "ota_public_key_header.py"
-PULL_OTA_HEADER = ROOT / "include" / "pull_ota.h"
+PULL_OTA_HEADER = ROOT / "include" / "pull_ota_download.h"
 
 
 def load_module():

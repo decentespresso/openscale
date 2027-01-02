@@ -22,6 +22,7 @@ def main():
 #include <cassert>
 #include <cstdint>
 #include <string>
+#include "wifi_credentials.h"
 #include "wifi_switch.h"
 #define HDS_FEATURE_MDNS 1
 using String = std::string;
@@ -51,8 +52,7 @@ struct { WifiStationRetry stationRetry; uint32_t mdnsDisconnectGeneration = 0; }
 struct Params {
   bool saved = true;
   bool hasCredentials() { return saved; }
-  String getSSID() { return "saved-network"; }
-  String getPass() { return "saved-password"; }
+  WifiCredentials readCredentials() const { return {1, "saved-network", "saved-password"}; }
 } params;
 struct {
   int stationStatus = 0, mode = WIFI_STA;
@@ -177,7 +177,8 @@ void testOtaReconnect() {
   clockMs += 1000;
   wifiSupervise();
   assert(reconnects == 1 && setupCalls == 0);
-  assert(lastSsid == params.getSSID() && lastPass == params.getPass());
+  const WifiCredentials saved = params.readCredentials();
+  assert(lastSsid == saved.ssid && lastPass == saved.pass);
   clockMs += 9999;
   wifiSupervise();
   assert(reconnects == 1);

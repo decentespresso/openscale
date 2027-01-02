@@ -123,6 +123,10 @@
       margin-bottom: 4px;
     }
 
+    #app-list:not([data-drs-wifi]) [data-app="hds-drs"] {
+      display: none;
+    }
+
     .app-list a {
       display: flex;
       align-items: center;
@@ -550,6 +554,7 @@
         if (!idPattern.test(app.id) || typeof app.name !== 'string' ||
             app.href !== `/apps/${app.id}/index.html`) continue;
         const item = document.createElement('li');
+        item.dataset.app = app.id;
         const link = document.createElement('a');
         link.href = app.href;
         link.textContent = app.name;
@@ -645,6 +650,7 @@
     }
 
     function renderStatus(status) {
+      document.getElementById('app-list').toggleAttribute('data-drs-wifi', typeof status.drs_enabled === 'boolean');
       const deviceName = status.mdns_name || 'hds';
       settingName.textContent = `${deviceName} (${deviceName}.local)`;
       if (!deviceNamePrefilled) {

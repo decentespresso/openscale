@@ -10,7 +10,9 @@ def main():
     firmware = (root / "src/hds.ino").read_text(encoding="utf-8")
     runtime = (root / "include/grinder_runtime.h").read_text(encoding="utf-8")
     usb = (root / "include/usbcomm.h").read_text(encoding="utf-8")
-    recovery = block_after(firmware, "else if (scale.getSignalTimeoutFlag() &&")
+    weighing = block_after(firmware, "bool pureScale(bool menuSample = false) {")
+    start = weighing.index("if (t_lastScaleData == 0)")
+    end = weighing.index("if (b_newDataReady)", weighing.index("scale.powerUp();"))
     harness = r'''
 #include <cassert>
 #include <cstdint>
@@ -31,12 +33,14 @@ struct {
   int recovery = 1;
 } grinderRuntime;
 bool b_adc_recovery_active = false;
+bool b_softSleep = false;
+void rejectScaleSignal() { b_adc_recovery_active = true; }
 unsigned int i_adc_recovery_count = 0;
 unsigned long t_lastScaleData = 1, t_lastScaleRecovery = 0;
 struct {
   template<class T> void print(T) {}
   template<class T> void println(T) {}
-  void printf(const char*, const char*) {}
+  template<class T> void printf(const char*, T) {}
 } Serial;
 bool grinderSendOff() { offAt = ++order; return offSucceeds; }
 int grinderRecoveryComplete() { return 0; }
@@ -45,6 +49,10 @@ void grinderCloseClient() { closeAt = ++order; connected = false; }
 void grinderSetState(State state) { grinderRuntime.state = state; }
 void grinderEnterError(const char *status) { @ERROR@ }
 struct {
+  bool ready = false, timedOut = true;
+  int timeoutChecks = 0;
+  bool update() { return ready; }
+  bool getSignalTimeoutFlag() { ++timeoutChecks; return timedOut; }
   void powerDown() {
     powerAt = ++order;
 #if HDS_ENABLE_GRINDER
@@ -64,7 +72,37 @@ int digitalRead(int) { return adcAlive ? LOW : 1; }
 bool refreshScaleDatasetAfterDiscontinuity(const char*) { return refreshSucceeds; }
 bool tareScaleWhenAdcReady(const char*) { tareAt = ++order; return tareSucceeds; }
 void resetScaleOutputAfterAdcDiscontinuity() {}
-void recover() { @RECOVER@ }
+void pollScale() { @POLL@ }
+void recover() {
+  t_lastScaleData = now - 1501;
+  t_lastScaleRecovery = now - 5001;
+  pollScale();
+}
+void checkTimeoutGuard() {
+  for (int tick = 0; tick < 60000; ++tick) {
+    scale.ready = tick % 100 == 0;
+    pollScale();
+    ++now;
+  }
+  assert(scale.timeoutChecks == 0 && powerAt == 0);
+  assert(t_lastScaleData == now - 100);
+  for (unsigned long time : {70000UL, 100UL}) {
+    now = time;
+    scale.timeoutChecks = 0;
+    t_lastScaleData = now - 1500;
+    t_lastScaleRecovery = now - 5001;
+    pollScale();
+    assert(scale.timeoutChecks == 0 && powerAt == 0);
+    t_lastScaleData = now - 1501;
+    t_lastScaleRecovery = now - 5000;
+    pollScale();
+    assert(scale.timeoutChecks == 0 && powerAt == 0);
+    scale.timedOut = false;
+    recover();
+    assert(scale.timeoutChecks == 1 && powerAt == 0);
+    scale.timedOut = true;
+  }
+}
 void sendUsbAdsResetResponse(uint8_t mode, uint8_t status) {
   responseMode = mode;
   responseStatus = status;
@@ -72,6 +110,7 @@ void sendUsbAdsResetResponse(uint8_t mode, uint8_t status) {
 }
 void handleAdsReset(uint8_t mode) { @USB_RESET@ }
 int main() {
+  checkTimeoutGuard();
   for (State state : {GRINDER_STATE_GRINDING, GRINDER_STATE_STOPPING,
                       GRINDER_STATE_ARMED, GRINDER_STATE_CONNECTED}) {
     for (const bool offSuccess : {false, true}) {
@@ -143,7 +182,7 @@ int main() {
   std::puts("ADC recovery and USB reset request OFF and latch error before ADC work");
 }
 '''.replace("@ERROR@", block_after(runtime, "void grinderEnterError("))
-    harness = harness.replace("@RECOVER@", recovery)
+    harness = harness.replace("@POLL@", weighing[start:end])
     harness = harness.replace("@USB_RESET@", block_after(usb, "void handleAdsReset(uint8_t mode) {"))
     with tempfile.TemporaryDirectory() as directory:
         source = Path(directory) / "recovery.cpp"

@@ -1,10 +1,14 @@
 #include "fuel_gauge.h"
 #include "fuel_gauge_internal.h"
+#include "energy_runtime_policy.h"
 #include "config.h"
 #include <Wire.h>
 #ifdef ESP32
 #include "driver/gpio.h"
 #endif
+
+static constexpr unsigned long recoveryIntervalMs = 10000;
+static constexpr unsigned long probeIntervalMs = 200;
 
 void gaugeSetCharging(bool enabled) {
   if (!b_hasFuelGauge || fuelGaugeRuntime.chargeEnabled == enabled) return;
@@ -18,7 +22,7 @@ bool fuelGaugeLegacyHardware() {
 
 FuelGaugeReading fuelGaugeReading() {
   FuelGaugeReading reading = fuelGaugeRuntime.reading;
-  reading.valid = reading.valid && millis() - reading.sampledAt < 2500;
+  reading.valid = reading.valid && millis() - reading.sampledAt < gaugeReadingLifetimeMs;
   return reading;
 }
 
@@ -67,7 +71,7 @@ void fuelGaugeStartDetection(uint16_t capacity, bool adoptCapacity) {
 bool fuelGaugePollDetection() {
   FuelGaugeRuntime &runtime = fuelGaugeRuntime;
   if (runtime.probeComplete || runtime.quiesceRequested) return true;
-  if (runtime.probeAttempts > 0 && millis() - runtime.lastProbe < 200) return false;
+  if (runtime.probeAttempts > 0 && millis() - runtime.lastProbe < probeIntervalMs) return false;
   delayMicroseconds(70);
   Wire.beginTransmission(gaugeAddress);
   const uint8_t result = Wire.endTransmission(true);
@@ -156,8 +160,34 @@ void fuelGaugeResume() {
 #ifdef ESP32
   if (b_hasFuelGauge) gpio_hold_dis(static_cast<gpio_num_t>(CHRG_CTRL));
 #endif
-  runtime.lastPoll = millis() - 1000;
+  runtime.lastPoll = millis() - gaugePollIntervalMs;
   if (b_hasFuelGauge && !runtime.ready) runtime.configurationPending = true;
+}
+
+unsigned long fuelGaugeWaitMs(unsigned long now) {
+  const FuelGaugeRuntime &runtime = fuelGaugeRuntime;
+  if (runtime.quiesceRequested) {
+    if (runtime.quiesceComplete || runtime.quiesceFailed) return UINT32_MAX;
+    if (!b_hasFuelGauge) return EnergyRuntimePolicy::timeUntil(
+      now, runtime.engine.cleanupStartedAt, gaugeCleanupTimeoutMs);
+  } else if (!runtime.probeComplete) {
+    return runtime.probeAttempts == 0 ? 0 :
+      EnergyRuntimePolicy::timeUntil(now, runtime.lastProbe, probeIntervalMs);
+  }
+  const bool needsSeal = runtime.resealPending || runtime.sealRequired;
+  const unsigned long recovery = EnergyRuntimePolicy::timeUntil(
+    now, runtime.lastRecovery, recoveryIntervalMs);
+  if (!b_hasFuelGauge) return needsSeal ? recovery : UINT32_MAX;
+  if (runtime.recoveryPending && recovery != 0) return recovery;
+  if (fuelGaugeBusy()) return gaugeOperationWaitMs(now);
+  if (runtime.quiesceRequested) return 0;
+  if (!needsSeal && !runtime.configurationAllowed) return UINT32_MAX;
+  if (runtime.configurationPending) return 0;
+  if (needsSeal || !runtime.ready) return recovery;
+  const unsigned long poll = EnergyRuntimePolicy::timeUntil(now, runtime.lastPoll, gaugePollIntervalMs);
+  if (!runtime.chargeEnabled) return poll;
+  return EnergyRuntimePolicy::earlier(poll, EnergyRuntimePolicy::timeUntil(
+    now, runtime.reading.sampledAt, gaugeReadingLifetimeMs));
 }
 
 void fuelGaugeLoop() {
@@ -169,22 +199,22 @@ void fuelGaugeLoop() {
     return;
   }
   if (runtime.quiesceRequested && !b_hasFuelGauge) {
-    if (millis() - runtime.engine.cleanupStartedAt >= 8000) runtime.quiesceFailed = true;
+    if (millis() - runtime.engine.cleanupStartedAt >= gaugeCleanupTimeoutMs) runtime.quiesceFailed = true;
     return;
   }
   if (!b_hasFuelGauge) {
-    if ((runtime.resealPending || runtime.sealRequired) && millis() - runtime.lastRecovery >= 10000) {
+    if ((runtime.resealPending || runtime.sealRequired) && millis() - runtime.lastRecovery >= recoveryIntervalMs) {
       fuelGaugeStartDetection(runtime.desiredCapacity, runtime.adoptCapacity);
     }
     return;
   }
-  if (runtime.recoveryPending && millis() - runtime.lastRecovery < 10000) return;
+  if (runtime.recoveryPending && millis() - runtime.lastRecovery < recoveryIntervalMs) return;
   if (fuelGaugeBusy()) {
     gaugeServiceOperation();
     return;
   }
   if (runtime.resealPending || runtime.sealRequired) {
-    if (runtime.configurationPending || runtime.quiesceRequested || millis() - runtime.lastRecovery >= 10000) gaugeStartOperation(true);
+    if (runtime.configurationPending || runtime.quiesceRequested || millis() - runtime.lastRecovery >= recoveryIntervalMs) gaugeStartOperation(true);
     return;
   }
   if (runtime.quiesceRequested) {
@@ -192,11 +222,11 @@ void fuelGaugeLoop() {
     return;
   }
   if (!runtime.configurationAllowed) return;
-  if (runtime.configurationPending || (!runtime.ready && millis() - runtime.lastRecovery >= 10000)) {
+  if (runtime.configurationPending || (!runtime.ready && millis() - runtime.lastRecovery >= recoveryIntervalMs)) {
     gaugeStartOperation(false);
     return;
   }
-  if (!runtime.ready || millis() - runtime.lastPoll < 1000) return;
+  if (!runtime.ready || millis() - runtime.lastPoll < gaugePollIntervalMs) return;
   runtime.lastPoll = millis();
   runtime.pendingReading = FuelGaugeReading{};
   runtime.engine = FuelGaugeEngine{};

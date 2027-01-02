@@ -43,7 +43,7 @@ index 91a43cd8bc0b23285f246fb2f77acceeaa5702d2..a5b2bc53294ec2c3cfec873d49f203f1
      t_tareByButton = millis();
 diff --git a/include/hds_drs.h b/include/hds_drs.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..5cc8c92dd679326eae62f4643884d5bd12d7115a
+index 0000000000000000000000000000000000000000..deae963145f7049c68ff902f97f1d1e8b84a7535
 --- /dev/null
 +++ b/include/hds_drs.h
 @@ -0,0 +1,622 @@
@@ -619,7 +619,7 @@ index 0000000000000000000000000000000000000000..5cc8c92dd679326eae62f4643884d5bd
 +  scale.tareNoDelay();
 +}
 +
-+inline bool hdsDrsSample(float driftCorrectedWeight) {
++inline bool hdsDrsSample(float driftCorrectedWeight, bool brewButtonActive) {
 +  drsShotTiming.sampleValid = false;
 +  if (drsEspressoPrimeTarePending || b_weight_quick_zero || b_bootTare) {
 +    drsExtractionWeight = 0.0f;
@@ -627,7 +627,7 @@ index 0000000000000000000000000000000000000000..5cc8c92dd679326eae62f4643884d5bd
 +    hdsDrsResetFlow();
 +    return false;
 +  }
-+  if (b_adc_recovery_active || !isfinite(driftCorrectedWeight)) {
++  if (b_adc_recovery_active || !isfinite(driftCorrectedWeight) || brewButtonActive) {
 +    drsEspressoRearm.settling = false;
 +    hdsDrsResetFlow();
 +    return false;
@@ -1530,7 +1530,7 @@ index a36a6949225104a19b84f851e4e6d6811c83e881..c0334d141ed7b8def8f6d436b8b339d6
  extends = env:esp32s3
  custom_sdkconfig = file://sdkconfig.energy-menu.defaults
 diff --git a/src/hds.ino b/src/hds.ino
-index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3e1f2915c 100644
+index 44bde3277fb399c2e45b02247db12593841fa7ef..7ca4035607a8c4a1cc3d79129a5110d1ef5a3f58 100644
 --- a/src/hds.ino
 +++ b/src/hds.ino
 @@ -4,6 +4,9 @@
@@ -1630,13 +1630,15 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
    if (b_newDataReady) {
      float raw_weight = scale.getData();
      updatePressSampling();
-@@ -1809,9 +1850,27 @@ void pureScale() {
+@@ -1809,9 +1850,29 @@ void pureScale() {
        }
      }
  
 +#if HDS_ENABLE_HDS_DRS
 +    if (b_extraction && !drsWebTarePending) {
-+      drsEspressoCupTareRequested = hdsDrsSample(temperature_compensated);
++      const bool brewButtonActive = (stopWatch.isRunning() || drsEspressoAwaitingDrop) &&
++        (square_press_data.active || circle_press_data.active || anyScaleButtonPressed());
++      drsEspressoCupTareRequested = hdsDrsSample(temperature_compensated, brewButtonActive);
 +    }
 +#endif
      b_newDataReady = false;
@@ -1658,7 +1660,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
    if (!b_bootFreshTarePending && scale.getTareStatus()) {
      t_tareStatus = millis();
      b_weight_quick_zero = false;
-@@ -1819,6 +1878,9 @@ void pureScale() {
+@@ -1819,6 +1880,9 @@ void pureScale() {
      resetStableOutput();
      resetDriftCompensation();
      f_displayedValue = 0.0;
@@ -1668,7 +1670,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
  #if HDS_ENABLE_GRINDER
      f_grinder_fast_weight = 0.0f;
      grinderRuntimeNotifyTareComplete();
-@@ -1843,6 +1905,9 @@ void pureScale() {
+@@ -1843,6 +1907,9 @@ void pureScale() {
      f_displayedValue = 0.0;
      resetDriftCompensation();
    }
@@ -1678,7 +1680,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
  }
  
  float getTemperatureDriftCompensation() {
-@@ -1929,6 +1994,12 @@ void resetScaleOutputAfterAdcDiscontinuity() {
+@@ -1929,6 +1996,12 @@ void resetScaleOutputAfterAdcDiscontinuity() {
    resetStableOutput();
    resetDriftCompensation();
    f_displayedValue = 0.0;
@@ -1691,7 +1693,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
  #if HDS_ENABLE_GRINDER
    f_grinder_fast_weight = 0.0f;
  #endif
-@@ -2648,6 +2719,9 @@ void loop() {
+@@ -2648,6 +2721,9 @@ void loop() {
            }
          } else if (hasRemoteTareRequest()) {
            uint8_t remoteTareRequests = consumeRemoteTareRequests();
@@ -1701,7 +1703,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
            bool tareDone = tareScaleWhenAdcReady("remote tare", true);
            if (tareDone) {
              Serial.print("Tare by remote command");
-@@ -2689,10 +2763,90 @@ void chargingOLED(int perc, float voltage) {
+@@ -2689,10 +2765,90 @@ void chargingOLED(int perc, float voltage) {
  }
  
  
@@ -1793,7 +1795,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
    const bool promptChanged = showPrompt != appPromptScrollState.visible ||
      (showPrompt && promptFrame.displayGeneration != appPromptScrollState.generation);
    if (promptChanged) {
-@@ -2722,6 +2876,10 @@ void updateOled() {
+@@ -2722,6 +2878,10 @@ void updateOled() {
          signature = mixEnergyDisplayText(signature, promptFrame.text);
          signature = mixEnergyDisplaySignature(signature, static_cast<uint32_t>(promptX));
        }
@@ -1804,7 +1806,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
        if (!energyRuntime.oledFrames.shouldRender(
              true, signature, frameNow, 1000)) {
          return;
-@@ -2737,30 +2895,35 @@ void updateOled() {
+@@ -2737,30 +2897,35 @@ void updateOled() {
          u8g2.setDisplayRotation(U8G2_R2);
        u8g2.setFontMode(1);
        u8g2.setDrawColor(1);
@@ -1854,7 +1856,7 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
        drawShutdownFail();
        drawAbout();
        drawDebug();
-@@ -2769,6 +2932,186 @@ void updateOled() {
+@@ -2769,6 +2934,186 @@ void updateOled() {
    }
  }
  
@@ -2043,10 +2045,10 @@ index 44bde3277fb399c2e45b02247db12593841fa7ef..e9686e0f4f3c2caee1c531544f24dda3
      u8g2.setFont(FONT_S);
 diff --git a/tools/test_hds_drs_extraction.py b/tools/test_hds_drs_extraction.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..b898c9244fea438cb2188144a5c925f91c3d8306
+index 0000000000000000000000000000000000000000..152188c5d50c0f0796e9a99e7d9172cb3ba5784e
 --- /dev/null
 +++ b/tools/test_hds_drs_extraction.py
-@@ -0,0 +1,450 @@
+@@ -0,0 +1,470 @@
 +import os
 +import re
 +import shutil
@@ -2113,6 +2115,8 @@ index 0000000000000000000000000000000000000000..b898c9244fea438cb2188144a5c925f9
 +bool drsContainerEnabled, drsContainerCapture;
 +float drsContainerWeight;
 +bool b_extraction, b_ready_to_brew, b_weight_quick_zero;
++struct { bool active; } square_press_data, circle_press_data;
++bool anyScaleButtonPressed() { return false; }
 +bool b_menu, b_calibration, b_ota, b_softSleep, b_bootTare, b_adc_recovery_active;
 +int drsBrewMode, i_decimal_precision = 1;
 +float drsEspressoDose = 19.5f, drsPourDose = 16.0f;
@@ -2147,10 +2151,11 @@ index 0000000000000000000000000000000000000000..b898c9244fea438cb2188144a5c925f9
 +"""
 +
 +SCENARIOS = r"""
-+bool sample(unsigned long now, float weight) {
++bool sample(unsigned long now, float weight, bool squarePressSampling = false) {
 +  clockMs = now;
 +  scale.info.lastConversionTimestamp = now;
-+  return hdsDrsSample(weight);
++  square_press_data.active = squarePressSampling;
++  return sampleFromScale(weight);
 +}
 +
 +DrsStatusSnapshot snapshot() {
@@ -2459,6 +2464,16 @@ index 0000000000000000000000000000000000000000..b898c9244fea438cb2188144a5c925f9
 +  hdsDrsOnTareComplete(false);
 +  hdsDrsResetForNextShot();
 +  assert(!b_ready_to_brew && !drsEspressoRearm.waiting);
++  sample(100000, 0.0f);
++  hdsDrsTimerStart();
++  sample(100100, 1.0f);
++  sample(100350, 10.0f);
++  const float stopPeak = drsBrewCapture.peakFlow;
++  assert(stopPeak > 0.0f);
++  sample(100450, 40.0f, true);
++  assert(!drsShotTiming.sampleValid && f_flow_rate == 0.0f && drsExtractionWeight == 10.0f);
++  hdsDrsTimerStop();
++  assert(drsBrewResult.valid && drsBrewResult.weight == 10.0f && drsBrewResult.peakFlow == stopPeak);
 +}
 +"""
 +
@@ -2469,6 +2484,13 @@ index 0000000000000000000000000000000000000000..b898c9244fea438cb2188144a5c925f9
 +    header = (ROOT / "include" / "hds_drs.h").read_text(encoding="utf-8")
 +    parameters = (ROOT / "include" / "parameter.h").read_text(encoding="utf-8")
 +    websocket = (ROOT / "include" / "websocket.h").read_text(encoding="utf-8")
++    main_source = (ROOT / "src" / "hds.ino").read_text(encoding="utf-8")
++    sample_body = re.search(
++        r"^      const bool brewButtonActive = .*?^      drsEspressoCupTareRequested = hdsDrsSample\([^\n]+;",
++        main_source, re.M | re.S).group()
++    scale_sample = ("bool sampleFromScale(float temperature_compensated) {\n"
++                    f"  bool drsEspressoCupTareRequested;\n{sample_body}\n"
++                    "  return drsEspressoCupTareRequested;\n}")
 +    definitions = re.search(r"^enum class DrsShotPhase.*?^volatile DrsStatusSnapshot drsStatusSnapshot\{\};",
 +                            parameters, re.M | re.S).group()
 +    state = re.search(r"^struct DrsFlowWindow \{.*?^uint32_t drsShotSequence = 0;",
@@ -2484,7 +2506,7 @@ index 0000000000000000000000000000000000000000..b898c9244fea438cb2188144a5c925f9
 +                          "inline const char \\*websocketDrsTarget",
 +                          "void sendWebsocketWeightAll")
 +    ]
-+    source = "\n".join([GLOBALS, definitions, state, *constants, *functions, *wire_functions, SCENARIOS])
++    source = "\n".join([GLOBALS, definitions, state, *constants, *functions, *wire_functions, scale_sample, SCENARIOS])
 +    with tempfile.TemporaryDirectory() as directory:
 +        binary = Path(directory) / "hds_drs_extraction.exe"
 +        subprocess.run(
@@ -2949,10 +2971,10 @@ index 0000000000000000000000000000000000000000..4d4883f1babeb6af451b05f3ee7d5773
 +    main()
 diff --git a/tools/test_hds_drs_plugin_contract.py b/tools/test_hds_drs_plugin_contract.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..3148577649d6f948e667e9d67bc4189e612e941e
+index 0000000000000000000000000000000000000000..4f517be7170ea90eca6705d5604b21e9878bc0fd
 --- /dev/null
 +++ b/tools/test_hds_drs_plugin_contract.py
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,165 @@
 +#!/usr/bin/env python3
 +import json
 +import re
@@ -3080,7 +3102,7 @@ index 0000000000000000000000000000000000000000..3148577649d6f948e667e9d67bc4189e
 +    require(re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", manifest["id"]) is not None,
 +            "plugin id must be lowercase kebab-case")
 +    require(manifest["id"] == "hds-drs", "plugin id must stay hds-drs")
-+    require(set(manifest["firmware_refs"]) == {"main", "v3.1.17"},
++    require({"main", "v3.1.17"} <= set(manifest["firmware_refs"]),
 +            "firmware_refs must list main and v3.1.17")
 +    require(set(manifest["patches"]) == set(manifest["firmware_refs"]),
 +            "each firmware ref needs a patch mapping")
@@ -3094,10 +3116,13 @@ index 0000000000000000000000000000000000000000..3148577649d6f948e667e9d67bc4189e
 +    index = PLUGIN / "assets" / "index.html"
 +    require(index.is_file(), "assets/index.html is required for the web app")
 +    html = index.read_text(encoding="utf-8")
-+    require('href="./style.css"' in html and 'src="./app.js"' in html,
++    loader = re.search(r"const scripts = \[([^\]]+)\];", html)
++    scripts = re.findall(r"'([\w.-]+\.js)'", loader[1]) if loader and 'script.src = `./${name}`' in html else []
++    require('href="./style.css"' in html,
 +            "web app resources must use relative paths")
-+    for asset in ("chart.js", "recording.js"):
-+        require(f'src="./{asset}"' in html and (index.parent / asset).is_file(),
++    for asset in ("chart.js", "recording.js", "app.js"):
++        loaded = f'src="./{asset}"' in html or asset in scripts
++        require(loaded and (index.parent / asset).is_file(),
 +                f"missing local dashboard asset: {asset}")
 +    require("http://" not in html and "https://" not in html,
 +            "web app must not reference remote resources")

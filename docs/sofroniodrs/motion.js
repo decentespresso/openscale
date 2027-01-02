@@ -16,8 +16,10 @@ function placeCover(card, offset) {
 
 function bindCovers(recipes, openRecipe) {
   const covers = $('covers');
-  const buttons = [...covers.children];
-  const count = buttons.length;
+  const cards = [...covers.children];
+  const buttons = cards.map(card => card.querySelector('.openCover'));
+  const heart = heartButton();
+  const count = cards.length;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let index = Math.max(0, recipes.findIndex(r => recipeKey(r) === selectedKey));
   let position = index, frame, drag, skipClick;
@@ -29,7 +31,7 @@ function bindCovers(recipes, openRecipe) {
 
   function draw(value) {
     position = value;
-    buttons.forEach((card, i) => {
+    cards.forEach((card, i) => {
       const offset = distance(i);
       if (!onScale && Math.abs(offset) < 1.5) bindPhoto(card.querySelector('img'), recipes);
       placeCover(card, offset);
@@ -59,12 +61,14 @@ function bindCovers(recipes, openRecipe) {
     const r = recipes[index];
     selectedKey = recipeKey(r);
     $('picker').value = String(index);
-    buttons.forEach((card, i) => {
+    cards.forEach((card, i) => {
       const gap = Math.abs(i - index);
       card.inert = Math.min(gap, count - gap) > 1;
       card.setAttribute('aria-current', i === index);
-      card.tabIndex = i === index ? 0 : -1;
+      buttons[i].tabIndex = i === index ? 0 : -1;
     });
+    setHeart(heart,r);
+    cards[index].querySelector('.coverTitle').append(heart);
     if (refocus) buttons[index].focus({preventScroll:true});
     $('position').textContent = String(index + 1).padStart(2, '0') + ' / ' + String(count).padStart(2, '0');
     const espresso = isEspresso(r);
@@ -75,10 +79,10 @@ function bindCovers(recipes, openRecipe) {
       .map(([label,value]) => `<span><small>${label}</small><b>${value}</b></span>`).join('');
   }
 
-  buttons.forEach((card, i) => card.onclick = event => {
+  buttons.forEach((button, i) => button.onclick = event => {
     if (event.detail && skipClick) return;
     if (index !== i) select(i, !event.detail);
-    else if (!event.detail || card.dataset.slot === 'center') openRecipe(recipes[i]);
+    else if (!event.detail || cards[i].dataset.slot === 'center') openRecipe(recipes[i]);
   });
   click('prepare', () => openRecipe(recipes[index]));
   $('picker').onchange = event => select(Number(event.target.value));
@@ -90,7 +94,7 @@ function bindCovers(recipes, openRecipe) {
     select(index + (event.key === 'ArrowLeft' ? -1 : 1), true);
   };
   covers.onpointerdown = event => {
-    if (!event.isPrimary || event.button) return;
+    if (!event.isPrimary || event.button || event.target.closest('.heart')) return;
     skipClick = false;
     const card = event.target.closest('.recipe');
     drag = {start:event.clientX, id:event.pointerId, time:event.timeStamp, card};
@@ -103,7 +107,7 @@ function bindCovers(recipes, openRecipe) {
       skipClick = true;
       cancelAnimationFrame(frame);
       drag.origin = position;
-      drag.step = buttons[index].offsetWidth * getComputedStyle(covers).getPropertyValue('--stride');
+      drag.step = cards[index].offsetWidth * getComputedStyle(covers).getPropertyValue('--stride');
       covers.setPointerCapture(drag.id);
       covers.classList.add('dragging');
     }
@@ -115,7 +119,7 @@ function bindCovers(recipes, openRecipe) {
     const {start, time, origin, card} = drag;
     drag = null;
     if (!skipClick && event.type === 'pointerup' && event.pointerType === 'touch' &&
-        card && card !== buttons[index] && card.contains(event.target)) {
+        card && card !== cards[index] && card.contains(event.target)) {
       skipClick = true;
       select(Number(card.dataset.i));
     }
@@ -198,7 +202,8 @@ function showGuide(f, recipe, step, weight, flow, closing) {
   const pace = drsRecipeStepPace(step);
   const rest = pace ? step.seconds - pace : 0;
   const remaining = f.remaining / 1000;
-  const reached = f.phase === 2 && step.target_dg && (f.reached || f.over || weight >= step.target_dg / 10);
+  const reached = f.phase === 2 && step.target_dg &&
+    (current?.reachedStep === f.step || f.reached || f.over || weight >= step.target_dg / 10);
   const waiting = !step.target_dg || reached || (rest > 0 && remaining <= rest);
   const pauseNext = !waiting && !closing && rest > 0;
   const valve = valveTime(step);
@@ -222,17 +227,33 @@ function showGuide(f, recipe, step, weight, flow, closing) {
     showPaceBar(0,flow,f.start === 1 ? 'Taring' : 'Ready','Awaiting flow');
     return;
   }
+  if (connected && live) {
+    if (reached) {
+      current.reachedStep = f.step;
+      brewAids.cue('reached:' + f.step,true);
+    } else {
+      const alreadyWaiting = f.guide === 5 && current.reachedStep === f.step - 1 && (!step.cue || step.cue === 'Wait');
+      brewAids.cue(closing ? 'valve' : f.step,closing || f.guide === 5,alreadyWaiting);
+    }
+  }
   if (f.status && !waiting && !closing && $('livePace').dataset.step === String(f.step)) return;
   $('livePace').dataset.step = f.step;
-  const rate = closing || waiting ? 0 : pourRate(f,step,weight);
+  const rate = closing || waiting ? 0 : pourRate(f,recipe);
   const status = reached ? 'Reached' : step.cue === 'Steep closed' ? 'Steeping' :
     closing || waiting ? 'Waiting' : !step.seconds ? 'By weight' : 'Pour';
-  const liveFlow = f.sample_ms != null && f.flow > .15 ? flow : null;
+  const liveFlow = f.sample_ms != null ? flow : null;
   showPaceBar(rate,liveFlow,status,waiting || closing ? 'No pouring' : pace && step.seconds ? 'Awaiting flow' : 'No pace target');
 }
 
-function showPaceBar(rate, flow, status, goal='No pouring') {
-  const state = brewAids.pace(flow == null ? 0 : rate,flow);
+function showPracticePace(f, flow, recent) {
+  if (f.phase !== 2 || !f.trun) return showPaceBar(0,flow,'Ready','Awaiting flow');
+  if (f.status && recent) return;
+  const measured = recent && f.sample_ms != null ? flow : null;
+  showPaceBar(targets.flow.target,measured,null,null,targets.flow.tolerance);
+}
+
+function showPaceBar(rate, flow, status, goal='No pouring', margin=rate*brewAids.tolerance) {
+  const state = brewAids.pace(flow == null ? 0 : rate,flow,margin);
   const bar = $('livePace');
   $('paceTrack').hidden = !rate;
   $('paceTrack').firstElementChild.hidden = flow == null;
@@ -244,10 +265,10 @@ function showPaceBar(rate, flow, status, goal='No pouring') {
     }
   }
   if (state === 'hold') {
-    const label = rate ? 'No flow' : status;
+    const label = rate ? 'No data' : status;
     if ($('paceStatus').textContent !== label) $('paceStatus').textContent = label;
   } else {
-    const position = 50 + (flow-rate)/(rate*brewAids.tolerance)*14;
+    const position = 50 + (flow-rate)/margin*14;
     $('paceTrack').style.setProperty('--pos',Math.min(98,Math.max(2,position)) + '%');
   }
   $('paceGoal').textContent = rate ? 'Target ' + rate.toFixed(1) + ' g/s' : goal;
