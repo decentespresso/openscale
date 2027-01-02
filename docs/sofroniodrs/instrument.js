@@ -162,12 +162,15 @@ function renderFrame(f) {
       practice ? 'Hold ' + targets.flow.target + ' g/s' : f.first_drop_ms != null ?
         'First drop · ' + (f.first_drop_ms / 1000).toFixed(1) + ' s' : state;
     const showRatio = f.dose_g && (!f.mode || f.first_drop_ms != null || done);
+    const ratio = showRatio ? '1:' + (weight / f.dose_g).toFixed(2) : '';
+    const iced = done && recipe && icedTotal(guideFor(recipe), weight, f.dose_g);
     $('countdown').textContent = !done && f.guide && f.remaining ? clock(Math.ceil(f.remaining / 1000)) :
-      showRatio ? '1:' + (weight / f.dose_g).toFixed(2) : '';
+      iced ? iced.ratio + ' with ice' : ratio;
     $('next').textContent = done ? 'Peak ' + f.result.peak_flow_g_s.toFixed(1) + ' g/s' :
       f.guide && f.next ? 'Next target ' + f.next + ' g' : f.over ? 'Over target' : f.reached ? 'Reached' : '';
-    $('detail').textContent = practice ? '±' + targets.flow.tolerance + ' g/s' : target == null ?
+    const detail = practice ? '±' + targets.flow.tolerance + ' g/s' : target == null ?
       'Dose ' + (f.dose_g || 0) + ' g' : (ghost ? 'Ghost ' : 'Target ') + target.toFixed(1) + ' g';
+    $('detail').textContent = iced ? detail + ' · Hot ' + ratio : detail;
   }
   $('comparison').textContent = done && f.missed && f.guide ? 'Below target at a pour deadline' :
     score ? Math.round(score.inBand) + '% in range · σ ' + score.deviation.toFixed(2) + ' g/s' :

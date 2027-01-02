@@ -158,6 +158,13 @@ function iceLabel(entry) {
   return entry?.ice_after_g ? entry.ice_after_g + ' g ice after brewing' : '';
 }
 
+function icedTotal(entry, hot, dose) {
+  const ice = entry?.ice_g || entry?.ice_after_g;
+  if (!ice || !dose) return null;
+  const grams = hot + ice;
+  return { grams, ratio:'1:' + (grams / dose).toFixed(1) };
+}
+
 function pourCount(r) {
   const original = originalGuide(r);
   const count = pourGuides.get(original)?.pour_count;
@@ -483,8 +490,7 @@ function showPreparation(r, apply = prepare) {
   const original = collection.get(base);
   const sizeNote = original?.size_note;
   const entry = guideFor(r);
-  const ice = iceLabel(entry);
-  const total = water(r) + (entry?.ice_g || entry?.ice_after_g || 0);
+  const total = icedTotal(entry, water(r), recipeDose(r));
   workspace.insertAdjacentHTML('beforeend',
     `<div class="preparation"><div>${recipeArt(r, true)}${facts(r)}
       ${rule ? `<button type="button" class="primary" id="sizeRecipe">${icon('settings-2')}
@@ -492,8 +498,8 @@ function showPreparation(r, apply = prepare) {
       ${sizeNote ? `<p>${esc(sizeNote)}</p>` : ''}
       <p>${esc(Object.values(r.prep || {}).join(' / '))}${r.prep?.temperature_c ? '&nbsp;°C' : ''}</p>
       <p>${esc(r.notes || '')}</p>${original ? sources(entry,base !== r && entry.adaptation === original.adaptation) : ''}</div><div>
-      ${ice ? `<div class="icePlan"><strong class="ice">${ice} · ${water(r)} g hot water</strong>
-        <span class="iceTotal">${total} g water including ice · 1:${(total/recipeDose(r)).toFixed(1)}</span></div>` : ''}
+      ${total ? `<div class="icePlan"><strong class="ice">${iceLabel(entry)} · ${water(r)} g hot water</strong>
+        <span class="iceTotal">${total.grams} g water including ice · ${total.ratio}</span></div>` : ''}
       <div class="recipeActions">
         ${presets.includes(r) ? '' : '<div class="customNotice">' + (scaleGuides.includes(r)
           ? 'Scale preset. Older firmware may replace the Custom recipe.' : 'Load or Start replaces the only Custom recipe.') + '</div>'}
