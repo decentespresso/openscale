@@ -100,13 +100,16 @@ function mockBluetooth() {
       else {
         if (bytes.length !== expected.getUint16(0,true) || checksum(bytes) !== expected.getUint32(2,true)) throw Error('Integrity');
         window.plan = JSON.parse(new TextDecoder().decode(Uint8Array.from(bytes)));
-        choice = window.plan.recipe ? 4 : 0;
+        const preset = scaleGuides.findIndex(r => r &&
+          JSON.stringify(drsRecipeForScale(r)) === JSON.stringify(window.plan.recipe));
+        choice = preset >= 0 ? preset + 1 : window.plan.recipe ? 4 : 0;
         count = window.plan.recipe?.steps.length || 0;
       }
     }
     if (op === 3) {
       id++; phase = 2; shotMode = arg; start = time; result = null;
       shotDose = data.length === 9 ? (a + b * 256) / 10 : dose;
+      if (!shotMode && window.plan?.recipe) shotDose = window.plan.recipe.dose_dg / 10;
       shotRatio = data.length === 9 ? data[8] / 10 : ratio;
     }
     if (op === 4) phase = 3;
