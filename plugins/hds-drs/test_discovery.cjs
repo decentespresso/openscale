@@ -1,5 +1,51 @@
 const assert = require('node:assert/strict');
-const {defaultCount} = require('./test_catalog.cjs');
+const {defaultCount,filters} = require('./test_catalog.cjs');
+
+async function sizeSearch({page,el,click,search,names,shot,wifi}) {
+  const initial = page.viewportSize();
+  await search('Orea Z1');
+  assert.deepEqual(await names(),['Z1 Dara','Z1 Easy Does It','Z1 Lazy Sunday','Z1 Micro']);
+  if (!wifi) await el('.result .hasPhoto').last().waitFor();
+  for (const width of [1440,390]) {
+    await page.setViewportSize({width,height:width===390?844:940});
+    await shot('z1-'+width);
+  }
+  await search('Z1 10 g / 170 g');
+  await click('.openRecipe');
+  assert.equal(await el('#sizeRecipe').count(),0);
+  assert.match(await el('.preparation').innerText(),/full chamber.*Z1 Dara/);
+  await click('#back');
+  await search('Z1 18g');
+  assert.deepEqual(await names(),['Z1 Dara','Z1 Easy Does It']);
+  assert.deepEqual(await el('.amounts span').allTextContents(),['18 g','300 g','18 g','260 g']);
+  for (const term of ['18/200','300/18','18/18','10g 300g']) {
+    await search('Z1 '+term);
+    assert(await el('#resetSearch').isVisible(),term);
+  }
+  for (const [grams,name,grind] of [['18/260','Z1 Easy Does It',/24-28 clicks/],['17g','Z1 Lazy Sunday',/Coarser/]]) {
+    await search('Z1 '+grams);
+    assert.deepEqual(await names(),[name]);
+    await click('.openRecipe');
+    assert.equal(await el('#batch .spread b').textContent(),'Strength only');
+    assert.match(await el('#batchPrep').textContent(),grind);
+    await click('#close');
+  }
+  await search('Z1 18g/300g');
+  await click('.result .heart');
+  await search('Z1 12g');
+  assert.equal(await el('.result .heart').getAttribute('aria-pressed'),'true');
+  await click('.result .heart');
+  await search('Easy for Two');
+  assert.deepEqual(await names(),['Easy for Two']);
+  await search('Orea V3 13,5 g');
+  assert.deepEqual(await el('.amounts span').allTextContents(),['13.5 g','120 g']);
+  await search('Switch Hybrid 45/720');
+  await click('.openRecipe');
+  assert.equal(await el('#switchSize').inputValue(),'Switch 02');
+  assert(await el('#applySize').isDisabled());
+  await click('#close');
+  await page.setViewportSize(initial);
+}
 
 module.exports = async function discoveryTest({page, el, click, shot, check}) {
   const initial = page.viewportSize();
@@ -50,6 +96,40 @@ module.exports = async function discoveryTest({page, el, click, shot, check}) {
   assert.equal((await names()).length,2);
   await search('Bøen');
   assert.deepEqual(await names(),['Boen Switch']);
+  for (const [term,expected] of [
+    ['iced coffee',filters.filter(f=>f.ice).map(f=>f.name)],
+    ['hot dark roast',['V60 Dark Roast']],
+    ['iced dark roast',[]],
+    ['iced after brewing',['Wave on Ice','Origami on Ice','Switch on Ice']],
+    ['Kurasu iced before tare',['Kyoto Flash']],
+    ['Runatsu 16/150',['Wave on Ice']],
+    ['Mishima 13/140',['Origami on Ice']],
+    ['Camber 20/345',['Camber V60']],
+    ['Cary Wong',['Partners Switch']],
+    ['Fellow Stagg 20/300',['Stagg X Pulse']],
+    ['Onyx Wave 25/400',['Monarch Wave']],
+    ['Onyx Origami Geometry',['Origami Geometry']],
+    ['Tropical Weather 25g',[]],
+    ['Framily 18/280',['Origami Framily']],
+    ['Seasonal East Africa 20/300',['Origami E Africa']],
+    ['B75 21g',['B75 Quick Flow']],
+    ['Tricolate 18.5/370',['Tricolate 1:20']]
+  ]) {
+    await search(term);
+    assert.deepEqual(await names(),expected,term);
+  }
+  await search('iced 13/140');
+  await click('.openRecipe');
+  await page.setViewportSize({width:320,height:568});
+  await page.evaluate(()=>document.fonts.ready);
+  assert(await page.evaluate(()=>{
+    const rect = s=>document.querySelector(s).getBoundingClientRect();
+    return rect('.ice').top >= 0 && rect('.iceTotal').bottom <= rect('.preparation .art').top &&
+      rect('.iceTotal').bottom < rect('.recipeActions').top;
+  }));
+  await click('#back');
+  await page.setViewportSize(initial);
+  await sizeSearch({page,el,click,search,names,shot,wifi});
   await search('not-a-brewer');
   assert(await el('#resetSearch').isVisible());
   await click('#resetSearch');
@@ -98,7 +178,7 @@ module.exports = async function discoveryTest({page, el, click, shot, check}) {
   await el('#findGear').fill('Orea');
   await el('#gearList [value="Orea V3"]').check();
   await click('#saveGear');
-  assert.equal((await names()).length,6);
+  assert.equal((await names()).length,7);
   await click('#filter');
   await el('#byCategory').selectOption('iced');
   await click('#applyFilters');
@@ -112,7 +192,7 @@ module.exports = async function discoveryTest({page, el, click, shot, check}) {
   await click('#saveGear');
   assert.deepEqual(await names(),['Switch on Ice']);
   await click('#clearFilters');
-  assert.equal((await names()).length,3);
+  assert.equal((await names()).length,4);
   await scope('favorites');
   await el('.heart').first().click();
   assert.deepEqual(await names(),['Switch on Ice']);

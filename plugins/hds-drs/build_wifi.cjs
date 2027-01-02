@@ -21,8 +21,9 @@ function collection(file, variable) {
   return prefix + JSON.stringify(recipes, (key, value) => {
     if (key === 'photo') return undefined;
     if (key !== 'steps') return value;
-    return value.map(({target_dg, seconds, cue, ...rest}) => {
+    return value.map(({target_dg, seconds, cue, pace_s, ...rest}) => {
       assert.deepEqual(rest,{});
+      if (pace_s !== undefined) return [target_dg,seconds,cue,pace_s];
       return cue ? [target_dg,seconds,cue] : [target_dg,seconds];
     });
   }) + ';\n';
@@ -57,7 +58,8 @@ for (const file of ['brew.css','motion.css']) {
 }
 emit('collection.js',collection('collection.js','brewCollection') + collection('pour-overs.js','brewerGuides') +
   `for (const {document:{recipe}} of [...brewCollection.pour_over,...brewerGuides]) {
-  recipe.steps = recipe.steps.map(([target_dg,seconds,cue]) => ({target_dg,seconds,...(cue ? {cue} : {})}));
+  recipe.steps = recipe.steps.map(([target_dg,seconds,cue,pace_s]) =>
+    ({target_dg,seconds,...(pace_s !== undefined ? {pace_s} : {}),...(cue ? {cue} : {})}));
 }
 `);
 function withoutClassicPanel(name, marker) {

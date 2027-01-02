@@ -3,21 +3,24 @@ const { filters, defaultCount } = require('./test_catalog.cjs');
 
 const names = ['Hoffmann 1-Cup', 'Kasuya 4:6', 'Howell V60', ...filters.map(f => f.name)];
 const iced = filters.filter(f => f.ice).map(f => f.name);
+const z1 = ['Z1 Dara', 'Z1 Easy Does It', 'Z1 Lazy Sunday', 'Z1 Micro'];
 const groups = {
   hot: names.filter(name => !iced.includes(name)),
   iced,
   single: ['Orea V3 Fine', 'V60 Dark Roast', 'Mugen One Pour', 'Ceado Hoop'],
-  valve: ['Switch Hybrid', 'Boen Switch', 'Switch on Ice', 'Z1 Micro', 'Pulsar Low Bed'],
-  diffuser: ['V60 Drip-Assist', 'Melodrip Clean', 'Z1 Micro', 'Pulsar Low Bed', 'Tricolate 1:20', 'Karlsbad Pot'],
+  valve: ['Switch Hybrid', 'Z1 Micro', 'Partners Switch', 'Boen Switch', 'Switch on Ice', 'Pulsar Low Bed'],
+  diffuser: [...z1, 'V60 Drip-Assist', 'Melodrip Clean', 'Pulsar Low Bed', 'Tricolate 1:20', 'Karlsbad Pot'],
   cone: ['Hoffmann 1-Cup', 'Kasuya 4:6', 'Howell V60', 'Spiral 350', 'Origami Cone', 'Chemex 3-Cup',
-    'Chemex for Two', 'V60 for Two', 'Switch Hybrid', 'Flash Brew', 'Licata V60', 'V60 Osmotic', 'V60 Show Horse',
+    'Chemex for Two', 'V60 for Two', 'Switch Hybrid', 'Flash Brew', 'Camber V60', 'Partners Switch', 'Origami on Ice',
+    'Licata V60', 'V60 Osmotic', 'V60 Show Horse',
     'V60 Dark Roast', 'V60 Drip-Assist', 'Melodrip Clean', 'Mugen One Pour', 'W60 Dual Filter', 'Boen Switch',
     'Switch on Ice', 'Kyoto Flash', 'Lazy Kono', 'Deep 27 Taster'],
   flat: ['Spiral 350', 'Wave 185', 'Flash Brew', 'Orea V3 Wide', 'Orea V3 Ice', 'Orea V3 Fine', 'Orea V4 Easy',
+    'Monarch Wave', 'Wave on Ice', 'Origami on Ice',
     'Melodrip Clean', 'Kurasu Wave', 'Origami Wave', 'B75 Quick Flow', 'FLO Light', 'April 60-40', 'Torch Mountain',
-    'Orea V4 Bypass', 'Orea O2 for Two', 'Big Boy Litre', 'Stagg XF Batch', 'Stagg X Nest'],
+    'Orea V4 Bypass', 'Orea O2 for Two', 'Big Boy Litre', 'Stagg XF Batch', 'Stagg X Pulse', 'Stagg X Nest'],
   wedge: ['Hasami 101', 'Torch Donut'],
-  disc: ['Z1 Micro', 'Pulsar Low Bed', 'Tricolate 1:20', 'Ceado Hoop'],
+  disc: [...z1, 'Pulsar Low Bed', 'Tricolate 1:20', 'Ceado Hoop'],
   paperless: ['Chemex Kone', 'Bloom over Ice', 'Karlsbad Pot', 'Nel Light', 'Phin Classic'],
   bag: ['Travel Drip Bag']
 };
@@ -66,15 +69,15 @@ module.exports = async function categoryTest({page, el, click, shot, check}) {
   await paper.selectOption('');
   await style.selectOption('valve');
   await category.selectOption('hot');
-  assert.equal(await el('#applyFilters').textContent(), 'Show 4 recipes');
+  assert.equal(await el('#applyFilters').textContent(), 'Show 5 recipes');
   await style.selectOption('');
   await category.selectOption('iced');
   assert.deepEqual((await brewer.locator('option').allTextContents()).sort(),
-    ['All brewers', 'Espro Bloom', 'Hario Switch', 'Orea V3', 'Pour-over dripper']);
-  assert.equal(await el('#byWater b').textContent(), '140 \u2013 335 g');
+    ['All brewers', 'Espro Bloom', 'Hario Switch', 'Kalita Wave', 'Orea V3', 'Origami', 'Pour-over dripper']);
+  assert.equal(await el('#byWater b').textContent(), '120 \u2013 335 g');
   await brewer.selectOption('Hario Switch');
   assert.equal(await el('#byWater b').textContent(), '140 g');
-  assert.equal(await el('#byDose b').textContent(), '15 g');
+  assert.equal(await el('#byDose b').textContent(), '15 \u2013 20 g');
   await click('#applyFilters');
   assert.deepEqual(await options(), ['Switch on Ice']);
   await click('#filter');
@@ -99,11 +102,11 @@ module.exports = async function categoryTest({page, el, click, shot, check}) {
   assert.equal(await brewer.inputValue(), '');
   await brewer.selectOption('Origami');
   await click('#applyFilters');
-  assert.deepEqual(await options(), ['Origami Wave']);
+  assert.deepEqual(await options(), ['Origami on Ice','Origami Wave']);
   await click('#filter');
   await paper.selectOption('cone');
   await click('#applyFilters');
-  assert.deepEqual(await options(), ['Origami Cone']);
+  assert.deepEqual(await options(), ['Origami Cone','Origami on Ice']);
   await click('#filter');
   await click('#methods input[value=espresso]');
   assert(await category.isHidden());

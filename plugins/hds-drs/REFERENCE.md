@@ -52,10 +52,17 @@ Use the heart to save a favorite. In **Recipes**, the funnel opens filters
 for drink, style, brewer, dose and size. **My gear** limits the results
 to your brewers. **Recent** lists recipes from recorded brews.
 
-Open a pour-over recipe. Where available, **Scale recipe** changes the
-batch size and **Adjust strength** changes only the coffee dose. Check
-the new cumulative targets before choosing **Apply**. The dashboard
-remembers your choice. Choose **Original > Apply** to reset it.
+Search and filters check every available size, not just the one you
+last brewed. Search for `18g` to match a dose or target, or `18/300`
+for 18 g of coffee and 300 g of water. Each recipe appears once, at
+your saved size if it matches. Opening a different size shows the pour
+plan first. Closing the preview without **Apply** leaves your choice alone.
+
+Tap a highlighted **Dose** in the carousel or open a pour-over recipe
+to see its options. **Scale recipe** changes the batch size.
+**Adjust strength** keeps the same water and timing. Check the cumulative
+targets before choosing **Apply**. The dashboard remembers your choice.
+Choose **Original > Apply** to reset it.
 
 - **Published sizes** follow documented alternatives. Switch Hybrid XL
   needs a Switch 03.
@@ -65,10 +72,63 @@ remembers your choice. Choose **Original > Apply** to reset it.
 - **Original only** has no automatic scaling. Use **Edit a copy** to
   customize a built-in pour-over.
 
-For iced coffee, the target counts hot water only. Add ice **before tare**
-for Flash Brew, Orea V3 Ice, Kyoto Flash and Bloom over Ice. For Switch on
-Ice, add ice **after drawdown**. Optional dilution in Orea V4 Bypass
-also stays out of the pour plan.
+### Choosing a brew
+
+| Brewer | Recipe | Coffee / hot water | What to expect |
+| --- | --- | --- | --- |
+| Hario V60 | [Camber V60](https://www.hario-usa.com/blogs/recipes-and-more-from-friends/v60-recipe-with-camber-coffee) | 20 / 345 g | For anaerobically processed coffees. Bloom with 60 g, reach 200 g by 0:45, then finish from 1:00. |
+| Hario Switch | [Partners Switch](https://www.hario-usa.com/blogs/recipes-and-more-from-friends/v60-switch-recipe-with-partners-coffee) | 15 / 240 g | Two pours open. Close at 1:15, pour to 240 g and reopen at 2:30. Close and remove at 4:00. |
+| Kalita Wave 185 | [Monarch Wave](https://onyxcoffeelab.com/pages/brew-guides) | 25 / 400 g | Six pours for Onyx Monarch. For a stronger cup at the same dose, **Wave 185** uses 300 g. |
+| Fellow Stagg X | [Stagg X Pulse](https://fellowproducts.com/products/stagg-xf-pour-over-set) | 20 / 300 g | Wet with 40 g, wait 30 seconds, then add five 52 g pulses. Weight, not time, advances each pour. |
+
+**Origami Cone** has four [Onyx recipes](https://onyxcoffeelab.com/pages/brew-guides).
+Choose Tropical Weather (15 / 250 g), Framily (18 / 280 g), Seasonal
+East Africa (20 / 300 g) or Geometry (25 / 400 g). Each has its own grind,
+water temperature and pour schedule. Use Hario cone paper for the larger three.
+
+For **B75 Quick Flow**, the 21 / 350 g estimate needs
+[taller 185 paper](https://coffeechronicler.com/timemore-b75-review/).
+You can enter tenths of a gram for [Stagg X Nest](https://coffeeadastra.com/2020/12/09/brewing-with-the-fellow-stagg-x-dripper/)
+(22-26 g), [Pulsar Low Bed](https://coffeeadastra.com/2023/09/13/the-pulsar-dripper/)
+(20-30 g) and [Tricolate 1:20](https://pullandpourcoffee.com/scott-rao-tricolate-brew-recipe/)
+(18-22 g).
+
+### Iced coffee
+
+The pour target and recorded weight count **hot water only**. The result
+shows both ratios: **Hot** uses the measured pour, and **with ice** adds
+the recipe's planned ice to that pour.
+Saved traces and exports keep the hot-water ratio.
+
+- **Before tare:** Put the ice in the server for Flash Brew, Orea V3 Ice,
+  Kyoto Flash and Bloom over Ice. **Kyoto Flash** has two Kurasu options:
+  [15 g](https://kurasu.kyoto/blogs/kurasu-journal/flash-brew-iced-coffee-kenya-kangocho-aa-brazil-joao-hamilton)
+  or [16 g](https://kurasu.kyoto/blogs/recipe/japanese-brew-guide-on-iced-pour-over-coffee).
+  Both use 150 g hot water and 70 g ice.
+- **After brewing:** Leave the server empty for Switch on Ice,
+  [Wave on Ice](https://kurasu.kyoto/blogs/recipe/new-kalita-wave-iced-coffee-recipe)
+  and [Origami on Ice](https://kurasu.kyoto/blogs/recipe/new-origami-dripper-iced-coffee-recipe).
+  For the Wave, pour the coffee over 140 g ice in a separate glass.
+  For the other two, add 150 g ice to the server after drawdown.
+
+Optional dilution in Orea V4 Bypass also stays out of the pour plan.
+
+### Orea Z1
+
+The [Orea Z1 guide](https://www.orea.uk/guides-z1) gives a 10-18 g range
+for the brewer, not for every recipe. Use the dry paper disc and pour
+through the Melodrip. Only **Micro** needs the Switch adapter.
+
+| Recipe | Coffee | Water | What changes |
+| --- | --- | --- | --- |
+| Dara | 12 or 18 g | 200 or 300 g | Four pours at 94 &deg;C. The larger size goes to 60, 135, 225 and 300 g. |
+| Easy Does It | 16 or 18 g | 260 g | Five pours at 96 &deg;C. For 18 g, go two clicks coarser on a C40. |
+| Lazy Sunday | 15 or 17 g | 250 g | Three pours at 96 &deg;C. Grind coarser for 17 g. |
+| Micro | 10 g | 170 g | Immersion at 95 &deg;C. The closed chamber is full, so there is no larger size. |
+
+For the first three recipes, aim for 5 g/s. Start the next spiral as
+the water drops close to the bed. The timer gives suggested starts.
+Allow about 2:30-3:00 including drawdown.
 
 ## Create a recipe
 
@@ -163,7 +223,7 @@ guide details to see which pouring speeds, timings or other settings
 are suggested starting points rather than the author's instructions.
 The [Spiral 350 photo](https://pxhere.com/en/photo/1488461)
 by rawpixel.com was marked [CC0](https://pxhere.com/en/license) on 2026-12-12.
-The other 53 covers in these two files are AI-generated illustrations,
+The other 62 covers in these two files are AI-generated illustrations,
 not official product photos or endorsements.
 
 The guide's scale images use the firmware's OLED renderer with example

@@ -120,6 +120,10 @@ module.exports = async function reliability({page, shot, scale, check}) {
   });
   await click('#stop');
   await el('#recovery').waitFor();
+  const [hot,dose] = await page.evaluate(()=>[shot.result.weight_g,shot.dose_g]);
+  assert(hot < 140);
+  assert.equal(await el('#countdown').textContent(),'1:'+((hot+150)/dose).toFixed(1)+' with ice');
+  assert((await el('#detail').textContent()).endsWith('Hot 1:'+(hot/dose).toFixed(2)));
   await views('recovery','#recovery');
   const file = page.waitForEvent('download');
   await click('#rescueExport');

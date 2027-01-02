@@ -3,7 +3,8 @@
 SofronioDRS guides you through a [pour-over](#brew-a-pour-over) or times
 an [espresso shot](#make-espresso). Six recipes work right on the scale,
 without a phone. The [WiFi and Bluetooth dashboards](#connect-a-dashboard)
-offer 57 recipes and profiles in total, live charts, sound cues and history.
+each offer 60 pour-overs, six espresso profiles, live charts, sound cues
+and history.
 
 **Already using DRS?** From the idle weight display, hold **Circle + Square**
 for half a second to open the [quick menu](#open-the-quick-menu). To return to
@@ -129,13 +130,19 @@ which hasn't been verified on an iPhone with this release.
 
 ### Choose a recipe and follow the chart
 
-In **Recipes**, choose **Prepare** to review a pour-over. **Load on scale**
-sends the plan without starting it. **Start brew** sends the plan, tares
-the setup and waits for water. Sending a recipe other than the six presets
-replaces the scale's single **Custom** recipe.
+In **Recipes**, search by brewer, coffee or amount. Try `Origami 18/280`
+for Onyx Framily, `Z1 18/300` for [Dara](REFERENCE.md#orea-z1) or
+`iced` for [iced brews](REFERENCE.md#iced-coffee). The two numbers are
+coffee and hot water in grams. Tap a highlighted **Dose** to see other
+sizes, or choose **Prepare** to review the pours.
+
+**Load on scale** sends the plan without starting it.
+**Start brew** sends the plan, tares the setup and waits for water.
+Sending a recipe other than the six presets replaces the scale's single
+**Custom** recipe.
 
 <p>
-  <img src="guide/recipes.png" width="320" alt="Bluetooth recipe browser with Hoffmann 1-Cup selected and the Prepare button">
+  <img src="guide/recipes.png" width="320" alt="Hoffmann 1-Cup in the Bluetooth carousel with an adjustable 15 g dose and the Prepare button">
   <img src="guide/pour-dashboard.png" width="320" alt="Hoffmann 1-Cup at 0:54: 80 g poured, 20 g to go and flow on pace at 3.3 g/s">
 </p>
 

@@ -395,6 +395,244 @@ const brewCollection = {
           }
         }
       }
+    },
+    {
+      "group": "Orea Z1", "categories": ["disc","diffuser"],
+      "source": "https://www.orea.uk/guides-z1",
+      "adaptation": "Dara from Madrid, The Dara for the Orea Z1. Both the 12 g and 18 g pours follow the published targets. The timer uses the suggested starts and Orea's usual 5 g/s.",
+      "photo": {
+        "file": "z1-dara.webp",
+        "subject": "A clear Z1 dripping into a glass server against blue tiles",
+        "credit": "AI-generated illustration"
+      },
+      "document": {
+        "format": "openscale.drs-recipe/v2",
+        "recipe": {
+          "name": "Z1 Dara",
+          "dose_dg": 120,
+          "timing": "time",
+          "cover": {"icon":"flat","color":"iris"},
+          "steps": [
+            {"target_dg":400,"seconds":8,"cue":"Spiral bloom"},
+            {"target_dg":0,"seconds":32,"cue":"Watch the bed"},
+            {"target_dg":900,"seconds":10,"cue":"Spiral"},
+            {"target_dg":0,"seconds":30,"cue":"Watch the bed"},
+            {"target_dg":1500,"seconds":12,"cue":"Spiral"},
+            {"target_dg":0,"seconds":28,"cue":"Watch the bed"},
+            {"target_dg":2000,"seconds":10,"cue":"Final spiral"}
+          ],
+          "notes": "Use a dry disc at room temperature. No Switch needed. Pour four spirals through the Melodrip at about 5 g/s. Start the next pour when the water nearly reaches the bed, even if the timer is ahead. Allow 2:30-3:00 including drawdown.",
+          "prep": {
+            "brewer": "Orea Z1, Z1 paper disc and Melodrip",
+            "grind": "Medium (C40: 20-24 clicks)",
+            "temperature_c": 94
+          }
+        }
+      }
+    },
+    {
+      "group": "Orea Z1", "categories": ["disc","diffuser"],
+      "source": "https://www.orea.uk/guides-z1",
+      "adaptation": "Orea Z1, Easy Does It. The five pours share the V4 schedule but use the Z1 disc, Melodrip and hotter water. Orea suggests 18 g for more fermented coffees. Starts are approximate, at 5 g/s.",
+      "photo": {
+        "file": "z1-easy.webp",
+        "subject": "A gooseneck kettle pouring over a Melodrip and Z1 on a green mug",
+        "credit": "AI-generated illustration"
+      },
+      "document": {
+        "format": "openscale.drs-recipe/v2",
+        "recipe": {
+          "name": "Z1 Easy Does It",
+          "dose_dg": 160,
+          "timing": "time",
+          "cover": {"icon":"flat","color":"teal"},
+          "steps": [
+            {"target_dg":600,"seconds":12,"cue":"Spiral bloom"},
+            {"target_dg":0,"seconds":28,"cue":"Watch the bed"},
+            {"target_dg":1100,"seconds":10,"cue":"Spiral 50 g"},
+            {"target_dg":0,"seconds":25,"cue":"Watch the bed"},
+            {"target_dg":1600,"seconds":10,"cue":"Spiral 50 g"},
+            {"target_dg":0,"seconds":20,"cue":"Watch the bed"},
+            {"target_dg":2100,"seconds":10,"cue":"Spiral 50 g"},
+            {"target_dg":0,"seconds":20,"cue":"Watch the bed"},
+            {"target_dg":2600,"seconds":10,"cue":"Final 50 g"}
+          ],
+          "notes": "Start with a dry disc and no preheat. No Switch needed. Spiral through the Melodrip at about 5 g/s. After the 60 g bloom, add 50 g four times. Let the water fall close to the bed between pours. Aim for 2:30-3:00 including drawdown.",
+          "prep": {
+            "brewer": "Orea Z1, Z1 paper disc and Melodrip",
+            "grind": "Medium-coarse (C40: 22-26 clicks)",
+            "temperature_c": 96
+          }
+        }
+      }
+    },
+    {
+      "group": "Orea Z1", "categories": ["disc","diffuser"],
+      "source": "https://www.orea.uk/guides-z1",
+      "adaptation": "Orea Z1, Lazy Sunday. Timed at the suggested starts and 5 g/s. The stronger dose follows Orea's suggestion to add 2 g of coffee and grind coarser.",
+      "photo": {
+        "file": "z1-sunday.webp",
+        "subject": "A clear Z1 on a yellow ribbed mug beside a rain-streaked window",
+        "credit": "AI-generated illustration"
+      },
+      "document": {
+        "format": "openscale.drs-recipe/v2",
+        "recipe": {
+          "name": "Z1 Lazy Sunday",
+          "dose_dg": 150,
+          "timing": "time",
+          "cover": {"icon":"flat","color":"amber"},
+          "steps": [
+            {"target_dg":500,"seconds":10,"cue":"Spiral bloom"},
+            {"target_dg":0,"seconds":30,"cue":"Watch the bed"},
+            {"target_dg":1500,"seconds":20,"cue":"Spiral 100 g"},
+            {"target_dg":0,"seconds":45,"cue":"Watch the bed"},
+            {"target_dg":2500,"seconds":20,"cue":"Final 100 g"}
+          ],
+          "notes": "Fit the dry disc. No preheat or Switch needed. Spiral through the Melodrip at about 5 g/s. Bloom with 50 g, then add 100 g twice. Follow the water level more than the clock: pour again just before the bed appears. Allow 2:30-3:00 including drawdown.",
+          "prep": {
+            "brewer": "Orea Z1, Z1 paper disc and Melodrip",
+            "grind": "Medium (C40: 20-24 clicks)",
+            "temperature_c": 96
+          }
+        }
+      }
+    },
+    { "group": "Orea Z1", "categories": ["disc","valve","diffuser"],
+      "source": "https://www.orea.uk/guides-z1",
+      "size_note": "Micro uses the full chamber with the valve closed. For a larger cup without the Switch adapter, try Z1 Dara.",
+      "adaptation": "Orea Z1, The Micro. Uses the standard 5 g/s bloom, the specified slow 150 g pour and the two valve changes. Added a 5 s release cue.",
+      "photo": {"file":"z1-micro.webp","subject":"Water falling through a Melodrip into a compact Z1 on a black Switch base","credit":"AI-generated illustration"},
+      "document": {
+        "format": "openscale.drs-recipe/v2",
+        "recipe": {
+          "name": "Z1 Micro", "dose_dg": 100, "timing": "time",
+          "cover": {"icon":"flat","color":"mint"},
+          "steps": [
+            {"target_dg":200,"seconds":4,"cue":"Open: bloom"},
+            {"target_dg":0,"seconds":36,"cue":"Leave open"},
+            {"target_dg":1700,"seconds":50,"cue":"Close: spiral"},
+            {"target_dg":0,"seconds":30,"cue":"Steep closed"},
+            {"target_dg":0,"seconds":5,"cue":"Open valve now"}
+          ],
+          "notes": "Seat the dry paper and fit the Melodrip dish before tare. Pour through the dish, not directly on the bed. Start OPEN. At 0:40 close the valve and feed in the remaining 150 g slowly. Open at 2:00 for drawdown. Expect 2:30-3:00 overall.",
+          "prep": {"brewer":"Orea Z1, Switch adapter, Z1 paper and Melodrip","grind":"Medium (C40: 20-24 clicks)","temperature_c":95}
+        }
+      }
+    },
+    { "group": "Hario V60", "categories": ["cone"],
+      "source": "https://www.hario-usa.com/blogs/recipes-and-more-from-friends/v60-recipe-with-camber-coffee",
+      "adaptation": "Gloria Baldwin, Camber Coffee via Hario USA. Published weights, starts and 15 s middle pour. Suggested 94 C, 10 s to wet the bed and 5 g/s for the last pour.",
+      "photo": {"file":"v60-camber.webp","subject":"White V60 and glass server by a coastal cafe window","credit":"AI-generated illustration"},
+      "document": {
+        "format": "openscale.drs-recipe/v2",
+        "recipe": {
+          "name": "Camber V60", "dose_dg": 200, "timing": "time",
+          "cover": {"icon":"cone","color":"teal"},
+          "steps": [
+            {"target_dg":600,"seconds":10,"cue":"Wet all grounds"},
+            {"target_dg":0,"seconds":20,"cue":"Let bloom"},
+            {"target_dg":2000,"seconds":15,"cue":"Brisk pour"},
+            {"target_dg":0,"seconds":15,"cue":"Let level fall"},
+            {"target_dg":3450,"seconds":29,"cue":"Steady finish"}
+          ],
+          "notes": "Gloria Baldwin suggests this for anaerobically processed coffees. Bloom with 60 g. At 0:30 add 140 g in 15 seconds. At 1:00 pour the last 145 g. Aim for drawdown at 3:00-3:15.",
+          "prep": {"brewer":"Hario V60 02, cone paper","grind":"Medium-fine","temperature_c":94}
+        }
+      }
+    },
+    { "group": "Hario Switch", "categories": ["cone","valve"],
+      "source": "https://www.hario-usa.com/blogs/recipes-and-more-from-friends/v60-switch-recipe-with-partners-coffee",
+      "adaptation": "Cary Wong, Partners Coffee via Hario USA. Published weights, starts and valve times. Suggested 94 C and a 20 s last pour after 2 s to close. The final 5 s cue is for removal.",
+      "photo": {"file":"switch-partners.webp","subject":"Glass Switch and its white lever on a turquoise stoneware mug","credit":"AI-generated illustration"},
+      "document": {
+        "format": "openscale.drs-recipe/v2",
+        "recipe": {
+          "name": "Partners Switch", "dose_dg": 150, "timing": "time",
+          "cover": {"icon":"cone","color":"rose"},
+          "steps": [
+            {"target_dg":300,"seconds":10,"cue":"Open: bloom"},
+            {"target_dg":0,"seconds":30,"cue":"Leave open"},
+            {"target_dg":1400,"seconds":15,"cue":"Pour with valve open"},
+            {"target_dg":0,"seconds":20,"cue":"Leave open"},
+            {"target_dg":2400,"seconds":22,"cue":"Close, then pour"},
+            {"target_dg":0,"seconds":53,"cue":"Steep closed"},
+            {"target_dg":0,"seconds":90,"cue":"Open and drain"},
+            {"target_dg":0,"seconds":5,"cue":"Close and remove"}
+          ],
+          "notes": "Keep the Switch and server together on the scale. Start OPEN for the bloom and second pour. At 1:15 close the valve and pour to 240 g. At 2:30 open to drain. At 4:00 close the valve and remove the dripper.",
+          "prep": {"brewer":"Hario Switch 02, cone paper","grind":"Medium-fine","temperature_c":94}
+        }
+      }
+    },
+    { "group": "Kalita Wave", "categories": ["flat"],
+      "source": "https://onyxcoffeelab.com/pages/brew-guides",
+      "adaptation": "Onyx Coffee Lab, Monarch. Published 200 F, grind, pour starts and targets. Pour speeds are suggested, with a faster spiral at 0:30.",
+      "photo": {"file":"wave-monarch.webp","subject":"Steel Wave dripper and pleated paper in warm light above a glass server","credit":"AI-generated illustration"},
+      "document": {
+        "format": "openscale.drs-recipe/v2",
+        "recipe": {
+          "name": "Monarch Wave", "dose_dg": 250, "timing": "time",
+          "cover": {"icon":"flat","color":"plum"},
+          "steps": [
+            {"target_dg":500,"seconds":10,"cue":"Bloom"},
+            {"target_dg":0,"seconds":20,"cue":"Let bloom"},
+            {"target_dg":1600,"seconds":12,"cue":"Heavy spiral"},
+            {"target_dg":0,"seconds":3},
+            {"target_dg":2200,"seconds":12,"cue":"Spiral"},
+            {"target_dg":0,"seconds":8},
+            {"target_dg":2800,"seconds":12,"cue":"Spiral"},
+            {"target_dg":0,"seconds":13},
+            {"target_dg":3400,"seconds":12,"cue":"Spiral"},
+            {"target_dg":0,"seconds":18},
+            {"target_dg":4000,"seconds":12,"cue":"Final spiral"}
+          ],
+          "notes": "For Onyx Monarch, a darker roast. Bloom with 50 g. At 0:30 pour a brisk spiral to 160 g. From 0:45 add 60 g at a time, pausing between spirals. Aim to finish draining at 3:30.",
+          "prep": {"brewer":"Kalita Wave 185 with wave paper","grind":"600 microns","temperature_c":93.3}
+        }
+      }
+    },
+    { "group": "Kalita Wave", "categories": ["flat"], "ice_after_g": 140,
+      "source": "https://kurasu.kyoto/blogs/recipe/new-kalita-wave-iced-coffee-recipe",
+      "adaptation": "Runatsu, Kurasu Kyoto. Published coffee, water, ice, temperature and pour starts. The 15 s pours are suggestions within the 30 s intervals.",
+      "photo": {"file":"wave-iced.webp","subject":"Iced coffee beside a Kalita Wave and white paper on a blue tiled counter","credit":"AI-generated illustration"},
+      "document": {
+        "format": "openscale.drs-recipe/v2",
+        "recipe": {
+          "name": "Wave on Ice", "dose_dg": 160, "timing": "time",
+          "cover": {"icon":"flat","color":"blue"},
+          "steps": [
+            {"target_dg":500,"seconds":15,"cue":"Small centre circles"},
+            {"target_dg":0,"seconds":15,"cue":"Let drain"},
+            {"target_dg":1000,"seconds":15,"cue":"Small centre circles"},
+            {"target_dg":0,"seconds":15,"cue":"Let drain"},
+            {"target_dg":1500,"seconds":15,"cue":"Small centre circles"}
+          ],
+          "notes": "Brew into an empty server. Pour slowly in small circles around the centre, not spirals. Allow 1:37-1:40 for drawdown. Pour the coffee over 140 g ice in a separate glass after brewing and stir until cold.",
+          "prep": {"brewer":"Kalita Wave, fluted paper","grind":"Medium-coarse (Fellow Ode: 8.2)","temperature_c":90}
+        }
+      }
+    },
+    { "group": "Origami", "categories": ["cone","flat"], "ice_after_g": 150,
+      "source": "https://kurasu.kyoto/blogs/recipe/new-origami-dripper-iced-coffee-recipe",
+      "adaptation": "Mishima, Kurasu Kyoto. Uses the published spiral pours, temperature and 150 g of ice added to the server after drawdown.",
+      "photo": {"file":"origami-iced.webp","subject":"Pale green pleated Origami beside a glass server of iced coffee","credit":"AI-generated illustration"},
+      "document": {
+        "format": "openscale.drs-recipe/v2",
+        "recipe": {
+          "name": "Origami on Ice", "dose_dg": 130, "timing": "time",
+          "cover": {"icon":"cone","color":"blue"},
+          "steps": [
+            {"target_dg":400,"seconds":10,"cue":"Spiral"},
+            {"target_dg":0,"seconds":30,"cue":"Let bloom"},
+            {"target_dg":900,"seconds":10,"cue":"Spiral"},
+            {"target_dg":0,"seconds":30,"cue":"Let drain"},
+            {"target_dg":1400,"seconds":10,"cue":"Final spiral"}
+          ],
+          "notes": "Try cone paper for blends or Kalita Wave paper for single origins. Brew into an empty server. Pour three 10 s spirals. Let drain until about 1:45-2:00. Add 150 g ice to the server after brewing and stir to chill.",
+          "prep": {"brewer":"Origami, cone or Kalita Wave paper","grind":"Medium (Fellow Ode: 6.1)","temperature_c":91}
+        }
+      }
     }
   ],
   "espresso": [

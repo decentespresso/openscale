@@ -84,9 +84,33 @@ function searchable(text) {
 
 function recipeKeywords(r) {
   const original = originalGuide(r);
+  const entry = guideFor(r);
   const credit = ['James Hoffmann','Tetsu Kasuya','George Howell Coffee'][presets.indexOf(original)] ||
-    (pourGuides.get(original) || r).adaptation?.split(/\.\s+(?=[A-Z][a-z])/)[0];
-  return searchable([r.name, original?.name, brewerName(r), r.prep?.brewer, credit].join(' '));
+    (entry || r).adaptation?.split(/\.\s+(?=[A-Z][a-z])/)[0];
+  const ice = iceLabel(entry);
+  const drink = ice ? 'iced' : entry ? 'hot' : '';
+  const text = searchable([r.name, original?.name, brewerName(r), r.prep?.brewer, r.prep?.grind, credit, ice, 'coffee'].join(' '));
+  return {drink,text};
+}
+
+function recipeQuery(text,keywords) {
+  const weights = [];
+  const terms = text.replace(/(^|\s)(\d+(?:[.,]\d+)?)\s*g?\s*\/\s*(\d+(?:[.,]\d+)?)\s*g?(?=\s|$)/gi,' $2g $3g')
+    .replace(/(^|\s)(\d+(?:[.,]\d+)?)\s*g(?=[,\s]|$)/gi,(_,space,grams) => {
+      weights.push(Number(grams.replace(',','.')));
+      return ' ';
+    });
+  const words = searchable(terms).split(' ').filter(Boolean);
+  if (!words.length && !weights.length) return;
+  if (weights.length > 2) return () => false;
+  return r => {
+    if (weights.length === 1 && weights[0] !== recipeDose(r) && weights[0] !== recipeAmount(r)) return false;
+    if (weights.length === 2 && (weights[0] !== recipeDose(r) || weights[1] !== recipeAmount(r))) return false;
+    if (!words.length) return true;
+    if (!keywords.has(r)) keywords.set(r,recipeKeywords(r));
+    const {drink,text} = keywords.get(r);
+    return words.every(word => drink && ['ice','iced','hot'].includes(word) ? drink.startsWith(word) : text.includes(word));
+  };
 }
 
 function recentRecipes(recipes, history) {
@@ -155,12 +179,13 @@ function filterSummary(filters) {
 }
 
 function browseRecipes(recipes, history) {
-  const keywords = new Map(recipes.map(r => [r, recipeKeywords(r)]));
+  const keywords = new WeakMap();
+  const preferred = new Map(recipes.map(r => [batchBase(r),r]));
   const recent = recentRecipes(recipes, history);
   const browser = $('discovery');
   browser.innerHTML = `<div class="browseBar">
       <label class="find">${icon('search')}<input type="search" id="searchRecipes" value="${esc(recipeSearch)}"
-        aria-label="Search recipes, brewers or authors" title="Search recipes, brewers or authors" placeholder="Search recipes"></label>
+        aria-label="Search by recipe, brewer, author, grind or weight" title="Search by recipe, brewer, author, grind or weight" placeholder="Search recipes"></label>
       <div id="scopes" role="group" aria-label="Recipe collections">
         ${Object.entries(scopes).map(([key,name]) => `<button data-scope="${key}">${name}</button>`).join('')}
         ${action('editGear','pencil','Edit my gear')}</div>
@@ -175,7 +200,7 @@ function browseRecipes(recipes, history) {
   const panel = $('refine');
   let filters = discovery.filters;
 
-  function openRecipe(recipe) {
+  function showRecipe(recipe) {
     if (panel.open) {
       discovery.filters = filters;
       rememberDiscovery();
@@ -183,6 +208,13 @@ function browseRecipes(recipes, history) {
     returnPosition = window.scrollY;
     window.scrollTo(0,0);
     prepare(recipe);
+  }
+
+  function openRecipe(recipe,adjust=false) {
+    const base = batchBase(recipe);
+    const current = preferred.get(base);
+    if (!adjust && recipe === current) return showRecipe(recipe);
+    batchDialog(base,current,showRecipe,recipe.dose_dg);
   }
 
   function render() {
@@ -198,8 +230,7 @@ function browseRecipes(recipes, history) {
     $('applied').firstElementChild.textContent = summary;
     const pool = scope === 'recent' ? recent : scope === 'favorites' ? recipes.filter(r => favorites.has(libraryId(r))) :
       scope === 'gear' ? recipes.filter(r => gear.has(brewerName(r))) : recipes;
-    const words = searchable(recipeSearch).split(' ');
-    const matches = matchingRecipes(pool,filters).filter(r => words.every(word => keywords.get(r).includes(word)));
+    const matches = matchingRecipes(pool,filters,recipeQuery(recipeSearch,keywords));
     const count = matches.length;
     const label = count + (count === 1 ? ' recipe' : ' recipes');
     $('hits').textContent = label;
