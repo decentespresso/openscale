@@ -58,6 +58,7 @@ test("partial uploads cannot exceed the reserved entry, and retries do not relea
 });
 
 test("operation quotas fail closed before bucket calls and reset on UTC boundaries", async () => {
+  const now = Date.UTC(2026, 11, 31, 23, 59, 59);
   const storage = new Storage();
   await reserveBudget(storage, {}, now);
   const stored = await storage.get("budget:operations");
@@ -69,7 +70,10 @@ test("operation quotas fail closed before bucket calls and reset on UTC boundari
   await storage.put("budget:operations", {...stored, writes: 100000});
   await assert.rejects(reserveBudget(storage, {write: true}, now), /free_tier_operation_budget/);
   await reserveBudget(storage, {write: true}, Date.UTC(2027, 0, 1));
-  assert.equal((await storage.get("budget:operations")).writes, 1);
+  const reset = await storage.get("budget:operations");
+  assert.equal(reset.daily, 1);
+  assert.equal(reset.reads, 0);
+  assert.equal(reset.writes, 1);
 });
 
 test("dry run excludes stable, pinned, recent, unknown, legacy and active builds", async () => {
