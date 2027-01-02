@@ -85,9 +85,19 @@ Firmware with 3.1.14 recovery support can pause a failed transaction and continu
 
 Official 3.1.13 supports the production update path to 3.1.14. A non-custom preview.3 installation has no matching signed recovery assets and needs USB to reach the new recovery implementation. Preview.4 has signed recovery assets and can select stable 3.1.14. Hosted custom builds use their own immutable signed recovery manifests; keep those assets available. Newer firmware may use signed forward recovery when no source assets exist, but older installed firmware cannot gain that capability before updating.
 
-`WiFi Update` installs official firmware, not a selected custom feature set. Use `Connections > Custom Build` for an assigned custom build. A build without `pull-ota` has no signed WiFi update menu; use USB for a complete firmware-and-filesystem release update. If selected, ElegantOTA still accepts firmware-only uploads, not filesystem updates.
+`WiFi Update` installs official firmware, not a selected custom feature set. Use `Connections > Custom Build` for an assigned custom build. A build without `pull-ota` has no signed WiFi update menu; use USB for a complete firmware-and-filesystem release update.
 
 Custom-to-official conversion at the same numeric version requires firmware containing the same-version selection fix and a valid embedded custom combination hash. Earlier custom firmware needs USB or a newly assigned custom build containing that fix first. Official-to-custom and custom-to-custom updates compare the full combination identity, not only the numeric version.
+
+## Upload App Files From a Browser
+
+Firmware and app files are separate uploads. Versions 3.1.14 through 3.1.18 reject browser uploads of app files. The new flow requires firmware with both ElegantOTA and LittleFS enabled.
+
+1. Open `http://hds.local/update` (or use the scale's IP address). Choose **App files (littlefs.bin)** and select the image for your build. A local `pio run -e esp32s3 -t buildfs` image is also accepted. Use only files and networks you trust: this manual upload is unsigned.
+2. Confirm replacement in the browser. Check that the six characters match the code on the scale. Hold Square for one second to approve, or press Circle to cancel before writing.
+3. Keep the scale powered until it restarts. Reopen the dashboard to check the apps.
+
+**There is no undo.** The scale has one copy of the app files. If the connection drops during writing, wait for the scale to restart (up to 30 seconds after the last block). Incomplete files stay disabled. Return to `/update` and upload a known-good image, reinstall through a signed update menu if available, or use USB. A successful upload checks the transfer and that the filesystem opens, not whether the apps are compatible with the firmware.
 
 ## Display Messages
 

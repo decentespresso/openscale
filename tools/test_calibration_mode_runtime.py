@@ -43,6 +43,7 @@ int calibrationFrames = 0, chargingFrames = 0, adcWakes = 0, adcResets = 0;
 int restartRequests = 0, restoredSamples = 0, menuInvalidations = 0;
 int otaStarts = 0;
 unsigned long t_shutdownFailBle = 9000, t_menuExitTime = 0;
+bool b_shutdownFailBle = true;
 float f_batteryVoltage = 4.2f, showEmptyBatteryBelowVoltage = 3.2f, showFullBatteryAboveVoltage = 4.2f;
 unsigned long millis() { return 10000; }
 bool bleHasLiveClient() { return bleClientLive; }

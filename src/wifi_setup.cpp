@@ -21,14 +21,14 @@
 extern EnergyPolicy energyPolicy;
 #endif
 
-volatile bool b_wifiEnabled = false;
+volatile std::atomic<bool> b_wifiEnabled{false};
 #if HDS_FEATURE_MDNS
 static volatile bool g_mdnsAdvertisePending = false;
 static bool g_mdnsReady = false;
 static const unsigned long MDNS_GOODBYE_DRAIN_MS = 60;
 #endif
-extern volatile bool deviceConnected;
-extern volatile bool b_ota;
+extern volatile std::atomic<bool> deviceConnected;
+extern volatile std::atomic<bool> b_ota;
 
 const char *wifiPrefsKey = "wifi";
 const char *wifiSSIDKey = "ssid";
@@ -271,9 +271,10 @@ void setupWifi() {
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
   WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
 
-  if (params.hasCredentials()) {
-    Serial.printf("trying to connect to wifi: %s\n", params.getSSID().c_str());
-    wifiStartStation(params.getSSID().c_str(), params.getPass().c_str());
+  const WifiCredentials saved = params.readCredentials();
+  if (saved.ssid[0] != 0) {
+    Serial.printf("trying to connect to wifi: %s\n", saved.ssid);
+    wifiStartStation(saved.ssid, saved.pass);
   } else {
     Serial.println("no wifi data found, setting up AP");
     setupAP();
@@ -302,7 +303,8 @@ static void wifiReconnectSavedNetwork(unsigned long now, bool connected) {
   const unsigned long elapsed = now - wifiSetupRuntime.stationRetry.startedAt;
   const int status = WiFi.status();
   if (WiFi.isConnected()) return;
-  wifiStartStation(params.getSSID().c_str(), params.getPass().c_str(), WifiStationStart::Retry);
+  const WifiCredentials saved = params.readCredentials();
+  wifiStartStation(saved.ssid, saved.pass, WifiStationStart::Retry);
   g_wifiReconnects++;
   Serial.printf("[wifi] status=%d -> reconnect #%lu after=%lums heap=%lu\n",
                 status, (unsigned long)g_wifiReconnects, elapsed, (unsigned long)ESP.getFreeHeap());
@@ -376,10 +378,10 @@ void wifiSupervise() {
   xSemaphoreGive(wifiRadioMutex);
 }
 
-bool saveCredentials(const String &ssid, const String &pass) {
+bool resetWifiCredentials() {
   wifiInitLocks();
   xSemaphoreTake(wifiRadioMutex, portMAX_DELAY);
-  const bool saved = params.saveCredentials(ssid, pass);
+  const bool saved = params.saveCredentials({});
   if (saved) wifiCancelSetup();
   wifiPublishSetupStatus();
   xSemaphoreGive(wifiRadioMutex);
@@ -388,10 +390,7 @@ bool saveCredentials(const String &ssid, const String &pass) {
 
 bool wifiCredentialsSaved() {
   params.init();
-  xSemaphoreTake(wifiSettingsMutex, portMAX_DELAY);
-  const bool saved = params.hasCredentials();
-  xSemaphoreGive(wifiSettingsMutex);
-  return saved;
+  return params.hasCredentials();
 }
 
 const char *wifiDeviceName() {

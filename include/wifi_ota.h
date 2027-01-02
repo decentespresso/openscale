@@ -48,7 +48,7 @@ void recordElegantOtaActivity(unsigned long activityAt) {
 }
 
 void processElegantOtaTimeout() {
-  if (!b_ota || b_pullOtaRunning) {
+  if (b_pullOtaRunning || !b_ota) {
     return;
   }
 
@@ -80,6 +80,8 @@ void processOtaDisplayUpdate() {
     snprintf(buffer, sizeof(buffer), "Uploading: %u%%", percent);
   } else if (state == OTA_DISPLAY_SUCCESS) {
     snprintf(buffer, sizeof(buffer), "OTA update finished");
+  } else if (state == OTA_DISPLAY_RETRY) {
+    snprintf(buffer, sizeof(buffer), "Retry at /update");
   } else {
     snprintf(buffer, sizeof(buffer), "OTA update failed");
     b_ota = false;
@@ -142,7 +144,7 @@ void onOTAEnd(bool success) {
 void handleElegantOtaStart(AsyncWebServerRequest *request) {
   if (request->hasParam("mode") &&
       request->getParam("mode")->value() == "fs") {
-    request->send(400, "text/plain", "filesystem OTA requires WiFi Update");
+    request->send(400, "text/plain", "Use the app files option at /update");
     return;
   }
 
@@ -264,6 +266,10 @@ void completeElegantOtaUpload(AsyncWebServerRequest *request) {
   request->send(response);
 }
 
+#if HDS_FEATURE_LITTLEFS
+#include "littlefs_upload.h"
+#endif
+
 void wifiOta() {
   static bool otaRegistered = false;
   if (otaRegistered) {
@@ -273,6 +279,9 @@ void wifiOta() {
   server.on("/ota/start", HTTP_GET, handleElegantOtaStart);
   server.on("/ota/upload", HTTP_POST, completeElegantOtaUpload,
             handleElegantOtaUpload);
+#if HDS_FEATURE_LITTLEFS
+  registerLittleFsUpload();
+#endif
   ElegantOTA.begin(&server);
   ElegantOTA.setAutoReboot(false);
   otaRegistered = true;

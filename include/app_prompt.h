@@ -17,7 +17,9 @@ inline AppPromptState readAppPromptLocked() {
   state.active = appPromptState.active;
   state.displayGeneration = appPromptState.displayGeneration;
   state.heartbeatAt = appPromptState.heartbeatAt;
-  for (size_t index = 0; index < sizeof(state.text); ++index) state.text[index] = appPromptState.text[index];
+  if (state.active) {
+    for (size_t index = 0; index < sizeof(state.text); ++index) state.text[index] = appPromptState.text[index];
+  }
   return state;
 }
 
@@ -75,11 +77,19 @@ inline void recordAppPromptHeartbeat(const uint8_t *bytes, size_t length) {
 
 inline void processAppPromptSession() {
   portENTER_CRITICAL(&appPromptMux);
-  const unsigned long now = millis();
-  const AppPromptState state = readAppPromptLocked();
-  storeAppPromptLocked(b_ota || !b_ble_enabled
-    ? appPromptConnection(APP_PROMPT_NO_CONNECTION, now)
-    : appPromptExpire(state, now));
+  if (b_ota || !b_ble_enabled) {
+    const unsigned long now = millis();
+    if (appPromptState.connectionHandle != APP_PROMPT_NO_CONNECTION || appPromptState.active || appPromptState.cancelled) {
+      storeAppPromptLocked(appPromptConnection(APP_PROMPT_NO_CONNECTION, now));
+    } else {
+      appPromptState.heartbeatAt = now;
+    }
+  } else if (appPromptState.active) {
+    const unsigned long now = millis();
+    if (appPromptExpired(appPromptState, now)) {
+      storeAppPromptLocked(appPromptExpire(readAppPromptLocked(), now));
+    }
+  }
   portEXIT_CRITICAL(&appPromptMux);
 }
 

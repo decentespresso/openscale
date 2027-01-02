@@ -17,7 +17,7 @@ def main():
     accessPoint = block_after(radio, "void setupAP() {")
     reset = block_after((ROOT / "include/menu.h").read_text(encoding="utf-8"), "void resetWifi() {")
     save = block_after((ROOT / "src/wifi_setup.cpp").read_text(encoding="utf-8"),
-                       "bool saveCredentials(const String &ssid, const String &pass) {")
+                       "bool resetWifiCredentials() {")
     device = block_after((ROOT / "include/wifi_setup_routes.h").read_text(encoding="utf-8"),
                          "static bool wifiRequestDeviceAllowed(AsyncWebServerRequest *request) {")
     install = block_after((ROOT / "include/pull_ota.h").read_text(encoding="utf-8"),
@@ -52,7 +52,7 @@ unsigned long millis() { return clockMs; }
 void delay(unsigned long interval) { clockMs += interval; }
 uint32_t esp_random() { return 13; }
 TaskHandle_t xTaskGetCurrentTaskHandle() { return reinterpret_cast<void *>(1); }
-void portENTER_CRITICAL(int *mux) { assert(*mux == 0); *mux = 1; }
+void portENTER_CRITICAL(int *mux);
 void portEXIT_CRITICAL(int *mux) { assert(*mux == 1); *mux = 0; }
 SemaphoreHandle_t xSemaphoreCreateMutexStatic(int *storage) { return storage; }
 void xSemaphoreTake(int *, int) {}
@@ -72,6 +72,7 @@ int failedWrites = 0;
 String failedWriteKey;
 String failedReadKey;
 String failedPresenceKey;
+#include "test_wifi_nvs.h"
 bool pretendWrite = false;
 struct PowerLoss {};
 int storageWrites = 0, interruptAfterWrite = 0;
@@ -87,7 +88,7 @@ struct Preferences {
   }
   size_t getBytesLength(const char *key) { return blobs.count(key) ? blobs.at(key).size() : 0; }
   size_t getBytes(const char *key, void *output, size_t capacity) {
-    if (!blobs.count(key) || blobs.at(key).size() > capacity) return 0;
+    if (failedReadKey == key || !blobs.count(key) || blobs.at(key).size() > capacity) return 0;
     const auto &data = blobs.at(key);
     memcpy(output, data.data(), data.size());
     return data.size();
@@ -140,9 +141,10 @@ int stationStarts = 0, apStarts = 0;
 bool mdnsRunning = false;
 struct {
   int stationStatus = 0, currentMode = WIFI_AP;
+  int minSecurity = -1;
   int apStops = 0, radioStops = 0;
   bool disconnectOk = true, modeOk = true;
-  String stationSsid;
+  String stationSsid, stationPass;
   Ip ip;
   std::vector<Network> networks;
   int status() const { return stationStatus; }
@@ -163,9 +165,14 @@ struct {
   bool softAPdisconnect(bool) { ++apStops; return true; }
   bool softAPConfig(IPAddress, IPAddress, IPAddress) { return true; }
   bool softAP(const char *, const char *) { ++apStarts; return true; }
-  void setMinSecurity(int) {}
+  void setMinSecurity(int value) { minSecurity = value; }
   void setTxPower(int) {}
-  void begin(const char *ssid, const char *) { ++stationStarts; stationSsid = ssid; }
+  void begin(const char *ssid, const char *pass) {
+    assert(ssid != nullptr && pass != nullptr);
+    ++stationStarts;
+    stationSsid = ssid;
+    stationPass = pass;
+  }
   Ip localIP() const { return ip; }
   Ip softAPIP() const { return Ip{1}; }
   String SSID() const { return stationSsid; }
@@ -179,10 +186,11 @@ struct {
 portMUX_TYPE wifiSetupMux = 0;
 StaticSemaphore_t wifiRadioMutexStorage = 0, wifiSettingsMutexStorage = 0;
 SemaphoreHandle_t wifiRadioMutex = nullptr, wifiSettingsMutex = nullptr;
-volatile TaskHandle_t wifiWorkerTask = reinterpret_cast<void *>(1);
+volatile std::atomic<TaskHandle_t> wifiWorkerTask{reinterpret_cast<void *>(1)};
 volatile bool wifiWorkerStarting = false, wifiWorkerStartRequested = false;
-volatile bool wifiWorkerStopRequested = false, wifiOperationReserved = false;
-volatile bool b_wifiEnabled = true, b_ota = false;
+volatile std::atomic<bool> wifiWorkerStopRequested{false};
+volatile bool wifiOperationReserved = false;
+volatile std::atomic<bool> b_wifiEnabled{true}, b_ota{false};
 volatile WifiSetupRequest wifiPendingRequest;
 volatile WifiSetupStatus wifiSetupStatus;
 volatile WifiScanResult wifiScanResult;
@@ -197,9 +205,11 @@ static void mdnsWithdraw() { mdnsRunning = false; }
 @STATION_DECLARATION@ { @STATION@ }
 void setupAP() { @AP@ }
 #include "wifi_settings.cpp"
+std::string savedSsid(const WiFiParams &params) { return params.readCredentials().ssid; }
+std::string savedPass(const WiFiParams &params) { return params.readCredentials().pass; }
 #include "wifi_setup_control.cpp"
 #include "wifi_scan.cpp"
-bool saveCredentials(const String &ssid, const String &pass) { @SAVE@ }
+bool resetWifiCredentials() { @SAVE@ }
 String actionMessage, actionMessage2;
 int t_actionMessageDelay = 0, restartRequests = 0, menuMessages = 0;
 void menuActionMessageChanged() { ++menuMessages; }
@@ -275,25 +285,25 @@ void seedCredentials(bool legacyOnly, bool empty = false) {
   b_ota = false;
   params = WiFiParams{};
   params.init();
-  if (!legacyOnly) assert(params.saveCredentials("Old network", "old pass"));
+  if (!legacyOnly) assert(params.saveCredentials({1, "Old network", "old pass"}));
   storageWrites = 0;
 }
 
 void assertPreviousCredentials() {
-  assert(params.getSSID() == "Old network" && params.getPass() == "old pass");
+  assert(savedSsid(params) == "Old network" && savedPass(params) == "old pass");
   WiFiParams reloaded;
   reloaded.init();
-  assert(reloaded.getSSID() == "Old network" && reloaded.getPass() == "old pass");
+  assert(savedSsid(reloaded) == "Old network" && savedPass(reloaded) == "old pass");
   assert(strings.at("mdns_name") == "scale");
 }
 
 void testCredentialsSurviveStableDowngrade() {
   for (const bool legacyOnly : {false, true}) {
     seedCredentials(legacyOnly);
-    assert(params.saveCredentials("New network", "new pass"));
+    assert(params.saveCredentials({1, "New network", "new pass"}));
     WiFiParams reloaded;
     reloaded.init();
-    assert(reloaded.getSSID() == "New network" && reloaded.getPass() == "new pass");
+    assert(savedSsid(reloaded) == "New network" && savedPass(reloaded) == "new pass");
     Preferences stable;
     assert(stable.begin("wifi", true));
     assert(stable.getString("ssid", "") == "New network");
@@ -305,24 +315,10 @@ void testCredentialsSurviveStableDowngrade() {
     strings["pass"] = "stable pass";
     WiFiParams upgraded;
     upgraded.init();
-    assert(upgraded.getSSID() == "Stable network" && upgraded.getPass() == "stable pass");
-    assert(upgraded.saveCredentials("Next network", "next pass"));
+    assert(savedSsid(upgraded) == "Stable network" && savedPass(upgraded) == "stable pass");
+    assert(upgraded.saveCredentials({1, "Next network", "next pass"}));
     assert(strings.at("ssid") == "Next network" && strings.at("pass") == "next pass");
   }
-}
-
-void testFreshProvisioningAndOpenNetwork() {
-  seedCredentials(true, true);
-  assert(params.saveCredentials("Open network", ""));
-  assert(strings.at("ssid") == "Open network" && strings.at("pass").empty());
-  assert(params.prepareLegacyDowngrade());
-  WiFiParams reloaded;
-  reloaded.init();
-  assert(reloaded.getSSID() == "Open network" && reloaded.getPass().empty());
-  assert(reloaded.saveCredentials("", ""));
-  assert(reloaded.prepareLegacyDowngrade());
-  assert(!strings.count("ssid") && !strings.count("pass") && !blobs.count("credentials"));
-  assert(strings.at("mdns_name") == "scale");
 }
 
 void testCredentialWriteFailures() {
@@ -332,7 +328,7 @@ void testCredentialWriteFailures() {
         seedCredentials(legacyOnly);
         failedWriteKey = key;
         pretendWrite = pretend;
-        assert(!params.saveCredentials("New network", "new pass"));
+        assert(!params.saveCredentials({1, "New network", "new pass"}));
         assertPreviousCredentials();
         assert(strings.at("ssid") == "Old network" && strings.at("pass") == "old pass");
       }
@@ -344,13 +340,15 @@ void testLegacyCredentialReadFailures() {
   for (const char *key : {"ssid", "pass"}) {
     for (const char *password : {"", "network password"}) {
       seedCredentials(false);
-      assert(params.saveCredentials("Network", password));
+      WifiCredentials candidate{1, "Network"};
+      strcpy(candidate.pass, password);
+      assert(params.saveCredentials(candidate));
       strings[key] = "Stale value";
       failedReadKey = key;
       assert(!params.prepareLegacyDowngrade());
       assert(blobs.count("credentials"));
-      assert(!params.saveCredentials("Other network", ""));
-      assert(params.getSSID() == "Network" && params.getPass() == password);
+      assert(!params.saveCredentials({1, "Other network", ""}));
+      assert(savedSsid(params) == "Network" && savedPass(params) == password);
       failedReadKey.clear();
       assert(params.prepareLegacyDowngrade());
       assert(!blobs.count("credentials"));
@@ -369,7 +367,7 @@ void testLegacyPreparationRequiresBlobRemoval() {
     strings["pass"] = "stable password";
     WiFiParams reloaded;
     reloaded.init();
-    assert(reloaded.getSSID() == "Stable network" && reloaded.getPass() == "stable password");
+    assert(savedSsid(reloaded) == "Stable network" && savedPass(reloaded) == "stable password");
   }
 }
 
@@ -393,23 +391,23 @@ void testLegacyCredentialSentinelCollision() {
 void testInterruptedCredentialWrites() {
   for (const int source : {0, 1, 2}) {
     seedCredentials(source != 0, source == 2);
-    assert(params.saveCredentials("New network", "new pass"));
+    assert(params.saveCredentials({1, "New network", "new pass"}));
     const int writeCount = storageWrites;
     for (int interrupted = 1; interrupted <= writeCount; ++interrupted) {
       seedCredentials(source != 0, source == 2);
       interruptAfterWrite = interrupted;
       bool lostPower = false;
-      try { params.saveCredentials("New network", "new pass"); }
+      try { params.saveCredentials({1, "New network", "new pass"}); }
       catch (const PowerLoss &) { lostPower = true; }
       assert(lostPower);
       interruptAfterWrite = 0;
       WiFiParams reloaded;
       reloaded.init();
-      const bool savedNew = reloaded.getSSID() == "New network";
-      assert(savedNew || reloaded.getSSID() == (source == 2 ? "" : "Old network"));
-      assert(reloaded.getPass() == (savedNew ? "new pass" : source == 2 ? "" : "old pass"));
+      const bool savedNew = savedSsid(reloaded) == "New network";
+      assert(savedNew || savedSsid(reloaded) == (source == 2 ? "" : "Old network"));
+      assert(savedPass(reloaded) == (savedNew ? "new pass" : source == 2 ? "" : "old pass"));
       if (reloaded.hasCredentials()) {
-        assert(strings.at("ssid") == reloaded.getSSID() && strings.at("pass") == reloaded.getPass());
+        assert(strings.at("ssid") == savedSsid(reloaded) && strings.at("pass") == savedPass(reloaded));
       } else {
         assert(!strings.count("ssid") && !strings.count("pass"));
       }
@@ -421,13 +419,13 @@ void testInterruptedCredentialWrites() {
 void testInterruptedCredentialReset() {
   for (const bool legacyOnly : {false, true}) {
     seedCredentials(legacyOnly);
-    assert(params.saveCredentials("", ""));
+    assert(params.saveCredentials({}));
     const int writeCount = storageWrites;
     for (int interrupted = 1; interrupted <= writeCount; ++interrupted) {
       seedCredentials(legacyOnly);
       interruptAfterWrite = interrupted;
       bool lostPower = false;
-      try { params.saveCredentials("", ""); }
+      try { params.saveCredentials({}); }
       catch (const PowerLoss &) { lostPower = true; }
       assert(lostPower);
       interruptAfterWrite = 0;
@@ -437,7 +435,7 @@ void testInterruptedCredentialReset() {
         assertPreviousCredentials();
         assert(strings.at("ssid") == "Old network" && strings.at("pass") == "old pass");
       } else {
-        assert(reloaded.getPass().empty() && !strings.count("ssid") && !strings.count("pass"));
+        assert(savedPass(reloaded).empty() && !strings.count("ssid") && !strings.count("pass"));
       }
       assert(strings.at("mdns_name") == "scale");
     }
@@ -447,20 +445,20 @@ void testInterruptedCredentialReset() {
 void testFailedCredentialRestoreBlocksDowngrade() {
   seedCredentials(false);
   failAfterWrites = 2;
-  assert(!params.saveCredentials("New network", "new pass"));
+  assert(!params.saveCredentials({1, "New network", "new pass"}));
   assert(!params.prepareLegacyDowngrade() && blobs.count("credentials"));
-  assert(params.getSSID() == "Old network" && params.getPass() == "old pass");
+  assert(savedSsid(params) == "Old network" && savedPass(params) == "old pass");
   failAfterWrites = -1;
   WiFiParams reloaded;
   reloaded.init();
-  assert(reloaded.getSSID() == "Old network" && reloaded.getPass() == "old pass");
+  assert(savedSsid(reloaded) == "Old network" && savedPass(reloaded) == "old pass");
   assert(strings.at("ssid") == "Old network" && strings.at("pass") == "old pass");
 }
 
 void testInterruptedLegacyPreparation() {
   for (int interrupted = 1; interrupted <= 3; ++interrupted) {
     seedCredentials(false);
-    assert(params.saveCredentials("New network", "new pass"));
+    assert(params.saveCredentials({1, "New network", "new pass"}));
     strings["ssid"] = "Stale network";
     strings["pass"] = "stale pass";
     storageWrites = 0;
@@ -472,7 +470,7 @@ void testInterruptedLegacyPreparation() {
     interruptAfterWrite = 0;
     WiFiParams reloaded;
     reloaded.init();
-    assert(reloaded.getSSID() == "New network" && reloaded.getPass() == "new pass");
+    assert(savedSsid(reloaded) == "New network" && savedPass(reloaded) == "new pass");
     assert(strings.at("ssid") == "New network" && strings.at("pass") == "new pass");
     assert(strings.at("mdns_name") == "scale");
   }
@@ -487,7 +485,7 @@ void testLegacyOtaStorageGate() {
   for (const bool legacyRollback : {false, true}) {
     for (const bool pretend : {false, true}) {
       seedCredentials(false);
-      assert(params.saveCredentials("New network", "new pass"));
+      assert(params.saveCredentials({1, "New network", "new pass"}));
       PullOtaManifest manifest, rollback;
       manifest.version = legacyRollback ? "3.1.15" : "3.1.14";
       rollback.version = legacyRollback ? "3.1.14" : "3.1.15";
@@ -504,7 +502,7 @@ void testLegacyOtaStorageGate() {
       assert(!blobs.count("credentials"));
       WiFiParams reloaded;
       reloaded.init();
-      assert(reloaded.getSSID() == "New network" && reloaded.getPass() == "new pass");
+      assert(savedSsid(reloaded) == "New network" && savedPass(reloaded) == "new pass");
     }
   }
   seedCredentials(false);
@@ -540,23 +538,23 @@ void testCredentialResetFailures() {
         seedCredentials(legacyOnly);
         failedRemoval = key;
         pretendRemoval = pretend;
-        assert(!params.saveCredentials("", ""));
+        assert(!params.saveCredentials({}));
         assert(strings.count(key) == 1);
         assertPreviousCredentials();
       }
     }
     seedCredentials(legacyOnly);
-    assert(params.saveCredentials("", ""));
+    assert(params.saveCredentials({}));
     assert(!params.hasCredentials() && !strings.count("ssid") && !strings.count("pass"));
     assert(strings.at("mdns_name") == "scale");
     WiFiParams reloaded;
     reloaded.init();
     assert(!reloaded.hasCredentials());
-    assert(params.saveCredentials("", ""));
+    assert(params.saveCredentials({}));
   }
   seedCredentials(false);
   failedWrites = 1;
-  assert(!params.saveCredentials("New network", "new pass"));
+  assert(!params.saveCredentials({1, "New network", "new pass"}));
   assertPreviousCredentials();
   seedCredentials(false);
   failedRemoval = "pass";
@@ -619,10 +617,10 @@ void testFailedOledResetPreservesActiveSwitch() {
   clockMs += 3000;
   wifiProcessSetup();
   assert(!wifiSetupBusy() && wifiSetupRuntime.change.phase == WifiSwitchPhase::Succeeded);
-  assert(params.getSSID() == "New network" && WiFi.stationSsid == "New network");
+  assert(savedSsid(params) == "New network" && WiFi.stationSsid == "New network");
   WiFiParams reloaded;
   reloaded.init();
-  assert(reloaded.getSSID() == "New network");
+  assert(savedSsid(reloaded) == "New network");
   resetWifi();
   assert(actionMessage == "WiFi Reset" && restartRequests == 1);
   assert(!params.hasCredentials());
@@ -752,7 +750,6 @@ int main() {
   testSetupApRecoveryRetryReleasesReservation();
   testFailedDisconnectWithdrawsBeforeRadioReset();
   testCredentialsSurviveStableDowngrade();
-  testFreshProvisioningAndOpenNetwork();
   testCredentialWriteFailures();
   testLegacyCredentialReadFailures();
   testLegacyPreparationRequiresBlobRemoval();
@@ -769,6 +766,9 @@ int main() {
   testFailedOledResetPreservesActiveSwitch();
   testFailedHttpResetKeepsRecoveryTimer();
   testDhcpRecoveryInvalidatesStability();
+  testUnreadableLegacyPasswordIsNotEmpty();
+  testCredentialReadErrorsBlockOta();
+  testFreshProvisioningAndOpenNetwork();
 }
 '''.replace("@RESET@", reset).replace("@SAVE@", save).replace("@DEVICE@", device).replace("@INSTALL@", install) \
         .replace("@STATION_DECLARATION@", stationDeclaration).replace("@STATION@", station).replace("@AP@", accessPoint)
@@ -776,7 +776,7 @@ int main() {
     assert compiler, "g++ is required"
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
-        for name in ("Arduino.h", "Preferences.h", "WiFi.h", "esp_random.h", "esp_wifi.h"):
+        for name in ("Arduino.h", "Preferences.h", "WiFi.h", "esp_random.h", "esp_wifi.h", "nvs.h"):
             (root / name).write_text("", encoding="utf-8")
         (root / "hds_features.h").write_text("#define HDS_FEATURE_WIFI 1\n", encoding="utf-8")
         cpp, binary = root / "wifi.cpp", root / "wifi.exe"

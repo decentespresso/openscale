@@ -76,7 +76,8 @@ def main():
     assert "loaded.rollbackAsset.url, loaded.rollbackCombinationHash" in pull_ota
     assert '#define HDS_CUSTOM_BUILD_COMBINATION_HASH ""' in pull_ota
     assert "HDS_OTA_TASK_STACK_BYTES = 24576" in pull_ota
-    current_hash = function_body(pull_ota, "String pullOtaCurrentCombinationHash()")
+    manifest = require("include/pull_ota_manifest.h", "String pullOtaCurrentCombinationHash()")
+    current_hash = function_body(manifest, "String pullOtaCurrentCombinationHash()")
     assert "HDS_CUSTOM_BUILD_COMBINATION_HASH" in current_hash
     assert 'return pullOtaShaLooksValid(combinationHash) ? combinationHash : "";' in current_hash
     run = function_body(header, "void customBuildRun(bool interactive = true)")
@@ -164,7 +165,7 @@ def main():
     assert '"Relink", customBuildRelinkMenu' in menu
     assert "getMenuSize(connectionsMenu) - (customBuildRelinkAvailable() ? 0 : 1)" in menu
     assert menu.count("currentMenuSize = connectionsMenuSize();") == 2
-    require("src/hds.ino", '#include "custom_build_ota.h"')
+    require("src/hds.ino", '#include "custom_build_ota.h"\n#elif HDS_CUSTOM_BUILD\n#include "custom_ota_public_key.h"\n#endif')
     require(".github/workflows/custom-build.yml", "HDS_CUSTOM_OTA_SIGNING_KEY_PEM")
     release = require(".github/workflows/release.yml", "python tools/write_custom_ota_public_key_header.py")
     assert "HDS_CUSTOM_OTA_SIGNING_KEY_PEM" not in release

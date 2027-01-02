@@ -75,7 +75,7 @@ function makeDrsHistory() {
     };
   }
 
-  async function save(shot, traceId, name = '') {
+  async function save(shot, traceId, name = '', recipeId) {
     if (typeof traceId !== 'string' || !traceId || traceId.length > 128) {
       throw new Error('Invalid shot trace ID');
     }
@@ -85,6 +85,7 @@ function makeDrsHistory() {
     const summary = {
       traceId,
       name: shotName(name),
+      ...(recipeId !== undefined && { recipeId }),
       savedAt: Date.now(),
       mode: shot.mode,
       weight: shot.result.weight_g,
@@ -130,9 +131,27 @@ function makeDrsHistory() {
     });
   }
 
+  async function remove(key) {
+    if (!Number.isSafeInteger(key) || key < 1) throw new TypeError('Invalid shot key');
+    return writeTo([summaryStore, traceStore], (transaction, setResult) => {
+      const summaries = transaction.objectStore(summaryStore);
+      const request = summaries.getKey(key);
+      request.onsuccess = () => {
+        if (request.result === undefined) {
+          setResult(false);
+          return;
+        }
+        summaries.delete(key);
+        transaction.objectStore(traceStore).delete(key);
+        setResult(true);
+      };
+    });
+  }
+
   return {
     save,
     rename,
+    remove,
     find(traceId) {
       return readFrom(summaryStore, store => store.index('traceId').get(traceId));
     },

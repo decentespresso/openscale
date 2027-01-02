@@ -4,13 +4,14 @@ import subprocess
 import tempfile
 
 from test_usb_text_actions_contract import block_after
+from test_pull_ota_contract import PULL_OTA_HEADER, source_text
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def main():
-    ota = (ROOT / "include/pull_ota.h").read_text(encoding="utf-8")
+    ota = source_text(PULL_OTA_HEADER)
     selection = block_after(ota, "void pullOtaBuildSelectableReleases(")
     custom = block_after((ROOT / "include/custom_build_ota.h").read_text(encoding="utf-8"),
                          "void customBuildRun(bool interactive = true) {")
@@ -26,8 +27,9 @@ def main():
 
 using String = std::string;
 constexpr uint8_t HDS_OTA_MAX_RELEASE_CHOICES = 10;
+constexpr const char *HDS_OTA_MIN_INSTALL_VERSION = "3.1.13";
 struct PullOtaManifest {
-  String version;
+  String version, minFrom;
   struct { bool present = false; } littlefs;
   int forwardRecoveryVersion = 0, firmware = 0;
 };
@@ -53,6 +55,7 @@ struct Probe {
 };
 const String hashA(64, 'a'), hashB(64, 'b');
 String currentVersion, currentHash;
+String assignedVersion, assignedMinFrom;
 std::atomic<bool> filesystemRecoveryActive{false};
 CustomBuildAssignment assignment;
 Probe probe;
@@ -71,6 +74,10 @@ String pullOtaCurrentCombinationHash() { return currentHash; }
 int pullOtaCompareVersions(const String &left, const String &right) {
   return pullOtaCompareVersionPrefixes(left.c_str(), right.c_str());
 }
+bool pullOtaTryCompareVersions(const String &left, const String &right, int &order) {
+  return pullOtaTryCompareVersionPrefixes(left.c_str(), right.c_str(), order);
+}
+bool pullOtaReleaseCanRunFromCurrent(const PullOtaManifest &manifest) { @ELIGIBLE@ }
 void pullOtaBuildSelectableReleases(const PullOtaReleaseList &catalog,
                                   PullOtaReleaseSelection &selection) { @SELECTION@ }
 
@@ -99,11 +106,12 @@ void customBuildHashPrefix(const String &hash, char output[9]) {
 bool customBuildFetchManifest(const String &hash, PullOtaManifest &manifest) {
   ++probe.customFetches;
   assert(hash == assignment.combinationHash || hash == currentHash);
-  manifest.version = "3.1.14-custom";
+  manifest.version = hash == assignment.combinationHash ? assignedVersion : currentVersion;
+  manifest.minFrom = hash == assignment.combinationHash ? assignedMinFrom : "3.1.13";
   manifest.littlefs.present = true;
   return signatureValid && (hash != currentHash || rollbackAvailable);
 }
-bool customBuildConfirmInstall(const PullOtaManifest &, const String &) { return confirmInstall; }
+bool customBuildConfirmInstall(const PullOtaManifest &, const String &) { ++probe.confirms; return confirmInstall; }
 bool pullOtaFetchCurrentReleaseManifest(PullOtaManifest &manifest) {
   ++probe.officialFetches;
   manifest.version = currentVersion;
@@ -162,6 +170,8 @@ void pullOtaRunUpdate(const PullOtaTargetVersion &target) { @RUN@ }
 void resetProbe(const String &version, const String &hash = "") {
   currentVersion = version;
   currentHash = hash;
+  assignedVersion = "3.1.14-custom";
+  assignedMinFrom = "3.1.13";
   filesystemRecoveryActive.store(false);
   assignment = CustomBuildAssignment{};
   assignment.combinationHash = hashB;
@@ -249,6 +259,29 @@ void testCustomCombinationIdentity() {
   assert(probe.installs == 1 && probe.targetHash == hashB && probe.rollbackHash == hashB);
 }
 
+void testCustomVersionFloors() {
+  for (const bool interactive : {false, true}) {
+    for (const char *running : {"", "3.1.14", "3.1.14-main-custom"}) {
+      resetProbe(running);
+      assignedVersion = "3.1.16-custom";
+      assignedMinFrom = "3.1.15";
+      customBuildRun(interactive);
+      assert(probe.installs == 0 && probe.streams == 0 && probe.reboots == 0);
+      assert(probe.customFetches == 1 && probe.officialFetches == 0 && probe.confirms == 0);
+      assert(probe.legacyPreparations == 0 && probe.message == "Version unsupported");
+    }
+    resetProbe("3.1.15");
+    assignedVersion = "3.1.12-custom";
+    customBuildRun(interactive);
+    assert(probe.installs == 0 && probe.confirms == 0 && probe.message == "Version unsupported");
+    resetProbe("3.1.15-main-custom", hashA);
+    assignedVersion = "3.1.15-custom";
+    assignedMinFrom = "3.1.15";
+    customBuildRun(interactive);
+    assert(probe.installs == 1 && probe.confirms == int(interactive) && probe.rollbackHash == hashA);
+  }
+}
+
 void testAssignmentGuards() {
   resetProbe("3.1.14");
   signatureValid = false;
@@ -321,12 +354,14 @@ int main() {
   testReleaseSelection();
   testOfficialToSameVersionCustom();
   testCustomCombinationIdentity();
+  testCustomVersionFloors();
   testAssignmentGuards();
   testCustomToSameVersionOfficial();
   testOfficialRunGuards();
 }
 '''.replace("@SELECTION@", selection).replace("@CUSTOM@", custom)
     for marker, signature in (
+        ("@ELIGIBLE@", "bool pullOtaReleaseCanRunFromCurrent("),
         ("@INSTALL@", "bool pullOtaInstall("),
         ("@NEWER@", "bool pullOtaHasNewerRelease("),
         ("@TARGET@", "bool pullOtaFindTargetRelease("),

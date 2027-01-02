@@ -80,8 +80,10 @@ class WakeOnWeightContractTests(unittest.TestCase):
                         POWER.index("scale.powerDown();"))
         self.assertLess(POWER.index("esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER)"),
                         POWER.index("wowArmSleepTimer();"))
-        self.assertLess(POWER.index("wowArmSleepTimer();"),
-                        POWER.index("esp_sleep_enable_ext1_wakeup_io"))
+        self.assertLess(POWER.index("esp_sleep_enable_ext1_wakeup_io"),
+                        POWER.index("stopScalePeripheralsForSleep();"))
+        self.assertLess(POWER.index("esp_sleep_enable_ext1_wakeup_io"),
+                        POWER.index("wowArmSleepTimer();"))
 
     def test_deep_sleep_call_sites(self):
         for name, text in (("POWER", POWER), ("WOW", WOW)):
@@ -112,14 +114,15 @@ class WakeOnWeightContractTests(unittest.TestCase):
         self.assertIn("getCpuFrequencyMhz()", micro)
         self.assertIn("wowSetCpuFrequencyMhz(bootFreqMhz)", micro)
         self.assertIn("ESP_SLEEP_WAKEUP_TIMER", micro)
-        self.assertIn("WOW_RTC_MAGIC", micro)
+        self.assertIn("wowSessionValid()", micro)
+        self.assertIn("WOW_RTC_MAGIC", body(WOW_ADS, "static bool wowSessionValid()"))
         self.assertIn("gpio_hold_dis", micro)
         self.assertIn("gpio_deep_sleep_hold_dis()", micro)
         self.assertIn("digitalWrite(PWR_CTRL, HIGH)", micro)
         self.assertIn("wowAdc.begin()", micro)
         self.assertIn("wowAdc.powerDown()", micro)
         self.assertIn("!outOfRange", micro)
-        self.assertIn("esp_sleep_enable_timer_wakeup(wowRtc.intervalUs)", micro)
+        self.assertIn("wowArmSleepTimer();", micro)
 
     def test_boot_interceptor_slots_in_setup(self):
         setup = body(FIRMWARE, "void setup()")
@@ -191,7 +194,7 @@ class WakeOnWeightContractTests(unittest.TestCase):
         self.assertIn("defaults to off", DOCS)
 
     def test_button_polling_and_latched_boot(self):
-        configure = body(POWER, "void configureWakePinForDeepSleep(")
+        configure = body(POWER, "bool configureWakePinForDeepSleep(")
         self.assertLess(configure.index("rtc_gpio_hold_dis(pin)"), configure.index("rtc_gpio_init(pin)"))
         for signature in ("static bool wowWaitForRail()", "static bool wowReadWakeSamples("):
             self.assertIn("wowPhysicalWakeRequested()", body(WOW_ADS, signature))
@@ -214,7 +217,7 @@ class WakeOnWeightContractTests(unittest.TestCase):
         self.assertNotIn("WOW_MAX_FAILURES", WOW)
         self.assertNotIn("consecutiveFailures", WOW)
         self.assertNotIn("consecutiveFailures", PARAMETER)
-        self.assertIn("if (wowRtc.armed) esp_sleep_enable_timer_wakeup", WOW)
+        self.assertIn("wowSessionValid() && esp_sleep_enable_timer_wakeup(wowRtc.intervalUs) == ESP_OK", WOW)
         self.assertIn('"Sleep 2s", "Sleep 3s", "Sleep 4s"', MENU)
         self.assertIn("sleep intervals", DOCS)
         self.assertIn("no fixed session time limit", DOCS)

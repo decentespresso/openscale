@@ -76,10 +76,10 @@ enum GrinderTcpResponseKind {
 };
 
 struct GrinderTcpResponse {
-  GrinderTcpResponseKind kind;
-  char plugMac[18];
-  bool relayOn;
-  char reason[24];
+  GrinderTcpResponseKind kind = GRINDER_TCP_RESPONSE_INVALID;
+  char plugMac[18] = {};
+  bool relayOn = false;
+  char reason[24] = {};
 };
 
 static inline bool grinderIsUpperHex(char value) {
@@ -103,13 +103,6 @@ static inline bool grinderIsMac(const char *value) {
   return true;
 }
 
-static inline void grinderClearResponse(GrinderTcpResponse *response) {
-  response->kind = GRINDER_TCP_RESPONSE_INVALID;
-  response->plugMac[0] = 0;
-  response->relayOn = false;
-  response->reason[0] = 0;
-}
-
 static inline bool grinderCopyReason(char *output, size_t outputSize, const char *input) {
   if (output == nullptr || outputSize == 0 || input == nullptr || input[0] == 0) {
     return false;
@@ -128,11 +121,11 @@ static inline bool grinderCopyReason(char *output, size_t outputSize, const char
   return true;
 }
 
-static inline bool grinderCopyMac(char *output, const char *input) {
+static inline bool grinderCopyMac(char (&output)[18], const char *input) {
   if (!grinderIsMac(input)) {
     return false;
   }
-  memcpy(output, input, 18);
+  memcpy(output, input, sizeof(output));
   return true;
 }
 
@@ -153,7 +146,7 @@ static inline bool grinderIsMacPrefix(const char *value) {
   return true;
 }
 
-static inline bool grinderCopyMacPrefix(char *output, const char *input) {
+static inline bool grinderCopyMacPrefix(char (&output)[18], const char *input) {
   if (!grinderIsMacPrefix(input)) {
     return false;
   }
@@ -237,22 +230,16 @@ static inline bool grinderParseErrResponse(const char *line, GrinderTcpResponse 
 }
 
 static inline bool grinderParseResponse(const char *line, GrinderTcpResponse *response) {
-  if (line == nullptr || response == nullptr) {
+  if (response == nullptr) {
     return false;
   }
-  grinderClearResponse(response);
-  if (grinderParseOkResponse(line, response)) {
+  *response = {};
+  if (grinderParseOkResponse(line, response) ||
+      grinderParseBusyResponse(line, response) ||
+      grinderParseErrResponse(line, response)) {
     return true;
   }
-  grinderClearResponse(response);
-  if (grinderParseBusyResponse(line, response)) {
-    return true;
-  }
-  grinderClearResponse(response);
-  if (grinderParseErrResponse(line, response)) {
-    return true;
-  }
-  grinderClearResponse(response);
+  *response = {};
   return false;
 }
 

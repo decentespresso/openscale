@@ -17,13 +17,21 @@ PORTAL_DECLARATION = re.compile(r"(?<=extern const uint8_t ELEGANT_HTML\[)\d+(?=
 
 
 def patchedHtml(html):
+    script = Path("tools/elegant_littlefs.js").read_bytes().replace(b"\r\n", b"\n")
+    changes = PORTAL_CHANGES + (
+        (b"LittleFS / SPIFFS", b"App files (littlefs.bin)"),
+        (b"N(l[0])", b'return document.getElementById("otaMode").value==="fs"?uploadAppFiles(l[0]):N(l[0])'),
+        (b"window.resetView=G;", b"window.resetView=G;\n" + script),
+    )
     original = html
-    for before, after in PORTAL_CHANGES:
+    for before, after in changes:
         original = original.replace(after, before, 1)
     if hashlib.sha256(original).hexdigest() != ORIGINAL_HTML_SHA256:
         raise ValueError("Expected the pinned ElegantOTA 3.1.7 browser portal")
     patched = original
-    for before, after in PORTAL_CHANGES:
+    for before, after in changes:
+        if original.count(before) != 1:
+            raise ValueError(f"Expected a unique portal marker: {before!r}")
         patched = patched.replace(before, after, 1)
     return patched
 

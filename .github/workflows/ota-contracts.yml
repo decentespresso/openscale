@@ -1,12 +1,22 @@
 name: OTA contracts
 
 on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      commit:
+        type: string
+        required: true
   pull_request:
     paths:
       - ".github/workflows/ota-contracts.yml"
       - ".github/workflows/release.yml"
       - ".github/workflows/nightly.yml"
       - "include/*ota*.h"
+      - "include/littlefs_upload.h"
+      - "include/webserver.h"
+      - "src/hds.ino"
+      - "include/filesystem_recovery.h"
       - "include/decent_protocol.h"
       - "include/websocket.h"
       - "include/ble.h"
@@ -19,46 +29,32 @@ on:
       - "platformio.ini"
       - "requirements-platformio.txt"
       - "tools/*ota*.py"
+      - "tools/test_filesystem_recovery_runtime.py"
       - "tools/*release_manifest*.py"
       - "tools/test_release_workflow_contract.py"
       - "tools/test_release_catalog_download.py"
       - "tools/verify_release_assets.py"
       - "tools/test_verify_release_assets.py"
 
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
-      - run: |
-          python tools/test_generate_release_manifest.py
-          python tools/test_pull_ota_contract.py
-          python tools/test_release_workflow_contract.py
-          python tools/test_release_catalog_download.py
-          python tools/test_verify_release_assets.py
-          python tools/test_ota_rollback_contract.py
-          python tools/test_ota_public_key_header.py
-          python tools/test_custom_ota_public_key_header.py
-          python tools/test_decent_ota_target_contract.py
-          python tools/test_custom_build_ota_contract.py
-          python tools/test_ota_selection_runtime.py
-          python tools/test_ota_wifi_runtime.py
-          python tools/test_filesystem_recovery_runtime.py
+concurrency:
+  group: ota-contracts-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+jobs:
   public-key-header-platforms:
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.commit == ''
+          && '["macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"

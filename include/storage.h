@@ -2,10 +2,11 @@
 #define STORAGE_H
 
 #include <Arduino.h>
-#include <EEPROM.h>
 #include <Preferences.h>
 #include <nvs.h>
 #include <math.h>
+#include <memory>
+#include <new>
 #include <string.h>
 #include "calibration_validation.h"
 #include "config.h"
@@ -54,6 +55,7 @@ constexpr const char *KEY_TAP_TARE = "tap_tare";
 constexpr const char *KEY_TAP_TIMER = "tap_timer";
 
 constexpr size_t LEGACY_EEPROM_BYTES = 512;
+constexpr size_t LEGACY_NVS_PARTITION_BYTES = 0x5000;
 constexpr size_t LEGACY_CAL1_ADDRESS = 0;
 constexpr size_t LEGACY_CONTAINER_ADDRESS = LEGACY_CAL1_ADDRESS + sizeof(float);
 constexpr size_t LEGACY_MODE_ADDRESS = LEGACY_CONTAINER_ADDRESS + sizeof(float);
@@ -86,6 +88,14 @@ inline float storageBatteryCalibrationDefault() {
 #endif
 }
 
+inline bool isValidBatteryCalibration(float factor) {
+#ifdef V7_2
+  return isfinite(factor) && factor >= 1.4f && factor <= 1.8f;
+#else
+  return isfinite(factor) && factor >= 0.9f && factor <= 1.3f;
+#endif
+}
+
 inline bool storagePutFloat(const char *key, float value) {
   return settingsPreferences.putFloat(key, value) == sizeof(float);
 }
@@ -104,29 +114,59 @@ inline bool storagePutString(const char *key, const String &value) {
          settingsPreferences.getString(key, "\x01") == value;
 }
 
-inline float storageGetFloat(const char *key, float defaultValue) {
-  return settingsPreferences.getFloat(key, defaultValue);
+inline bool storageReadFloat(const char *key, float &value) {
+  float stored;
+  if (settingsPreferences.getBytes(key, &stored, sizeof(stored)) != sizeof(stored)) return false;
+  value = stored;
+  return true;
 }
 
-inline bool storageReadCalibration(float &factor) {
-  return settingsPreferences.getBytes(KEY_CAL1, &factor, sizeof(factor)) == sizeof(factor);
+inline float storageGetFloat(const char *key, float defaultValue) {
+  float value;
+  return storageReadFloat(key, value) && isfinite(value) ? value : defaultValue;
+}
+
+inline CalibrationRejectReason storageLoadCalibration(float &factor) {
+  factor = CALIBRATION_VALUE_DEFAULT;
+  float stored;
+  if (!storageReadFloat(KEY_CAL1, stored)) return CAL_REJECT_STORAGE;
+  if (!isfinite(stored) || fabsf(stored) < CALIBRATION_VALUE_MIN_ABS) return CAL_REJECT_FACTOR_NEAR_ZERO;
+  if (fabsf(stored) > CALIBRATION_VALUE_MAX_ABS) return CAL_REJECT_FACTOR_TOO_LARGE;
+  if (!calibrationFactorSignAllowed(stored)) return CAL_REJECT_FACTOR_SIGN;
+  factor = stored;
+  return CAL_REJECT_NONE;
+}
+
+inline CalibrationRejectReason storageSaveVerifiedFloat(const char *key, float value) {
+  float previous;
+  if (!isfinite(value) || !storageReadFloat(key, previous)) {
+    return CAL_REJECT_STORAGE;
+  }
+  if (previous == value) return CAL_REJECT_NONE;
+  const bool written = storagePutFloat(key, value);
+  float current;
+  if (storageReadFloat(key, current)) {
+    if (written && current == value) return CAL_REJECT_NONE;
+    if (memcmp(&current, &previous, sizeof(previous)) == 0) return CAL_REJECT_STORAGE;
+  }
+  storagePutFloat(key, previous);
+  return storageReadFloat(key, current) && memcmp(&current, &previous, sizeof(previous)) == 0
+      ? CAL_REJECT_STORAGE : CAL_REJECT_STORAGE_UNCERTAIN;
 }
 
 inline CalibrationRejectReason storageSaveCalibration(float factor) {
-  float previous;
-  if (!isValidCalibrationValue(factor) || !storageReadCalibration(previous)) {
-    return CAL_REJECT_STORAGE;
-  }
-  if (previous == factor) return CAL_REJECT_NONE;
-  const bool written = storagePutFloat(KEY_CAL1, factor);
-  float current;
-  if (storageReadCalibration(current)) {
-    if (written && current == factor) return CAL_REJECT_NONE;
-    if (memcmp(&current, &previous, sizeof(previous)) == 0) return CAL_REJECT_STORAGE;
-  }
-  storagePutFloat(KEY_CAL1, previous);
-  return storageReadCalibration(current) && memcmp(&current, &previous, sizeof(previous)) == 0
-      ? CAL_REJECT_STORAGE : CAL_REJECT_STORAGE_UNCERTAIN;
+  return isValidCalibrationValue(factor) ? storageSaveVerifiedFloat(KEY_CAL1, factor)
+                                         : CAL_REJECT_STORAGE;
+}
+
+inline CalibrationRejectReason storageSaveBatteryCalibration(float reference, float measured,
+                                                              float &activeFactor) {
+  if (!isfinite(reference) || !isfinite(measured) || measured <= 0.0f) return CAL_REJECT_ADC_RANGE;
+  const float factor = reference / measured;
+  if (!isValidBatteryCalibration(factor)) return CAL_REJECT_ADC_RANGE;
+  const CalibrationRejectReason result = storageSaveVerifiedFloat(KEY_BAT_CAL, factor);
+  if (result == CAL_REJECT_NONE) activeFactor = factor;
+  return result;
 }
 
 inline int storageGetInt(const char *key, int defaultValue) {
@@ -134,7 +174,8 @@ inline int storageGetInt(const char *key, int defaultValue) {
 }
 
 inline bool storageGetBool(const char *key, bool defaultValue) {
-  return settingsPreferences.getBool(key, defaultValue);
+  const uint8_t stored = settingsPreferences.getUChar(key, 2);
+  return stored <= 1 ? stored == 1 : defaultValue;
 }
 
 inline uint8_t storageGetResealState() {
@@ -213,20 +254,28 @@ inline String storageGetString(const char *key, const String &defaultValue) {
   return settingsPreferences.getString(key, defaultValue);
 }
 
+inline bool storageConfirmMissing(const char *key) {
+  nvs_handle_t handle;
+  if (nvs_open(STORAGE_NAMESPACE, NVS_READONLY, &handle) != ESP_OK) return false;
+  const esp_err_t result = nvs_find_key(handle, key, nullptr);
+  nvs_close(handle);
+  return result == ESP_ERR_NVS_NOT_FOUND;
+}
+
 inline bool storageEnsureFloat(const char *key, float value) {
-  return settingsPreferences.isKey(key) || storagePutFloat(key, value);
+  return settingsPreferences.isKey(key) || (storageConfirmMissing(key) && storagePutFloat(key, value));
 }
 
 inline bool storageEnsureInt(const char *key, int value) {
-  return settingsPreferences.isKey(key) || storagePutInt(key, value);
+  return settingsPreferences.isKey(key) || (storageConfirmMissing(key) && storagePutInt(key, value));
 }
 
 inline bool storageEnsureBool(const char *key, bool value) {
-  return settingsPreferences.isKey(key) || storagePutBool(key, value);
+  return settingsPreferences.isKey(key) || (storageConfirmMissing(key) && storagePutBool(key, value));
 }
 
 inline bool storageEnsureString(const char *key, const String &value) {
-  return settingsPreferences.isKey(key) || storagePutString(key, value);
+  return settingsPreferences.isKey(key) || (storageConfirmMissing(key) && storagePutString(key, value));
 }
 
 inline bool storageHasAllSettings() {
@@ -271,25 +320,61 @@ inline bool storageEnsureDefaults() {
          storageEnsureInt(KEY_WOW_INTERVAL, 0);
 }
 
-inline bool storageLegacyBool(size_t address, bool defaultValue) {
-  uint8_t value = 0xff;
-  EEPROM.get(address, value);
-  return value <= 1 ? value == 1 : defaultValue;
-}
+struct LegacySettings {
+  std::unique_ptr<uint8_t[]> bytes;
+  size_t size = 0;
 
-inline String storageLegacyWelcome() {
+  bool readBlob(nvs_handle_t handle) {
+    size_t length = 0;
+    const esp_err_t result = nvs_get_blob(handle, "eeprom", nullptr, &length);
+    if (result == ESP_ERR_NVS_NOT_FOUND) return true;
+    if (result != ESP_OK || length > LEGACY_NVS_PARTITION_BYTES) return false;
+    if (length == 0) return true;
+    bytes.reset(new (std::nothrow) uint8_t[length]);
+    size_t received = length;
+    if (!bytes || nvs_get_blob(handle, "eeprom", bytes.get(), &received) != ESP_OK ||
+        received != length) return false;
+    size = length < LEGACY_EEPROM_BYTES ? length : LEGACY_EEPROM_BYTES;
+    return true;
+  }
+
+  bool load() {
+    nvs_handle_t handle;
+    const esp_err_t opened = nvs_open("eeprom", NVS_READONLY, &handle);
+    if (opened == ESP_ERR_NVS_NOT_FOUND) return true;
+    if (opened != ESP_OK) return false;
+    const bool loaded = readBlob(handle);
+    nvs_close(handle);
+    return loaded;
+  }
+
+  template<typename T>
+  T read(size_t address, T fallback) const {
+    if (address > size || sizeof(T) > size - address) return fallback;
+    T value;
+    memcpy(&value, bytes.get() + address, sizeof(value));
+    return value;
+  }
+
+  bool readBool(size_t address, bool fallback) const {
+    const uint8_t value = read<uint8_t>(address, 0xff);
+    return value <= 1 ? value == 1 : fallback;
+  }
+};
+
+inline String storageLegacyWelcome(const LegacySettings &legacy) {
   constexpr char magic[] = {'H', 'D', 'S', 'W'};
   constexpr size_t magicBytes = sizeof(magic);
   constexpr size_t textBytes = LEGACY_WELCOME_BYTES - magicBytes;
   for (size_t index = 0; index < magicBytes; ++index) {
-    if (EEPROM.read(LEGACY_WELCOME_ADDRESS + index) != (uint8_t)magic[index]) {
+    if (legacy.read<uint8_t>(LEGACY_WELCOME_ADDRESS + index, 0xff) != (uint8_t)magic[index]) {
       return String(WELCOME1);
     }
   }
   char text[textBytes];
   size_t length = 0;
   for (; length < textBytes - 1; ++length) {
-    uint8_t value = EEPROM.read(LEGACY_WELCOME_ADDRESS + magicBytes + length);
+    uint8_t value = legacy.read<uint8_t>(LEGACY_WELCOME_ADDRESS + magicBytes + length, 0xff);
     if (value == 0) {
       break;
     }
@@ -305,26 +390,18 @@ inline String storageLegacyWelcome() {
 }
 
 inline bool storageMigrateLegacyEeprom() {
-  if (!EEPROM.begin(LEGACY_EEPROM_BYTES)) {
-    return false;
-  }
+  LegacySettings legacy;
+  if (!legacy.load()) return false;
+  if (legacy.size == 0) return storageEnsureDefaults();
 
-  float calibration = CALIBRATION_VALUE_DEFAULT;
-  float container = 0.0f;
-  int mode = 0;
-  float pourover = 16.0f;
-  float espresso = 18.0f;
-  int beep = 1;
-  float batteryCalibration = storageBatteryCalibrationDefault();
-  float driftMax = 0.05f;
-  EEPROM.get(LEGACY_CAL1_ADDRESS, calibration);
-  EEPROM.get(LEGACY_CONTAINER_ADDRESS, container);
-  EEPROM.get(LEGACY_MODE_ADDRESS, mode);
-  EEPROM.get(LEGACY_POUROVER_ADDRESS, pourover);
-  EEPROM.get(LEGACY_ESPRESSO_ADDRESS, espresso);
-  EEPROM.get(LEGACY_BEEP_ADDRESS, beep);
-  EEPROM.get(LEGACY_BAT_CAL_ADDRESS, batteryCalibration);
-  EEPROM.get(LEGACY_DRIFT_MAX_ADDRESS, driftMax);
+  float calibration = legacy.read(LEGACY_CAL1_ADDRESS, CALIBRATION_VALUE_DEFAULT);
+  float container = legacy.read(LEGACY_CONTAINER_ADDRESS, 0.0f);
+  int mode = legacy.read(LEGACY_MODE_ADDRESS, 0);
+  float pourover = legacy.read(LEGACY_POUROVER_ADDRESS, 16.0f);
+  float espresso = legacy.read(LEGACY_ESPRESSO_ADDRESS, 18.0f);
+  int beep = legacy.read(LEGACY_BEEP_ADDRESS, 1);
+  float batteryCalibration = legacy.read(LEGACY_BAT_CAL_ADDRESS, storageBatteryCalibrationDefault());
+  float driftMax = legacy.read(LEGACY_DRIFT_MAX_ADDRESS, 0.05f);
 
   if (!isValidCalibrationValue(calibration)) calibration = CALIBRATION_VALUE_DEFAULT;
   if (!isfinite(container)) container = 0.0f;
@@ -332,42 +409,41 @@ inline bool storageMigrateLegacyEeprom() {
   if (!isfinite(pourover)) pourover = 16.0f;
   if (!isfinite(espresso)) espresso = 18.0f;
   if (beep < 0 || beep > 1) beep = 1;
-#ifdef V7_2
-  if (!isfinite(batteryCalibration) || batteryCalibration < 1.4f || batteryCalibration > 1.8f) {
-    batteryCalibration = 1.66f;
-  }
-#else
-  if (!isfinite(batteryCalibration) || batteryCalibration < 0.9f || batteryCalibration > 1.3f) {
-    batteryCalibration = 1.06f;
-  }
-#endif
+  if (!isValidBatteryCalibration(batteryCalibration)) batteryCalibration = storageBatteryCalibrationDefault();
   if (!isfinite(driftMax)) driftMax = 0.05f;
 
-  bool migrated = storageEnsureFloat(KEY_CAL1, calibration) &&
-                  storageEnsureFloat(KEY_CONTAINER, container) &&
-                  storageEnsureInt(KEY_MODE, mode) &&
-                  storageEnsureFloat(KEY_POUROVER, pourover) &&
-                  storageEnsureFloat(KEY_ESPRESSO, espresso) &&
-                  storageEnsureInt(KEY_BEEP, beep) &&
-                  storageEnsureString(KEY_WELCOME, storageLegacyWelcome()) &&
-                  storageEnsureFloat(KEY_BAT_CAL, batteryCalibration) &&
-                  storageEnsureBool(KEY_HEARTBEAT, storageLegacyBool(LEGACY_HEARTBEAT_ADDRESS, true)) &&
-                  storageEnsureBool(KEY_SCREEN_FLIP, storageLegacyBool(LEGACY_SCREEN_FLIP_ADDRESS, false)) &&
-                  storageEnsureBool(KEY_TIME_ON_TOP, storageLegacyBool(LEGACY_TIME_ON_TOP_ADDRESS, false)) &&
-                  storageEnsureBool(KEY_APP_TEXT, false) &&
-                  storageEnsureBool(KEY_BTN_CONN, storageLegacyBool(LEGACY_BTN_CONN_ADDRESS, false)) &&
-                  storageEnsureBool(KEY_WIFI_BOOT, storageLegacyBool(LEGACY_WIFI_BOOT_ADDRESS, false)) &&
-                  storageEnsureBool(KEY_AUTO_SLEEP, storageLegacyBool(LEGACY_AUTO_SLEEP_ADDRESS, true)) &&
-                  storageEnsureBool(KEY_QUICK_BOOT, storageLegacyBool(LEGACY_QUICK_BOOT_ADDRESS, false)) &&
-                  storageEnsureFloat(KEY_DRIFT_MAX, driftMax) &&
-                  storageEnsureBool(KEY_BAT_PROTECT, false) &&
-                  storageEnsureBool(KEY_BAT_CAPACITY_SET, false) &&
-                  storageEnsureInt(KEY_BAT_CAPACITY, 0) &&
-                  storageEnsureBool(KEY_TAP_TARE, false) &&
-                  storageEnsureBool(KEY_TAP_TIMER, false) &&
-                  storageEnsureInt(KEY_WOW_INTERVAL, 0);
-  EEPROM.end();
-  return migrated;
+  return storageEnsureFloat(KEY_CAL1, calibration) &&
+         storageEnsureFloat(KEY_CONTAINER, container) &&
+         storageEnsureInt(KEY_MODE, mode) &&
+         storageEnsureFloat(KEY_POUROVER, pourover) &&
+         storageEnsureFloat(KEY_ESPRESSO, espresso) &&
+         storageEnsureInt(KEY_BEEP, beep) &&
+         storageEnsureString(KEY_WELCOME, storageLegacyWelcome(legacy)) &&
+         storageEnsureFloat(KEY_BAT_CAL, batteryCalibration) &&
+         storageEnsureBool(KEY_HEARTBEAT, legacy.readBool(LEGACY_HEARTBEAT_ADDRESS, true)) &&
+         storageEnsureBool(KEY_SCREEN_FLIP, legacy.readBool(LEGACY_SCREEN_FLIP_ADDRESS, false)) &&
+         storageEnsureBool(KEY_TIME_ON_TOP, legacy.readBool(LEGACY_TIME_ON_TOP_ADDRESS, false)) &&
+         storageEnsureBool(KEY_APP_TEXT, false) &&
+         storageEnsureBool(KEY_BTN_CONN, legacy.readBool(LEGACY_BTN_CONN_ADDRESS, false)) &&
+         storageEnsureBool(KEY_WIFI_BOOT, legacy.readBool(LEGACY_WIFI_BOOT_ADDRESS, false)) &&
+         storageEnsureBool(KEY_AUTO_SLEEP, legacy.readBool(LEGACY_AUTO_SLEEP_ADDRESS, true)) &&
+         storageEnsureBool(KEY_QUICK_BOOT, legacy.readBool(LEGACY_QUICK_BOOT_ADDRESS, false)) &&
+         storageEnsureFloat(KEY_DRIFT_MAX, driftMax) &&
+         storageEnsureBool(KEY_BAT_PROTECT, false) &&
+         storageEnsureBool(KEY_BAT_CAPACITY_SET, false) &&
+         storageEnsureInt(KEY_BAT_CAPACITY, 0) &&
+         storageEnsureBool(KEY_TAP_TARE, false) &&
+         storageEnsureBool(KEY_TAP_TIMER, false) &&
+         storageEnsureInt(KEY_WOW_INTERVAL, 0);
+}
+
+inline bool storageReadSchema(uint16_t &schema) {
+  nvs_handle_t handle;
+  if (nvs_open(STORAGE_NAMESPACE, NVS_READONLY, &handle) != ESP_OK) return false;
+  const esp_err_t result = nvs_get_u16(handle, KEY_STORAGE_SCHEMA, &schema);
+  nvs_close(handle);
+  if (result == ESP_ERR_NVS_NOT_FOUND) schema = 0;
+  return result == ESP_OK || result == ESP_ERR_NVS_NOT_FOUND;
 }
 
 inline bool storageInit(bool *opened = nullptr) {
@@ -376,7 +452,9 @@ inline bool storageInit(bool *opened = nullptr) {
   if (!namespaceOpened) {
     return false;
   }
-  if (settingsPreferences.getUShort(KEY_STORAGE_SCHEMA, 0) >= STORAGE_SCHEMA_VERSION) {
+  uint16_t schema;
+  if (!storageReadSchema(schema)) return false;
+  if (schema >= STORAGE_SCHEMA_VERSION) {
     return storageEnsureDefaults();
   }
   if (!storageHasAllSettings() && !storageMigrateLegacyEeprom()) {

@@ -20,6 +20,8 @@ def main():
     menu = (ROOT / "include/menu.h").read_text(encoding="utf-8")
     sketch = (ROOT / "src/hds.ino").read_text(encoding="utf-8")
     display = (ROOT / "include/display.h").read_text(encoding="utf-8")
+    config = (ROOT / "include/config.h").read_text(encoding="utf-8")
+    base = re.search(r'^#define HDS_FIRMWARE_VERSION "([0-9]+\.[0-9]+\.[0-9]+)"', config, re.MULTILINE).group(1)
     menuBody = function_body(menu, "void showAbout() {")
     menuFont = menuBody.split("do {", 1)[1].split("u8g2.drawStr(", 1)[0]
     bleBody = function_body(sketch, "void drawAbout() {")
@@ -49,7 +51,8 @@ struct Text {
 #define AC(text) ((LCDWidth - u8g2.getUTF8Width(text)) / 2)
 """ + fontAliases + "\nvoid menuFont() {\n" + menuFont + "\n}\nvoid bleFont() {\n" + bleFont + "\n}\n" + r"""
 int main() {
-  for (const char *version : {"3.1.15", "3.1.14-custom", "3.1.15-main-custom"}) {
+  for (const char *version : {"3.1.15", "3.1.14-custom", "3.1.15-main-custom",
+                              "@BASE@", "@BASE@-custom", "@BASE@-main-custom"}) {
     char label[64];
     std::snprintf(label, sizeof(label), "FW: %s", version);
     firmwareVersion = label;
@@ -72,7 +75,7 @@ int main() {
         root = Path(temporaryDirectory)
         source = root / "test.cpp"
         executable = root / "test.exe"
-        source.write_text(program, encoding="utf-8")
+        source.write_text(program.replace("@BASE@", base), encoding="utf-8")
         subprocess.run([
             "g++", "-Os", "-I", str(library), str(source), "-x", "c",
             *(str(path) for path in sources), "-o", str(executable),

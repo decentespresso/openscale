@@ -145,52 +145,17 @@ export class UIController {
         }
     }
 
-    displayWeightReadings(weightReadings) {
+    addWeightReading(reading) {
         if (!this.weightReadingsList) return;
 
-        this.weightReadingsList.innerHTML = '';
-        const hasData = Array.isArray(weightReadings) && weightReadings.length > 0;
-
-        if (hasData) {
-            const table = document.createElement('table');
-            table.className = 'w-full border-collapse';
-
-            const thead = document.createElement('thead');
-            const headerRow = document.createElement('tr');
-            headerRow.innerHTML = `
-                <th class="w-24 text-left py-2 px-4 text-black border-b-2 border-gray-300">Reading #</th>
-                <th class="w-32 text-left py-2 px-4 text-black border-b-2 border-gray-300">Weight (g)</th>
-                <th class="w-32 text-left py-2 px-4 text-black border-b-2 border-gray-300">Rate (g/s)</th>
-                <th class="flex-1 text-left py-2 px-4 text-black border-b-2 border-gray-300">Date</th>
-            `;
-            thead.appendChild(headerRow);
-            table.appendChild(thead);
-
-            const tbody = document.createElement('tbody');
-            const reversedReadings = [...weightReadings].reverse();
-
-            reversedReadings.forEach(reading => {
-                const [readingNum, weight, rateWithParens, ...timestampParts] = reading.split(',').map(s => s.trim());
-
-                const rate = rateWithParens ? rateWithParens.replace(/[()]/g, '').replace(/"/g, '') : '';
-
-                const timestamp = timestampParts.join(', ').trim();
-
-                const row = document.createElement('tr');
-                row.innerHTML = `
-                    <td class="py-1 px-4 border-b border-gray-200">${readingNum}</td>
-                    <td class="py-1 px-4 border-b border-gray-200">${weight}</td>
-                    <td class="py-1 px-4 border-b border-gray-200">${rate}</td>
-                    <td class="py-1 px-4 border-b border-gray-200">${timestamp}</td>
-                `;
-                tbody.appendChild(row);
-            });
-
-            table.appendChild(tbody);
-            this.weightReadingsList.appendChild(table);
+        const row = document.createElement('tr');
+        for (const value of [reading.readings, `${reading.weight}g`, `${reading.rate}g/s`, reading.timestamp]) {
+            const cell = row.insertCell();
+            cell.className = 'py-1 px-4 border-b border-gray-200';
+            cell.textContent = value;
         }
-
-        this.updateExportButtonStates(hasData);
+        this.weightReadingsList.querySelector('tbody').prepend(row);
+        this.weightReadingsList.hidden = false;
     }
 
     updateConnectButton(text) {

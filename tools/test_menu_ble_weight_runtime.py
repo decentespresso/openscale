@@ -55,7 +55,6 @@ void grinderSetStatus(const char*) {}
 void grinderSetState(int state) { grinderRuntime.state = state; }
 bool grinderBleConnected() { return true; }
 bool grinderSendOff() { ++offRequests; return true; }
-struct { unsigned long lastSampleAt; bool invalid; } scaleSignal;
 void grinderPauseForMenu() { @PAUSE@ }
 void grinderResumeAfterMenu() { @RESUME@ }
 bool b_showAbout = false, b_about = false, b_debug = false;

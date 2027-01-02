@@ -1,0 +1,20 @@
+<script>
+    window.addEventListener('load',async () => {
+      function load() {
+        return new Promise(resolve => {
+          const script = document.createElement('script');
+          script.onload = () => resolve(true);
+          script.onerror = () => { script.remove(); resolve(false); };
+          script.src = './dashboard.js';
+          document.head.append(script);
+        });
+      }
+      for (const delay of [0,250,750]) {
+        if (delay) await new Promise(resolve => setTimeout(resolve,delay));
+        if (await load()) return;
+      }
+      document.getElementById('notice').textContent = 'Dashboard could not load. Reload to try again.';
+    },{once:true});
+  </script>
+</body>
+</html>

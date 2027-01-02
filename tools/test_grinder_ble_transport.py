@@ -3,10 +3,112 @@ import shutil
 import subprocess
 import tempfile
 
+from firmware_host import runCpp
 from test_usb_text_actions_contract import block_after
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_grinder_stop_supersedes_staged_start():
+    transport = (ROOT / "include/grinder_ble_transport.h").read_text(encoding="utf-8")
+    start = transport.index("enum class GrinderBleSendResult")
+    dispatch = transport[start:transport.index("static void grinderBleSchedule()", start)]
+    runCpp(
+        r"""
+        #include <cassert>
+        #include <string>
+        #include <utility>
+        #include <vector>
+        #include "grinder_ble_transport_state.h"
+
+        GrinderBleTransport grinderBleTransport;
+        int grinderBleMux;
+        bool locked, stopWillClose, writeFails;
+        void (*afterUnlock)() = nullptr;
+        void (*afterWrite)() = nullptr;
+        std::vector<std::string> writes;
+        std::vector<size_t> closeAfterWrites;
+        struct ble_npl_event {};
+        void portENTER_CRITICAL(int *) { assert(!locked); locked = true; }
+        void portEXIT_CRITICAL(int *) {
+          assert(locked);
+          locked = false;
+          if (auto hook = std::exchange(afterUnlock, nullptr)) hook();
+        }
+        void grinderBleStartScanOnHost() { assert(false); }
+        void grinderBleCloseOnHost() {
+          assert(!locked);
+          closeAfterWrites.push_back(writes.size());
+        }
+        int ble_gattc_write_no_rsp_flat(uint16_t handle, uint16_t attr, const void *data, size_t count) {
+          assert(!locked && handle == 42 && attr == 10 && count >= 2 && count <= 20);
+          writes.emplace_back(static_cast<const char *>(data) + 1, count - 1);
+          if (auto hook = std::exchange(afterWrite, nullptr)) hook();
+          return writeFails ? 1 : 0;
+        }
+        """,
+        dispatch,
+        r"""
+        void setupCommand(const char *data = "ON\n", size_t size = 3) {
+          grinderBleTransport = {};
+          grinderBleTransport.phase = GrinderBlePhase::Ready;
+          grinderBleTransport.handle = 42;
+          grinderBleTransport.commandHandle = 10;
+          assert(grinderBleTransport.queueCommand(data, size, 1));
+          writes.clear();
+          closeAfterWrites.clear();
+          writeFails = false;
+        }
+
+        int main() {
+          setupCommand();
+          grinderBleDriveOnHost(nullptr);
+          assert((writes == std::vector<std::string>{"ON\n"}) && closeAfterWrites.empty());
+
+          setupCommand();
+          writeFails = true;
+          grinderBleDriveOnHost(nullptr);
+          assert((closeAfterWrites == std::vector<size_t>{1}));
+
+          for (const bool close : {false, true}) {
+            setupCommand();
+            stopWillClose = close;
+            afterUnlock = [] {
+              assert(!locked && grinderBleTransport.queueCommand("!", 1, 2));
+              grinderBleTransport.closeRequested = stopWillClose;
+            };
+            grinderBleDriveOnHost(nullptr);
+            assert(writes.empty() && closeAfterWrites.empty());
+            grinderBleDriveOnHost(nullptr);
+            assert((writes == std::vector<std::string>{"!"}));
+            if (close) assert((closeAfterWrites == std::vector<size_t>{1}));
+            else assert(closeAfterWrites.empty());
+          }
+
+          setupCommand();
+          afterUnlock = [] { grinderBleTransport.closeRequested = true; };
+          grinderBleDriveOnHost(nullptr);
+          assert(writes.empty());
+          grinderBleDriveOnHost(nullptr);
+          assert((closeAfterWrites == std::vector<size_t>{0}));
+
+          constexpr char hello[] = "HELLO 00:11:22:33:44:55\n";
+          setupCommand(hello, sizeof(hello) - 1);
+          afterWrite = [] {
+            assert(grinderBleTransport.queueCommand("OFF\n", 4, 2));
+            grinderBleTransport.closeRequested = true;
+          };
+          grinderBleDriveOnHost(nullptr);
+          assert((writes == std::vector<std::string>{std::string(hello, grinderBleFragmentSize)}));
+          assert(closeAfterWrites.empty());
+          grinderBleDriveOnHost(nullptr);
+          assert(writes.size() == 2 && writes.back() == "OFF\n");
+          assert((closeAfterWrites == std::vector<size_t>{2}));
+        }
+        """,
+        standard="c++20",
+    )
 
 
 def test_grinder_ble_transport():
@@ -106,4 +208,5 @@ int main() {
 
 if __name__ == "__main__":
     test_grinder_ble_transport()
-    print("grinder BLE transport tests passed")
+    test_grinder_stop_supersedes_staged_start()
+    print("grinder BLE transport and staged command stop-priority tests passed")

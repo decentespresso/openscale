@@ -45,6 +45,7 @@ struct { int getSamplesInUse() { return 1; } } scale;
 constexpr int PWR_CTRL = 0, ACC_PWR_CTRL = 1, LOW = 0;
 unsigned long millis() { return now; }
 bool setScaleSamplesInUseWhenReady(uint8_t, const char *) { return true; }
+void startDecentCalibration(uint8_t, const char *) { assert(false); }
 bool chargingUiActive() { return false; }
 bool fuelGaugeLegacyHardware() { return false; }
 void rejectScaleSignal() {

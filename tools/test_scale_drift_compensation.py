@@ -352,8 +352,9 @@ def sourceSection(text, start, end):
 def replaySource(tests=CPP_TESTS, beforePipeline=""):
     sketch = (ROOT / "src" / "hds.ino").read_text(encoding="utf-8")
     parameter = (ROOT / "include" / "parameter.h").read_text(encoding="utf-8")
-    state = sourceSection(parameter, "static float f_tracking_offset",
-                          "static uint8_t g_resetReasonCode")
+    state = sourceSection(parameter, "struct ScaleSignalState", "static inline void rejectScaleSignal()")
+    state += sourceSection(parameter, "static float f_tracking_offset",
+                           "static uint8_t g_resetReasonCode")
     pipeline = sourceSection(sketch, "void updateAdaptiveTracking(float current_weight)",
                              "float getTemperatureDriftCompensation()")
     resets = sourceSection(sketch, "void resetTracking() {",

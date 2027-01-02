@@ -11,7 +11,7 @@ on:
         required: true
       previous_tag:
         description: "Expected previous published stable tag; empty only for bootstrap"
-        default: v3.1.17
+        default: v3.1.18
       bootstrap_catalog:
         description: "First release only: allow no previous stable catalog"
         type: boolean
@@ -57,8 +57,14 @@ jobs:
     with:
       commit: ${{ inputs.expected_commit }}
 
+  ota-preflight:
+    needs: resolve
+    uses: ./.github/workflows/ota-contracts.yml
+    with:
+      commit: ${{ inputs.expected_commit }}
+
   build-and-release:
-    needs: [resolve, preflight, custom-preflight]
+    needs: [resolve, preflight, custom-preflight, ota-preflight]
     runs-on: ubuntu-latest
     env:
       UV_CONSTRAINT: ${{ github.workspace }}/constraints-pioarduino.txt

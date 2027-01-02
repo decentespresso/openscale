@@ -780,7 +780,11 @@ The dedicated plugin verification applies the selected plugin and dependencies, 
 
 The final command verifies the same package through the production custom-build compositor and produces the custom firmware output.
 
-Pull-request CI performs equivalent validation for changed patch plugins and the firmware refs declared by those packages.
+Pull-request CI compiles the changed patch for its mapped non-preview firmware
+ref and checks plugins that depend on it. A manifest edit normally selects
+`main`; a web-asset edit builds the affected filesystem without compiling
+firmware. Release preflight runs the full main and stable compatibility matrix
+and combined integrations.
 
 # Validation Evidence
 

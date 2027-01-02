@@ -25,6 +25,7 @@ const int BATTERY_CHARGING = 10;
 int GPIO_power_on_with = BUTTON_SQUARE;
 bool chargingUiActive() { @CHARGING_UI@ }
 unsigned long t_shutdownFailBle = 0, t_menuExitTime = 0;
+bool b_shutdownFailBle = false;
 int sampledPresses = 0, chargingWakes = 0, menuActions = 0, timerToggles = 0;
 unsigned long millis() { return 10000; }
 bool bleHasLiveClient() { return false; }
@@ -125,7 +126,7 @@ int main() {
         "ENTRY": block_after(menu, "void calibrate() {"),
         "SELECT": block_after(menu, "void selectMenu() {"),
         "PRESS": block_after(hds, "void buttonSquare_Pressed() {"),
-        "SET": block_after(usb, 'if (inputString.startsWith("set"))'),
+        "SET": block_after(usb, 'if (inputString == "set")'),
     }
     for marker, body in replacements.items():
         harness = harness.replace(f"@{marker}@", body)

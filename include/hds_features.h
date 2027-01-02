@@ -27,6 +27,10 @@
 #endif
 #endif
 
+#ifndef HDS_ENABLE_HDS_DRS
+#define HDS_ENABLE_HDS_DRS (!HDS_CUSTOM_BUILD)
+#endif
+
 #if (HDS_FEATURE_WIFI != 0 && HDS_FEATURE_WIFI != 1) || \
     (HDS_FEATURE_MDNS != 0 && HDS_FEATURE_MDNS != 1) || \
     (HDS_FEATURE_WEBSERVER != 0 && HDS_FEATURE_WEBSERVER != 1) || \
@@ -35,6 +39,7 @@
     (HDS_FEATURE_ELEGANT_OTA != 0 && HDS_FEATURE_ELEGANT_OTA != 1) || \
     (HDS_FEATURE_PULL_OTA != 0 && HDS_FEATURE_PULL_OTA != 1) || \
     (HDS_FEATURE_GRINDER != 0 && HDS_FEATURE_GRINDER != 1) || \
+    (HDS_ENABLE_HDS_DRS != 0 && HDS_ENABLE_HDS_DRS != 1) || \
     (HDS_FEATURE_ENERGY_MENU != 0 && HDS_FEATURE_ENERGY_MENU != 1)
 #error "HDS feature macros must be 0 or 1"
 #endif
@@ -56,6 +61,9 @@
 #endif
 #if HDS_FEATURE_PULL_OTA && !HDS_FEATURE_WIFI
 #error "HDS_FEATURE_PULL_OTA requires HDS_FEATURE_WIFI"
+#endif
+#if HDS_ENABLE_HDS_DRS && (!HDS_FEATURE_WEBSERVER || !HDS_FEATURE_WEBSOCKET || !HDS_FEATURE_LITTLEFS)
+#error "SofronioDRS requires the web server, WebSocket and LittleFS"
 #endif
 #ifdef HDS_ENABLE_GRINDER
 #if HDS_ENABLE_GRINDER != HDS_FEATURE_GRINDER

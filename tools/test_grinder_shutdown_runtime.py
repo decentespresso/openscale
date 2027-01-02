@@ -134,7 +134,7 @@ def main():
     binary_reset = protocol[protocol.index("case 0x1F:"):protocol.index("case 0x20:", protocol.index("case 0x1F:"))]
     source = SOURCE.replace("@DEVICE_RESET@", extract_function(power, "void reset() {"))
     source = source.replace("@USB_SINK_RESET@", extract_function(usb, "void reset() {"))
-    source = source.replace("@USB_TEXT_RESET@", block_after(usb, 'if (inputString.startsWith("reset"))'))
+    source = source.replace("@USB_TEXT_RESET@", block_after(usb, 'if (inputString == "reset")'))
     source = source.replace("@USB_BINARY_RESET@", binary_reset)
     with tempfile.TemporaryDirectory(prefix="grinder-shutdown-") as directory:
         cpp = Path(directory) / "shutdown.cpp"

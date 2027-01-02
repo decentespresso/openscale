@@ -79,7 +79,28 @@ static void testMaxRate() {
   assert(learned.valid && learned.averageRateGps == fastRate && learned.recommendationGrams == 4.0f);
 }
 
+static void assertInvalidResponse(const GrinderTcpResponse &response) {
+  assert(response.kind == GRINDER_TCP_RESPONSE_INVALID && !response.relayOn);
+  assert(!response.plugMac[0] && !response.reason[0]);
+}
+
+static void testInvalidResponseClearsRelay() {
+  GrinderTcpResponse response;
+  assertInvalidResponse(response);
+  assert(grinderParseResponse("OK A4:C1:38:12:34:56 state=ON", &response));
+  assert(!grinderParseResponse(nullptr, &response));
+  assertInvalidResponse(response);
+  assert(grinderParseResponse("ERR A4:C1:38:12:34:56 reason=bad_mac", &response));
+  assert(!grinderParseResponse("OK A4:C1:38:12:34:56 state=BAD", &response));
+  assertInvalidResponse(response);
+  assert(grinderParseResponse("ERR A4:C1:38:12:34:56 reason=12345678901234567890123", &response));
+  assert(!strcmp(response.reason, "12345678901234567890123"));
+  assert(!grinderParseResponse("ERR A4:C1:38:12:34:56 reason=123456789012345678901234", &response));
+  assertInvalidResponse(response);
+}
+
 int main() {
+  testInvalidResponseClearsRelay();
   testCutoffRateWindow();
   testMaxRate();
   GrinderTcpResponse response;
