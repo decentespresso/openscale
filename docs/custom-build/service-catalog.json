@@ -598,11 +598,11 @@
         },
         {
           "target": "apps/hds-drs/wifi/instrument.js",
-          "sha256": "59676fdd9184272b02bf98633d8fb724515b40b2fb94b57ef93a90f8df8847e2"
+          "sha256": "74f1c535d5374f6f4e8963c9d6197e20fa0d63906ee1f49b26b4d47ea8ff6500"
         },
         {
           "target": "apps/hds-drs/wifi/library.js",
-          "sha256": "6ba5e3509f854107a2c256946bf8f79bcb8d8a78214981c997e35201f0f7d3a3"
+          "sha256": "1a98e8d4132eac370bdbfe4f7f7a88e7f0d185d402063dd9df652818e97f0de9"
         },
         {
           "target": "apps/hds-drs/wifi/motion.css",

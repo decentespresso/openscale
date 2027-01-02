@@ -95,8 +95,10 @@ You can enter tenths of a gram for [Stagg X Nest](https://coffeeadastra.com/2020
 
 ### Iced coffee
 
-The pour target counts **hot water only**. The ratio including ice uses all
-the water you put in, not the amount of coffee that reaches the glass.
+The pour target and recorded weight count **hot water only**. The result
+shows both ratios: **Hot** uses the measured pour, and **with ice** adds
+the recipe's planned ice to that pour.
+Saved traces and exports keep the hot-water ratio.
 
 - **Before tare:** Put the ice in the server for Flash Brew, Orea V3 Ice,
   Kyoto Flash and Bloom over Ice. **Kyoto Flash** has two Kurasu options:

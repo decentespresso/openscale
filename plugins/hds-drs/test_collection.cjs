@@ -651,6 +651,35 @@ async function graphTest({page,el,click,mode,check,shot,brew,stop}) {
   console.log('Stable target axis, overrun, manual water and untimed steps passed');
 }
 
+async function icedResults({page,el,click,check,brew,stop}) {
+  await page.clock.install();
+  await click('#connect');
+  await click('#sim');
+  for (const [name,dose,hot,ice] of [['Orea V3 Ice',13.5,120,105],['Wave on Ice',16,150,140],['Z1 Dara',12,200,0]]) {
+    await el('#picker').selectOption({label:name});
+    await click('#prepare');
+    if (name === 'Orea V3 Ice') {
+      await click('#sizeRecipe');
+      await el('#sizes button').first().click();
+      await click('#applySize');
+    }
+    const total = '1:'+((hot+ice)/dose).toFixed(1);
+    if (ice) assert((await el('.iceTotal').textContent()).endsWith(total));
+    await brew();
+    await page.clock.fastForward(await page.evaluate(()=>current.plan.durationMs+1500));
+    await stop();
+    const ratio = '1:'+(hot/dose).toFixed(2);
+    assert.equal(await el('#countdown').textContent(),ice ? total+' with ice' : ratio);
+    assert.equal(await el('#detail').textContent(),'Target '+hot.toFixed(1)+' g'+(ice ? ' \u00b7 Hot '+ratio : ''));
+    assert.equal(await el('#cue').textContent(),'On target');
+    assert.deepEqual(await page.evaluate(()=>[shot.result.weight_g,shot.result.ratio]),[hot,hot/dose]);
+    await layout(page,320,568,['#cue','#countdown','#detail','#next','#done']);
+    await click('#done');
+    await click('#back');
+  }
+  check();
+}
+
 async function simulatorTest({page,el,click,mode,wait,check,choose,brew,stop,shot}) {
   await page.clock.install();
   await click('#connect');
@@ -757,4 +786,4 @@ async function simulatorTest({page,el,click,mode,wait,check,choose,brew,stop,sho
   console.log('Simulator Switch cues, six espresso yields and manual defaults passed');
 }
 
-module.exports = [carouselTest,artworkTest,pourPickerTest,graphTest,simulatorTest,collectionTest,collisionTest,espressoLibraryTest,leverTest];
+module.exports = [carouselTest,artworkTest,pourPickerTest,graphTest,simulatorTest,icedResults,collectionTest,collisionTest,espressoLibraryTest,leverTest];
