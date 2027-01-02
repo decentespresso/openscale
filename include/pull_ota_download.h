@@ -233,6 +233,20 @@ bool pullOtaFetchSignedManifest(String &body) {
   return pullOtaFetchSignedManifest(HDS_OTA_MANIFEST_URL, body);
 }
 
+const char *pullOtaFetchCatalog(PullOtaReleaseList &catalog) {
+  JsonDocument doc;
+  {
+    String body;
+    if (!pullOtaFetchSignedManifest(body)) return "Signature failed";
+    if (deserializeJson(doc, body)) return "Manifest invalid";
+  }
+  JsonObject root = doc.as<JsonObject>();
+  if (root.isNull() || !pullOtaSelectReleases(root, catalog)) {
+    return "Manifest invalid";
+  }
+  return nullptr;
+}
+
 String pullOtaReleaseManifestUrl(const String &version, bool prefixedTag) {
   return String(HDS_OTA_ASSET_URL_PREFIX) + (prefixedTag ? "v" : "") +
          version + "/manifest.json";

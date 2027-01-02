@@ -176,7 +176,6 @@ bool pullOtaParseManifestObject(
   const char *model = root["model"] | "";
   const char *version = root["version"] | "";
   const char *minFrom = root["min_from"] | "";
-  const char *releaseNotesUrl = root["release_notes_url"] | "";
   const char *pcb = root["pcb"] | "";
   const char *chip = root["chip"] | "";
   const char *environment = root["environment"] | "";
@@ -206,7 +205,6 @@ bool pullOtaParseManifestObject(
   manifest.model = model;
   manifest.version = version;
   manifest.minFrom = minFrom;
-  manifest.releaseNotesUrl = releaseNotesUrl;
   manifest.pcb = pcb;
   manifest.chip = chip;
   manifest.environment = environment;
@@ -345,28 +343,6 @@ bool pullOtaSelectRelease(JsonArray releases, PullOtaManifest &manifest) {
 bool pullOtaSelectRelease(JsonObject root, PullOtaManifest &manifest) {
   PullOtaReleaseList list;
   if (!pullOtaSelectReleases(root, list) || list.count == 0) {
-    return false;
-  }
-  manifest = list.releases[0];
-  return true;
-}
-
-bool pullOtaParseManifest(const String &body, PullOtaReleaseList &list) {
-  JsonDocument doc;
-  DeserializationError error = deserializeJson(doc, body);
-  if (error) {
-    return false;
-  }
-  JsonObject root = doc.as<JsonObject>();
-  if (root.isNull()) {
-    return false;
-  }
-  return pullOtaSelectReleases(root, list);
-}
-
-bool pullOtaParseManifest(const String &body, PullOtaManifest &manifest) {
-  PullOtaReleaseList list;
-  if (!pullOtaParseManifest(body, list) || list.count == 0) {
     return false;
   }
   manifest = list.releases[0];

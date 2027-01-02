@@ -102,7 +102,6 @@ struct PullOtaManifest {
   String model = "";
   String version = "";
   String minFrom = "";
-  String releaseNotesUrl = "";
   String pcb = "";
   String chip = "";
   String environment = "";
@@ -623,60 +622,51 @@ void pullOtaRunUpdate(const PullOtaTargetVersion &target) {
     pullOtaFail("Clock failed", "TLS blocked");
     return;
   }
-  PullOtaReleaseList catalog;
-  PullOtaReleaseSelection selection;
+  PullOtaManifest manifest;
   PullOtaManifest rollbackManifest;
-  bool rollbackFound = false;
+  String rollbackCombinationHash;
   {
-    String body;
-    if (!pullOtaFetchSignedManifest(body)) {
-      pullOtaFail("Signature failed");
+    PullOtaReleaseList catalog;
+    if (const char *error = pullOtaFetchCatalog(catalog)) {
+      pullOtaFail(error);
       return;
     }
-    if (!pullOtaParseManifest(body, catalog)) {
-      pullOtaFail("Manifest invalid");
+    PullOtaReleaseSelection selection;
+    pullOtaBuildSelectableReleases(catalog, selection);
+    if (selection.count == 0) {
+      if (target.present) {
+        pullOtaFail("Version not offered");
+        return;
+      }
+      pullOtaDraw("Newest stable", pullOtaCurrentVersion().c_str());
+      delay(2000);
       return;
     }
-  }
-  pullOtaBuildSelectableReleases(catalog, selection);
-  if (selection.count == 0) {
+    rollbackCombinationHash = pullOtaCurrentCombinationHash();
+    bool rollbackFound = false;
+    if (rollbackCombinationHash.length() > 0) {
+      rollbackFound = customBuildFetchManifest(rollbackCombinationHash, rollbackManifest);
+    } else {
+      rollbackFound = pullOtaFindCurrentRelease(catalog, rollbackManifest);
+      if (!rollbackFound) rollbackFound = pullOtaFetchCurrentReleaseManifest(rollbackManifest);
+    }
+    if (!rollbackFound) rollbackManifest = PullOtaManifest();
+    uint8_t selectedCatalogIndex = 0;
     if (target.present) {
-      pullOtaFail("Version not offered");
-      return;
+      if (!pullOtaFindTargetRelease(catalog, selection, target, &selectedCatalogIndex)) {
+        pullOtaFail("Version not offered");
+        return;
+      }
+    } else {
+      if (!pullOtaHasNewerRelease(catalog, selection)) {
+        pullOtaDraw("No newer stable", pullOtaCurrentVersion().c_str());
+        delay(1500);
+      }
+      if (!pullOtaPickRelease(catalog, selection, &selectedCatalogIndex)) return;
     }
-    pullOtaDraw("Newest stable", pullOtaCurrentVersion().c_str());
-    delay(2000);
-    return;
+    manifest = std::move(catalog.releases[selectedCatalogIndex]);
   }
-  const String rollbackCombinationHash = pullOtaCurrentCombinationHash();
-  if (rollbackCombinationHash.length() > 0) {
-    rollbackFound = customBuildFetchManifest(rollbackCombinationHash, rollbackManifest);
-  } else {
-    rollbackFound = pullOtaFindCurrentRelease(catalog, rollbackManifest);
-    if (!rollbackFound) rollbackFound = pullOtaFetchCurrentReleaseManifest(rollbackManifest);
-  }
-  if (!rollbackFound) rollbackManifest = PullOtaManifest();
-  uint8_t selectedCatalogIndex = 0;
-  if (target.present) {
-    if (!pullOtaFindTargetRelease(catalog, selection, target, &selectedCatalogIndex)) {
-      pullOtaFail("Version not offered");
-      return;
-    }
-    PullOtaManifest manifest = std::move(catalog.releases[selectedCatalogIndex]);
-    pullOtaInstall(manifest, rollbackManifest, "", rollbackCombinationHash);
-    return;
-  }
-  if (!pullOtaHasNewerRelease(catalog, selection)) {
-    pullOtaDraw("No newer stable", pullOtaCurrentVersion().c_str());
-    delay(1500);
-  }
-  if (!pullOtaPickRelease(catalog, selection, &selectedCatalogIndex)) {
-    return;
-  }
-  PullOtaManifest manifest = std::move(catalog.releases[selectedCatalogIndex]);
-  if (!pullOtaConfirmInstall(manifest)) {
-    return;
-  }
+  if (!target.present && !pullOtaConfirmInstall(manifest)) return;
   pullOtaInstall(manifest, rollbackManifest, "", rollbackCombinationHash);
 }
 

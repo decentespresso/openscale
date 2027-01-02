@@ -34,6 +34,9 @@ struct PullOtaManifest {
   int forwardRecoveryVersion = 0, firmware = 0;
 };
 struct PullOtaReleaseList {
+  inline static int live = 0;
+  PullOtaReleaseList() { ++live; }
+  ~PullOtaReleaseList() { --live; }
   PullOtaManifest releases[HDS_OTA_MAX_RELEASE_CHOICES];
   uint8_t count = 0;
 };
@@ -92,7 +95,12 @@ void pullOtaDraw(const char *message, const char * = "", const char * = "") {
 }
 bool pullOtaEnsureWifi() { return true; }
 bool pullOtaClockReady() { return true; }
-bool pullOtaFail(const char *message, const char * = "") { probe.message = message; return false; }
+bool bodyLive = false, documentLive = false, invalidCatalog = false;
+bool pullOtaFail(const char *message, const char * = "") {
+  assert(!bodyLive && !documentLive);
+  probe.message = message;
+  return false;
+}
 bool customBuildCheckIn(const String &installed, CustomBuildAssignment &output) {
   assert(installed == currentHash);
   output = assignment;
@@ -120,6 +128,7 @@ bool pullOtaFetchCurrentReleaseManifest(PullOtaManifest &manifest) {
 }
 bool pullOtaStorePendingLittleFs(const PullOtaManifest &target, const PullOtaManifest &rollback,
                                const String &targetHash, const String &rollbackHash) {
+  assert(PullOtaReleaseList::live == 1);
   ++probe.installs;
   probe.targetVersion = target.version;
   probe.rollbackVersion = rollback.version;
@@ -142,14 +151,34 @@ bool pullOtaInstall(const PullOtaManifest &manifest, const PullOtaManifest &roll
 void customBuildRun(bool interactive = true) { @CUSTOM@ }
 bool pullOtaHasPendingLittleFs() { return pending; }
 bool pullOtaResumePendingLittleFs() { ++probe.resumes; return true; }
-bool pullOtaFetchSignedManifest(String &body) {
+struct CatalogBody {
+  CatalogBody() { bodyLive = true; }
+  ~CatalogBody() { bodyLive = false; }
+  bool verified = false;
+};
+struct JsonObject { bool isNull() const { return false; } };
+struct JsonDocument {
+  JsonDocument() { documentLive = true; }
+  ~JsonDocument() { documentLive = false; }
+  template<class T> T as() { return {}; }
+};
+bool pullOtaFetchSignedManifest(CatalogBody &body) {
   ++probe.catalogFetches;
-  body = "verified-catalog-fixture";
+  body.verified = signedCatalogValid;
   return signedCatalogValid;
 }
-bool pullOtaParseManifest(const String &, PullOtaReleaseList &catalog) {
+bool deserializeJson(JsonDocument &, const CatalogBody &body) {
+  assert(body.verified && bodyLive && documentLive);
+  return invalidCatalog;
+}
+bool pullOtaSelectReleases(JsonObject, PullOtaReleaseList &catalog) {
+  assert(!bodyLive && documentLive && PullOtaReleaseList::live == 2);
   catalog = offeredCatalog;
   return true;
+}
+const char *pullOtaFetchCatalog(PullOtaReleaseList &catalog) {
+  using String = CatalogBody;
+  @CATALOG@
 }
 bool pullOtaFindCurrentRelease(const PullOtaReleaseList &, PullOtaManifest &) { return false; }
 bool pullOtaHasNewerRelease(const PullOtaReleaseList &catalog,
@@ -164,7 +193,11 @@ bool pullOtaPickRelease(const PullOtaReleaseList &, const PullOtaReleaseSelectio
   *selectedCatalogIndex = selection.indices[0];
   return true;
 }
-bool pullOtaConfirmInstall(const PullOtaManifest &) { ++probe.confirms; return confirmInstall; }
+bool pullOtaConfirmInstall(const PullOtaManifest &) {
+  assert(PullOtaReleaseList::live == 1);
+  ++probe.confirms;
+  return confirmInstall;
+}
 void pullOtaRunUpdate(const PullOtaTargetVersion &target) { @RUN@ }
 
 void resetProbe(const String &version, const String &hash = "") {
@@ -178,7 +211,7 @@ void resetProbe(const String &version, const String &hash = "") {
   probe = Probe{};
   paired = signatureValid = confirmInstall = true;
   rollbackAvailable = signedCatalogValid = storageReady = streamReady = credentialsReady = true;
-  pending = b_ota = false;
+  pending = b_ota = invalidCatalog = false;
   offeredCatalog = PullOtaReleaseList{};
   offeredCatalog.count = 1;
   offeredCatalog.releases[0].version = "3.1.14";
@@ -325,9 +358,17 @@ void testCustomToSameVersionOfficial() {
 
 void testOfficialRunGuards() {
   resetProbe("3.1.14-custom", hashA);
+  confirmInstall = false;
+  pullOtaRunUpdate(pullOtaNoTargetVersion());
+  assert(probe.pickerCalls == 1 && probe.confirms == 1 && probe.installs == 0);
+  resetProbe("3.1.14-custom", hashA);
   signedCatalogValid = false;
   pullOtaRunUpdate(pullOtaMakeTargetVersion(3, 1, 14));
   assert(probe.message == "Signature failed" && probe.customFetches == 0 && probe.installs == 0);
+  resetProbe("3.1.14-custom", hashA);
+  invalidCatalog = true;
+  pullOtaRunUpdate(pullOtaMakeTargetVersion(3, 1, 14));
+  assert(probe.message == "Manifest invalid" && probe.customFetches == 0 && probe.installs == 0);
   resetProbe("3.1.14-custom", hashA);
   pending = true;
   pullOtaRunUpdate(pullOtaMakeTargetVersion(3, 1, 14));
@@ -362,6 +403,7 @@ int main() {
 '''.replace("@SELECTION@", selection).replace("@CUSTOM@", custom)
     for marker, signature in (
         ("@ELIGIBLE@", "bool pullOtaReleaseCanRunFromCurrent("),
+        ("@CATALOG@", "const char *pullOtaFetchCatalog("),
         ("@INSTALL@", "bool pullOtaInstall("),
         ("@NEWER@", "bool pullOtaHasNewerRelease("),
         ("@TARGET@", "bool pullOtaFindTargetRelease("),
